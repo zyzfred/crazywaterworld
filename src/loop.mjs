@@ -46,6 +46,7 @@ import { createActionGuard, nativePreferenceEnabled, needsCargoDemand, exactAuto
 import { surveyBaseAutomation, planBaseAutomation, observeBaseAutomationPlan, runBaseAutomation, baseDemands } from './base-automation.mjs';
 import { hasBaseWork } from './automation-settings.mjs';
 import { treasureAutomationEnabled, runTreasureLoot } from './treasure-loot.mjs';
+import { nextTreasureRefreshAt } from './treasure-refresh.mjs';
 import {watchTreasureTravel,matchesFollowDeparture} from './treasure-follow.mjs';
 import {watchFleetMaintenance,fleetMaintenanceEnabled,fleetMaintenanceInterval,runFleetMaintenance} from './fleet-maintenance.mjs';
 import { cityWarEnabled, cityWarReservedFleets, refreshCityWarReservations, runCityWar } from './city-war.mjs';
@@ -119,7 +120,17 @@ export async function runLoop(client, protocol, {
   let merchantRoundSeconds = 0;
   const antiqueWait = new Map();
   let residentWait = new Map();
-  let treasureAt = 0;
+  let treasureAt = 0, treasureRefreshAt = 0, treasureVersion = 0;
+  const treasureNext = () => {
+    const settings = getSettings();
+    const detailed = treasureAutomationEnabled(settings);
+    const timed = settings?.treasure?.refreshWindowEnabled && (detailed || !settings.treasure.enabled && isEnabled?.('treasureLoot'));
+    const refresh = timed ? treasureRefreshAt * 1000 - (client.serverClockOffsetMs || 0) : Infinity;
+    return Math.min(detailed ? treasureAt : Infinity, refresh);
+  };
+  const scheduleTreasureRefresh = () => {
+    treasureRefreshAt = nextTreasureRefreshAt((Date.now() + (client.serverClockOffsetMs || 0)) / 1000);
+  };
   let lastTreasureNotes = '';
   let radarAt=0;
   let siliconAt = 0, siliconPreference = null, extendedAt = 0, extendedPreference = null;
@@ -143,6 +154,10 @@ export async function runLoop(client, protocol, {
   const merchantNext = () => merchantActive()
     ? Math.max(merchantRunAfter, merchantMonitor.nextCheckAt * 1000 - (client.serverClockOffsetMs || 0)) : Infinity;
   const scheduler = createLoopScheduler({ client, stop, schedule, sleep });
+  const wakeTreasure = () => {
+    treasureAt = 0; treasureRefreshAt = 0; treasureVersion++;
+    scheduler.wake();
+  };
   let activityVersion = 0;
   // 海商王走商已有独立时钟，由 merchantNext 接续，不重复提前消耗主轮。
   const activityConfigured = key => key !== 'merchantTrade' && nativePreferenceEnabled(getSettings(), key) && (!isEnabled || isEnabled(key));
@@ -153,8 +168,8 @@ export async function runLoop(client, protocol, {
   };
   scheduler.listen(client, 'message', ({ name }) => {
     if (name === 'SCAllActivity' || name === 'SCServerTimeChanged') wakeActivities();
+    if ((name === 'SCTreasureLootRefresh' || name === 'SCServerTimeChanged') && getSettings()?.treasure?.refreshWindowEnabled) wakeTreasure();
   });
-  let followVersion = 0;
   const factorySchedule = createFactorySchedule(client, {
     getSettings, getConfig: () => config,
     isEnabled: key => !stop.aborted && client.connected !== false && nativePreferenceEnabled(getSettings(), key) && (!isEnabled || isEnabled(key)),
@@ -168,7 +183,7 @@ export async function runLoop(client, protocol, {
     siliconAt = 0; siliconVersion++; scheduler.wake();
   }));
   const settingsWake = () => { siliconAt = 0; extendedAt = 0; siliconVersion++; dispatchSettingsPending = true;
-    rewards?.clearTask('guildShip'); rewards?.clearTask('guildFort'); wakeActivities(); scheduler.wake(); };
+    rewards?.clearTask('guildShip'); rewards?.clearTask('guildFort'); wakeActivities(); wakeTreasure(); };
   const extendedPush = ({ name }) => {
     if (/^SCGuildShip|^SCFort|^SCHeroRaid/.test(name) || ['SCAllActivity','SCGuildOrder','SCNewGuildAidAsk','SCGuildAidHelp','SCGuildAidRemove','SCNewGuildWelfarePack'].includes(name)) {
       extendedAt = 0; scheduler.wake();
@@ -180,7 +195,7 @@ export async function runLoop(client, protocol, {
   scheduler.addCleanup(travel.subscribe(fleet=>{
     const preferences=getSettings()?.treasure;
     if(stop.aborted||!client.connected||!treasureAutomationEnabled(getSettings())||!matchesFollowDeparture(fleet,preferences,exactAutomationId(player?.playerId),travel.current()))return;
-    treasureAt=0;followVersion++;scheduler.wake();
+    wakeTreasure();
   }));
   scheduler.addCleanup(watchFleetMaintenance(client).subscribe(()=>{
     if(stop.aborted||!client.connected||!fleetMaintenanceEnabled(getSettings()))return;
@@ -380,7 +395,10 @@ export async function runLoop(client, protocol, {
         }
         if (task === 'cityWar') await checkCityWar();
         if (task === 'radar') await checkRadar();
-        if (task === (getSettings()?.treasure.follow?'follow':'treasure')) await checkTreasure();
+        if (task === (getSettings()?.treasure.follow?'follow':'treasure')) {
+          if (treasureAutomationEnabled(getSettings())) await checkTreasure();
+          else if (treasureNext() <= Date.now()) await checkLegacyTreasure();
+        }
         if (task === 'worldBoss'&&getSettings()?.worldBoss.enabled) await checkBoss();
         if (task === 'silicon') await checkSilicon();
       }
@@ -428,8 +446,9 @@ export async function runLoop(client, protocol, {
       finally{rewards?.defer('worldBoss',rewards.now()+Math.ceil(getEveryMs()/1000));}
     }
     async function checkTreasure() {
-      if (stop.aborted || !treasureAutomationEnabled(getSettings()) || Date.now() < treasureAt) return;
-      const checkedFollowVersion=followVersion;
+      if (stop.aborted || !treasureAutomationEnabled(getSettings()) || Date.now() < treasureNext()) return;
+      const version = treasureVersion;
+      scheduleTreasureRefresh();
       if(getSettings()?.cityWar.reserveDuringWar)await checkCityWar();
       try {
         await runTreasureLoot(client, protocol, config, player, { getSettings, ledger: usageLedger,
@@ -449,7 +468,22 @@ export async function runLoop(client, protocol, {
           },
         });
       } catch (error) { phaseFailure('world', '万吨巨轮检查', error); }
-      finally { rewards?.expect('万吨巨轮',rewards.now()+(getSettings()?.treasure?.checkEverySeconds??15));treasureAt = followVersion!==checkedFollowVersion?0:Date.now() + (getSettings()?.treasure?.checkEverySeconds ?? 15) * 1000; cityFuelCeiling = null; }
+      finally {
+        treasureAt = treasureVersion !== version ? 0 : Date.now() + (getSettings()?.treasure?.checkEverySeconds ?? 15) * 1000;
+        rewards?.expect('万吨巨轮', (treasureNext() + (client.serverClockOffsetMs || 0)) / 1000);
+        cityFuelCeiling = null;
+      }
+    }
+
+    async function checkLegacyTreasure() {
+      if (!isEnabled || takeoverReason('treasureLoot')) return;
+      if (treasureNext() <= Date.now()) {
+        scheduleTreasureRefresh();
+        rewards.clearTask('treasureLoot');
+      }
+      if (!legacyEnabled('treasureLoot')) return;
+      try { await serviceTreasureLoot(client, config, { player, protocol, getSettings, enabled: () => legacyActive('treasureLoot'), scheduler: rewards, report: serviceReport('dailies', '世界宝藏') }); }
+      catch (error) { phaseFailure('dailies', '世界宝藏检查', error); }
     }
 
     async function checkCityWar() {
@@ -730,10 +764,7 @@ export async function runLoop(client, protocol, {
         try { await serviceRadar(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '联盟情报') }); }
         catch (error) { phaseFailure('dailies', '联盟情报检查', error); }
       }
-      if (isEnabled && legacyEnabled('treasureLoot')) {
-        try { await serviceTreasureLoot(client, config, { player, protocol, getSettings, enabled: () => legacyActive('treasureLoot'), scheduler: rewards, report: serviceReport('dailies', '世界宝藏') }); }
-        catch (error) { phaseFailure('dailies', '世界宝藏检查', error); }
-      }
+      await checkLegacyTreasure();
       if (isEnabled && ['museumCollect', 'museumExplore'].some(legacyEnabled)) {
         try { await serviceMuseum(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '博物馆') }); }
         catch (error) { phaseFailure('dailies', '博物馆探险检查', error); }
@@ -1022,7 +1053,7 @@ export async function runLoop(client, protocol, {
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             isEnabled && enabled('upgrade') ? upgradeAt : Infinity,
-            treasureAutomationEnabled(getSettings()) ? treasureAt : Infinity,
+            treasureNext(),
             cityWarEnabled(getSettings()) ? cityWarAt : Infinity,
             forgeEnabled(getSettings()) ? forgeAt : Infinity,
             antiqueEnabled(getSettings()) ? antiqueAt : Infinity, afkAt);
@@ -1045,7 +1076,7 @@ export async function runLoop(client, protocol, {
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             cityWarEnabled(getSettings()) ? cityWarAt : Infinity,
-            treasureAutomationEnabled(getSettings()) ? treasureAt : Infinity);
+            treasureNext());
           await scheduler.runDue('dispatch', () => dispatchSettingsPending ? 0 : dispatchNext(), async () => {
             dispatchSettingsPending = false;
             await checkDispatch();

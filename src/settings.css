@@ -24,6 +24,7 @@
 .config-row.is-wide { grid-template-columns:minmax(0,1fr); gap:8px }
 .config-label { line-height:1.45; cursor:pointer; min-width:0 }
 .config-help { display:block; color:var(--muted-foreground); font-weight:400; line-height:1.6; margin-top:4px; max-width:65ch }
+.config-label-line>.config-field-summary { flex-basis:100%; margin-top:0 }
 .config-control { min-width:0 }
 .config-row[data-kind=switch] .config-control { justify-self:end }
 .config-control>button[role=switch] { margin-left:0 }

@@ -40,6 +40,16 @@ const morning = async work => {
   const realNow = Date.now; Date.now = () => Date.UTC(2026, 10, 14, 2);
   try { await work(); } finally { Date.now = realNow; }
 };
+const beijingTime = time => Date.parse(`2026-11-14T${time}+08:00`);
+const withClock = async (start, work) => {
+  const originalNow = Date.now;
+  let now = start;
+  Date.now = () => now;
+  try { await work(value => { now = value; }); } finally { Date.now = originalNow; }
+};
+const selectRefreshWindow = (settings, start, end) => Object.assign(settings.treasure, {
+  refreshWindowEnabled: true, refreshWindowStart: start, refreshWindowEnd: end,
+});
 const legacyFixture = () => {
   const f = treasureCycleFixture();
   // 旧入口用 Number 做 guildId 取模，隔离角色使用可精确表示的联盟编号。
@@ -311,6 +321,138 @@ try {
     assert.equal(f.client.writes.length, 1); assert.equal(f.client.writes[0].body.uid, 73);
   });
 
+  await check('旧配置与旧导入默认关闭时段限制，起止同点可选，逆序或无效时间拒绝保存', () => {
+    const settings = defaultSettings();
+    const old = structuredClone(settings);
+    for (const key of ['refreshWindowEnabled', 'refreshWindowStart', 'refreshWindowEnd']) delete old.treasure[key];
+    assert.deepEqual(validateSettings(old, { partial: true }).treasure, settings.treasure);
+    assert.deepEqual(importAutomationSettings({ ...exportAutomationSettings(settings), settings: old }).treasure, settings.treasure);
+    selectRefreshWindow(settings, '09:00', '09:00');
+    assert.deepEqual(importAutomationSettings(exportAutomationSettings(settings)).treasure, settings.treasure);
+    selectRefreshWindow(settings, '09:00', '08:00');
+    assert.throws(() => validateSettings(settings), error => /早于开始/.test(error.fields?.['treasure.refreshWindowEnd']));
+    selectRefreshWindow(settings, '09:00', '24:00');
+    assert.throws(() => validateSettings(settings), error => /有效时间/.test(error.fields?.['treasure.refreshWindowEnd']));
+  });
+
+  await check('09:00–10:00 只匹配首尾刷新批次，排除仍在场的 08:00 旧船，叠加奖励筛选', () =>
+    withClock(beijingTime('07:59:50'), async setNow => {
+      const f = treasureCycleFixture(), s = treasureCycleSettings(), usage = ledger();
+      selectRefreshWindow(s, '09:00', '10:00');
+      s.treasure.rewardItems = ['橙装材料自选包'];
+      const old = f.state.targets.pop();
+      await read(f, s);
+      setNow(beijingTime('08:00:00'));
+      f.state.targets.push(old);
+      let plan = await preview(f, s);
+      assert.equal(plan.actions.length, 0);
+      assert.match(plan.targets[0].reason, /08:00.*不在所选时段/);
+      setNow(beijingTime('09:00:00'));
+      assert.equal((await preview(f, s)).actions.length, 0);
+      setNow(beijingTime('09:00:09'));
+      addTarget(f, 'ORANGE', 73).reward.asset = [{ id: '紫芯片宝箱', num: 1 }];
+      addTarget(f, 'ORANGE', 74).progress = 2;
+      plan = await preview(f, s);
+      assert.match(plan.targets[1].reason, /奖励不在所选范围/);
+      assert.equal(plan.actions[0].targetUid, 74);
+      assert.match(plan.actions[0].label, /09:00 刷新/);
+      setNow(beijingTime('10:00:00'));
+      addTarget(f, 'ORANGE', 75).progress = 1;
+      assert.match((await preview(f, s)).actions[0].label, /10:00 刷新/);
+      setNow(beijingTime('10:06:00'));
+      await run(f, s, usage);
+      assert.deepEqual(f.client.writes.map(row => row.body.uid), [75]);
+      assert.equal(usage.snapshot().counters.treasureDispatches, 1);
+    }));
+
+  await check('跨过多个刷新点或缺少基线时不猜批次，覆盖全部三批时可直接参加', () =>
+    withClock(beijingTime('08:58:00'), async setNow => {
+      const f = treasureCycleFixture(), s = treasureCycleSettings();
+      selectRefreshWindow(s, '09:00', '10:00');
+      await read(f, s);
+      setNow(beijingTime('10:05:00'));
+      addTarget(f, 'ORANGE', 73);
+      let plan = await preview(f, s);
+      assert.equal(plan.actions.length, 0);
+      assert(plan.targets.every(target => /刷新批次尚未确认/.test(target.reason)));
+      const fresh = treasureCycleFixture();
+      assert.equal((await preview(fresh, s)).actions.length, 0);
+      selectRefreshWindow(s, '08:00', '12:00');
+      assert.equal((await preview(fresh, s)).actions.length, 1);
+      selectRefreshWindow(s, '11:00', '12:00');
+      assert.match((await preview(fresh, s)).targets[0].reason, /没有万吨刷新/);
+    }));
+
+  await check('发送复查期间更改刷新时段，跟随、普通维修与旧版出征都按最新时段拦截', () =>
+    withClock(beijingTime('08:59:50'), async setNow => {
+      for (const mode of ['follow', 'repair', 'legacy']) {
+        setNow(beijingTime('08:59:50'));
+        const f = mode === 'legacy' ? legacyFixture() : treasureCycleFixture();
+        let s = treasureCycleSettings();
+        const usage = ledger();
+        selectRefreshWindow(s, '09:00', '09:00');
+        await read(f, s);
+        setNow(beijingTime('09:00:00'));
+        const fresh = addTarget(f, 'ORANGE', 73);
+        if (mode === 'follow') {
+          s.treasure.follow = true; s.treasure.followNames = ['海上的风'];
+          Object.assign(fresh, { ownerFleetNum: 1, ownerGuildIdx: 7 });
+          f.state.defenders[73] = [{ name: '海上的风', guildIdx: 7, isNpc: false }];
+        } else if (mode === 'repair') f.state.fleets[0].durability = 1500;
+        const plan = await preview(f, s);
+        assert.equal(plan.actions[0]?.targetUid, 73, mode);
+        let lists = 0;
+        f.beforeRead = name => {
+          if (name !== 'TreasureLootListRequest' || ++lists !== 2) return;
+          s = structuredClone(s);
+          selectRefreshWindow(s, '10:00', '10:00');
+        };
+        if (mode === 'legacy') await legacy(f, s, { getSettings: () => s });
+        else await run(f, s, usage, { getSettings: () => s });
+        assert.equal(lists, 2);
+        assertUnused(f, usage);
+      }
+    }));
+
+  await check('两代挂机按服务器整点提前唤醒，刷新推送后复查延迟出现的新船', async () => {
+    for (const detailed of [true, false]) {
+      const offset = 90_000, refresh = beijingTime('09:00:00');
+      await withClock(refresh - offset - 10_000, async setNow => {
+        const f = detailed ? treasureCycleFixture() : legacyFixture(), s = treasureCycleSettings(), usage = ledger();
+        f.client.serverClockOffsetMs = offset;
+        selectRefreshWindow(s, '09:00', '10:00');
+        Object.assign(s.treasure, { enabled: detailed, autoRepair: false, checkEverySeconds: 300 });
+        const stop = new AbortController();
+        let checkedAtRefresh = false, pushed = false;
+        f.beforeRead = name => {
+          if (name === 'TreasureLootListRequest' && Date.now() + offset === refresh) checkedAtRefresh = true;
+        };
+        f.beforeSend = name => {
+          if (name !== 'TreasureLootSendFleetsRequest') return;
+          assert.equal(Date.now() + offset, refresh + 2000);
+          stop.abort();
+        };
+        await runLoop(f.client, f.protocol, { config: f.config, player: f.player, rounds: 0, everyMs: 600_000, allowMutate: true,
+          getSettings: () => s, usageLedger: usage, isEnabled: key => !detailed && key === 'treasureLoot', stop: stop.signal,
+          sleep: async ms => {
+            const now = Date.now() + offset;
+            if (now < refresh) { assert(now + ms <= refresh); setNow(Date.now() + ms); return; }
+            if (!pushed) {
+              assert(checkedAtRefresh);
+              pushed = true;
+              setNow(refresh + 2000 - offset);
+              addTarget(f, 'ORANGE', 73);
+              f.client.emit('message', { name: 'SCTreasureLootRefresh', body: {} });
+              return;
+            }
+            throw Error('收到刷新推送后没有检查新货轮');
+          },
+        });
+        assert.deepEqual(f.client.writes.map(row => row.body.uid), [73]);
+      });
+    }
+  });
+
   await check('地图目标预览与实际派遣遵守同一筛选且预览不写游戏', async () => {
     const f = treasureCycleFixture(), s = treasureCycleSettings(), usage = ledger(); small(f);
     const view = () => readWorldTarget(f.client, f.protocol, f.config, f.player, s, usage, { layer: 'treasure', key: 'treasure-72' });
@@ -379,9 +521,12 @@ try {
     try {
       const initial = (await api('货轮筛选甲', '/api/settings')).body, s = initial.settings;
       Object.assign(s.treasure, { enabled: true, onlyTenThousand: false, fleetIds: ['1远征船'] });
+      selectRefreshWindow(s, '09:00', '10:00');
       const saved = await api('货轮筛选甲', '/api/settings', { settings: s, revision: initial.revision, baseRevision: initial.baseRevision }); assert.equal(saved.status, 200);
       assert.equal((await api('货轮筛选甲', '/api/settings')).body.settings.treasure.onlyTenThousand, false);
-      assert.equal((await api('货轮筛选乙', '/api/settings')).body.settings.treasure.onlyTenThousand, true);
+      assert.equal(saved.body.settings.treasure.refreshWindowStart, '09:00');
+      const other = (await api('货轮筛选乙', '/api/settings')).body.settings.treasure;
+      assert.equal(other.onlyTenThousand, true); assert.equal(other.refreshWindowEnabled, false);
       const f = treasureCycleFixture(), session = app.sessions.get('货轮筛选甲'); small(f); session.client = f.client; session.player = f.player; session.paused = false;
       let view = await api('货轮筛选甲', '/api/settings/preview', { settings: s, category: 'world' });
       assert.equal(view.status, 200); assert(view.body.actions.some(a => a.kind === 'treasureDispatch'), JSON.stringify(view.body));

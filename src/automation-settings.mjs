@@ -6,6 +6,7 @@ export { beijingDay, createUsageLedger, usageFile } from './usage-ledger.mjs';
 import { taskSettings } from './automation.mjs';
 import { EXTENDED_DEFAULTS, EXTENDED_CONSTRAINTS, SILICON_FLEET_NUMBERS, validateSiliconFleets } from './extended-settings.mjs';
 import { treasureRewardOptions } from './treasure-reward-filter.mjs';
+import { TREASURE_REFRESH_TIMES } from './treasure-refresh.mjs';
 import { activityAutomationDefaults } from './activity-automation.mjs';
 
 // 设置与登录凭据分开保存。导出只包含设置，不包含账号、凭据或用量账本。
@@ -61,6 +62,7 @@ export const DEFAULT_SETTINGS = {
   pirateSweep: { type: '1' },
   pirateHunt: { enabled: false, maxFailures: 3, fleetIds: [], types: [], maxLevel: 0, minDurabilityPercent: 80, petrolReserve: 0, fuelBudget: 10000, checkEverySeconds: 15 },
   treasure: { enabled: false, autoJoin: true, onlyTenThousand: true, follow: false, fleetIds: [], followNames: [], followPlayerIds: [], avoidPlayerIds: [],
+    refreshWindowEnabled: false, refreshWindowStart: TREASURE_REFRESH_TIMES[0], refreshWindowEnd: TREASURE_REFRESH_TIMES.at(-1),
     rewardItems: [], avoidNames: [], allowHostile: false, minDurabilityPercent: 80, petrolReserve: 0,
     maxProgress: 90, personalProgressLimit: 20, dailyDispatchLimit: 0, checkEverySeconds: 15, participationMode: 'untilFull', repeatAttack: true,
     autoRepair: true, maxRepairCost: 15000, dailyRepairPetrolLimit: 20000,
@@ -124,6 +126,7 @@ const constraints = {
   'pirateHunt.minDurabilityPercent': int(100), 'pirateHunt.petrolReserve': int(), 'pirateHunt.fuelBudget': int(), 'pirateHunt.checkEverySeconds': int(60, 5),
   'treasure.fleetIds': strings(10), 'treasure.followNames': strings(30), 'treasure.followPlayerIds': strings(30),
   'treasure.rewardItems': strings(100), 'treasure.avoidNames': strings(30),
+  'treasure.refreshWindowStart': { kind: 'time' }, 'treasure.refreshWindowEnd': { kind: 'time' },
   'treasure.minDurabilityPercent': int(100), 'treasure.petrolReserve': int(), 'treasure.maxProgress': int(100, 1),
   'treasure.personalProgressLimit': int(100),
   'treasure.dailyDispatchLimit': int(1000), 'treasure.checkEverySeconds': int(300, 5),
@@ -214,7 +217,7 @@ export function hasBaseWork(settings) {
     (settings.loop.dailies && settings.gold.enabled));
 }
 export function settingsUiRules() {
-  return { controlFields: idleControlFields, controlGroups: Object.fromEntries(automationControls.flatMap(c=>c.fields.map(path=>[path,c.idleGroup??c.group]))), mappedTasks: Object.keys(nativeFields), numbers: Object.fromEntries(Object.entries(constraints).filter(([, rule]) => rule.kind === 'number').map(([key, rule]) => [key, { min: rule.min, max: rule.max }])) };
+  return { controlFields: idleControlFields, controlGroups: Object.fromEntries(automationControls.flatMap(c=>c.fields.map(path=>[path,c.idleGroup??c.group]))), mappedTasks: Object.keys(nativeFields), numbers: Object.fromEntries(Object.entries(constraints).filter(([, rule]) => rule.kind === 'number').map(([key, rule]) => [key, { min: rule.min, max: rule.max }])), treasureRefreshTimes: TREASURE_REFRESH_TIMES };
 }
 
 export function validateSettings(input, { partial = false, catalog = null } = {}) {
@@ -284,6 +287,9 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
   if (output.pet.enabled && output.pet.breed && !output.pet.species.length) errors['pet.species'] = '启用自动培育前，请选择培育种类';
   if (output.treasure.enabled && !output.treasure.autoJoin && !output.treasure.follow) errors['treasure.autoJoin'] = '请至少开启自动参加或跟随指定玩家';
   if (output.treasure.enabled && !output.treasure.fleetIds.length) errors['treasure.fleetIds'] = '请明确选择参与巨轮的舰队，空名单不会派遣';
+  if (output.treasure.refreshWindowStart > output.treasure.refreshWindowEnd && !errors['treasure.refreshWindowStart'] && !errors['treasure.refreshWindowEnd']) {
+    errors['treasure.refreshWindowEnd'] = '结束时间不能早于开始时间';
+  }
   if (output.treasure.fallbackEnabled && !output.treasure.fallbackQualities.length) errors['treasure.fallbackQualities'] = '开启兜底前，请至少选择一种货轮';
   if (output.treasure.follow && !output.treasure.followNames.length && !output.treasure.followPlayerIds.length && !errors['treasure.followNames'] && !errors['treasure.followPlayerIds']) errors['treasure.followNames'] = '开启跟随前，请添加玩家完整昵称或角色ID';
   for (const field of ['followNames', 'avoidNames']) if (output.treasure[field].some(value => value !== value.trim() || value.length > 40 || /[\r\n\u0000-\u001f]/.test(value))) errors['treasure.' + field] = '请输入不重复的完整昵称，每项不超过40字符，不含首尾空格或换行';
@@ -422,7 +428,7 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
     if (plain(input[group])) input[group] = { ...copy(DEFAULT_SETTINGS[group]), ...input[group] };
   }
   const addedFields = {
-    treasure: ['onlyTenThousand', 'avoidPlayerIds', 'participationMode', 'repeatAttack', 'autoRepair',
+    treasure: ['onlyTenThousand', 'refreshWindowEnabled', 'refreshWindowStart', 'refreshWindowEnd', 'avoidPlayerIds', 'participationMode', 'repeatAttack', 'autoRepair',
       'maxRepairCost', 'dailyRepairPetrolLimit', 'personalProgressLimit', 'fallbackEnabled', 'fallbackAfter',
       'fallbackTargetRewards', 'fallbackQualities', 'fallbackMediumRewardPriority', 'fallbackSmallRewardPriority'],
     cityWar: ['targetPriority', 'nativeCommissionLimit', 'defenceFleetIds'],

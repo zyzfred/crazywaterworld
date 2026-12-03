@@ -13,6 +13,14 @@ const configLegacyGroups = new Map();
 const familyGroups = new Map();
 const configCollapsed = new Set();
 const configField = (key, label, kind = 'switch', options = {}) => ({ key, label, kind, ...options });
+function treasureRefreshSummary({ treasure }, rules) {
+  const times = rules.treasureRefreshTimes;
+  if (!treasure.refreshWindowEnabled) return `北京时间每日 ${times.join('、')} 整点刷新`;
+  const { refreshWindowStart: start, refreshWindowEnd: end } = treasure;
+  if (!start || !end || start > end) return '请选择有效的起止时间';
+  const selected = times.filter(time => start <= time && time <= end);
+  return selected.length ? `涵盖 ${selected.join('、')} 刷新批次（北京时间）` : '此时段没有万吨刷新';
+}
 function configPlacePanel(root, panel) {
   root.classList.remove('open-up');
   if (!root.open || !panel) return;
@@ -268,6 +276,9 @@ const configGroups = [
   { id: 'treasure', title: '万吨巨轮', category: 'world', fields: [
     configField('treasure.enabled', '巨轮自动化总开关', 'switch', { help: '开始挂机后生效，独立于基地自动化。按所选舰队、参与模式和预算出征；耐久不足可先普通维修。不会召回、补油或修改编队。' }),
     configField('treasure.onlyTenThousand', '只抢万吨货轮', 'switch', { help: '默认开启，普通规则仅参加游戏标记为橙色品质的万吨货轮。常规参加、跟随和旧版自动抢货轮均遵守。关闭后，普通规则也可参加游戏配置已确认的小型、中型货轮，其他筛选仍有效。另行开启下方中小货轮兜底后，可在设定时刻按兜底规则补足领奖次数。' }),
+    configField('treasure.refreshWindowEnabled', '限定万吨刷新时段', 'switch', { summary: treasureRefreshSummary, help: '按北京时间筛选货轮的刷新批次，包含起止时刻。选中部分刷新点时，刷新批次未确认的万吨会等待核对。常规参加、跟随及旧版自动抢货轮均遵守时段和原有筛选。' }),
+    configField('treasure.refreshWindowStart', '刷新时段开始', 'time', { parent: 'treasure.refreshWindowEnabled' }),
+    configField('treasure.refreshWindowEnd', '刷新时段结束', 'time', { parent: 'treasure.refreshWindowEnabled' }),
     configField('treasure.autoJoin', '常规自动参加', 'switch', { when:d=>!d.treasure.follow, help:'仅在未开启指定跟随时生效。开启跟随后，首次出征必须匹配名单，不使用常规自动参加兜底；已确认的跟随按反复攻占设置接续。' }),
     configField('treasure.participationMode', '参与模式', 'radio', { options: [['untilFull', '打满就停'], ['always', '每次参与']], help: '打满就停：达到游戏今日领奖上限后不再派遣或维修。每次参与：领奖已满仍可参加，但不增加奖励次数，其他限制仍有效。' }),
     configField('treasure.repeatAttack', '反复攻占', 'switch', { help: '已确认出征后，被打回或返航且回到主城空闲时，可再次参与同一货轮。跟随模式下，同一舰队首次跟随出征确认后，维修和再次攻占不再等待跟随玩家；新货轮或未首次跟随成功的舰队仍需匹配名单。请求结果未知时继续等待确认。' }),
@@ -554,6 +565,10 @@ function configUpdateVisibility() {
     widget.node.hidden = widget.row.hidden;
     if (widget.spec.kind === 'switch') configPaintSwitch(widget.control, !!configGet(key));
     if (widget.spec.kind === 'cityWarRoles') widget.control?.refresh?.();
+    if (widget.summary) {
+      const text = spec.summary(configEditor.draft, configEditor.data.rules);
+      if (widget.summary.textContent !== text) widget.summary.textContent = text;
+    }
     if (widget.childPanel) {
       if (hasError) configCollapsed.delete(key);
       const available = children.some(child => !child.node.hidden);
@@ -732,6 +747,8 @@ function configRenderField(spec) {
   const name = el('div', 'config-label-line'); const label = el('label', 'config-label', spec.label); label.htmlFor = id; name.append(label);
   label.id = id + '-label';
   if (spec.help) { const help = el('span', '', spec.help); help.id = id + '-help'; help.hidden = true; name.append(makeHelpTip(spec.label, spec.help), help); }
+  const summary = spec.summary ? el('span', 'config-help config-field-summary') : null;
+  if (summary) { summary.id = id + '-summary'; summary.setAttribute('role', 'status'); name.append(summary); }
   const box = el('div', 'config-control'); const error = el('div', 'config-field-error'); error.id = id + '-error'; error.hidden = true;
   let control;
   if (spec.kind === 'switch') {
@@ -783,10 +800,10 @@ function configRenderField(spec) {
   }
   if (control) {
     control.dataset.configKey = spec.key;
-    control.setAttribute('aria-describedby', (spec.help ? id + '-help ' : '') + id + '-error');
+    control.setAttribute('aria-describedby', (spec.help ? id + '-help ' : '') + (summary ? summary.id + ' ' : '') + id + '-error');
   }
   box.append(error); row.append(name, box);
-  const widget = { row, node: row, control, error, spec, clearError() { error.hidden = true; error.textContent = ''; control?.removeAttribute('aria-invalid'); } };
+  const widget = { row, node: row, control, error, spec, summary, clearError() { error.hidden = true; error.textContent = ''; control?.removeAttribute('aria-invalid'); } };
   configEditor.widgets.set(spec.key, widget);
   return row;
 }

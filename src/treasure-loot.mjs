@@ -10,6 +10,7 @@ import { readGuildMembers } from './guild.mjs';
 import { displayMaterial } from './config.mjs';
 import {watchTreasureTravel,matchesFollowDeparture} from './treasure-follow.mjs';
 import { matchesTreasureRewards } from './treasure-reward-filter.mjs';
+import { observeTreasureBatches, treasureRefreshLabel, treasureRefreshReason } from './treasure-refresh.mjs';
 import { emitDiagnostic } from './trace-log.mjs';
 
 const rows = (config, name) => config?.tables?.[name]?.data ?? [];
@@ -109,6 +110,17 @@ function openingReason(config, player, now) {
   return '';
 }
 
+async function readTreasureList(client, worldId, getList) {
+  const now = () => (Date.now() + (client.serverClockOffsetMs || 0)) / 1000;
+  const requestedAt = now();
+  const { treasure } = await getList() ?? {};
+  if (!Array.isArray(treasure)) return null;
+  const uids = treasure.filter(target => integer(target.uid, 1, 2147483647)).map(target => target.uid);
+  const complete = uids.length === treasure.length && new Set(uids).size === uids.length;
+  const batches = complete ? observeTreasureBatches(client, worldId, uids, requestedAt, now()) : new Map();
+  return { treasure, uids, batches };
+}
+
 export async function readTreasureLoot(client, protocol, config, player, { targetUid = null, preferences = null } = {}) {
   const now = serverNow(client);
   const snapshot = { now, worldId: exactQuantity(player?.worldId), playerId: exactAutomationId(player?.playerId), nickname: player?.nickname,
@@ -126,7 +138,7 @@ export async function readTreasureLoot(client, protocol, config, player, { targe
   let stats, list, own, water, bag, guild, merge, world;
   try {
     [stats, list, own, water, bag, guild, merge, world] = await Promise.all([
-      get('TreasureLootStatsRequest'), get('TreasureLootListRequest'), get('MyFleetsRequest'),
+      get('TreasureLootStatsRequest'), readTreasureList(client, snapshot.worldId, () => get('TreasureLootListRequest')), get('MyFleetsRequest'),
       get('OnWaterRequest'), get('AllItemRequest'), get('GuildInfoRequest'), get('UniteWorldsPlanRequest'),
       preferences?.follow?get('WorldInfoRequest',{screenCenter:{x:0,y:0}}).catch(()=>{snapshot.notes.push('出发行军状态未同步，仅核对当前守军');return null;}):null,
     ]);
@@ -164,7 +176,7 @@ export async function readTreasureLoot(client, protocol, config, player, { targe
   snapshot.fleets = own.fleets.map(fleet => ({ ...fleet, state: fleet.state, durability: fleet.durability, maxDura: fleet.maxDura,
     treasureLootUid: fleet.treasureLootUid, curGridIdx: fleet.curGridIdx,
     ownerPlayerId: fleet.owner ? exactAutomationId(fleet.owner.playerId) : null }));
-  snapshot.allUids = list.treasure.filter(target => integer(target.uid, 1, 2147483647)).map(target => target.uid);
+  snapshot.allUids = list.uids;
   const types = treasureTypes(protocol, config);
   if (!types.some(type => preferences?.onlyTenThousand === false || type.quality === 'ORANGE')) {
     snapshot.reason = preferences?.onlyTenThousand === false ? '当前协议或配置无法确认货轮类型' : '当前协议或配置无法确认万吨货轮类型'; return snapshot;
@@ -177,7 +189,8 @@ export async function readTreasureLoot(client, protocol, config, player, { targe
     const type = allowedTreasureType(target, types, preferences) || types.find(type =>
       fallback.active && type.color === target.color && preferences.fallbackQualities?.includes(type.quality));
     if (!type || (targetUid !== null && target.uid !== targetUid)) continue;
-    const item = { uid: target.uid, color: target.color, quality: type.quality, name: type.name, ownerGuildIdx: target.ownerGuildIdx, progress: target.progress,
+    const item = { uid: target.uid, color: target.color, quality: type.quality, name: type.name, refreshedAt: list.batches.get(target.uid) ?? null,
+      ownerGuildIdx: target.ownerGuildIdx, progress: target.progress,
       ownerFleetNum: target.ownerFleetNum,gridIdx:target.gridIdx,
       reward: Array.isArray(target.reward?.asset) ? target.reward.asset.map(asset => ({ id: asset?.id, num: exactQuantity(asset?.num) })) : null,
       defenders: [], rank: [], fighters: [], personalProgress: null, reason: '' };
@@ -276,6 +289,7 @@ export function planTreasureLoot(snapshot, config, settings, { usage = { counter
   for (const target of snapshot.targets) {
     let reason = target.reason;
     if (!reason && !['BLUE', 'PURPLE', 'ORANGE'].includes(target.quality)) reason = '货轮类型未确认，等待重新核对';
+    reason ||= treasureRefreshReason(target.quality, target.refreshedAt, p);
     const follow = following(target, p, snapshot.playerId, snapshot.nickname, snapshot);
     if (!reason && !integer(p.personalProgressLimit, 0, 100)) reason = '个人进度上限未确认，暂不派遣或备战维修';
     if (!reason && p.personalProgressLimit === 0) reason = '个人进度上限为0，停止新派遣和备战维修';
@@ -295,7 +309,8 @@ export function planTreasureLoot(snapshot, config, settings, { usage = { counter
     const fallbackAllowed = !reason && fallback.active && p.fallbackQualities?.includes(target.quality) &&
       matchesTreasureRewards(config, rewardPriority, target.reward);
     const reward = (target.reward ?? []).slice(0, 3).map(asset => displayMaterial(config, asset.id)).join('、');
-    const label = `${target.name || '货轮'}（${reward || '奖励未确认'}，进度 ${target.progress ?? '?'}%）`;
+    const batch = p.refreshWindowEnabled && target.quality === 'ORANGE' && target.refreshedAt != null ? `，${treasureRefreshLabel(target.refreshedAt)} 刷新` : '';
+    const label = `${target.name || '货轮'}（${reward || '奖励未确认'}，进度 ${target.progress ?? '?'}%${batch}）`;
     reason = fallbackAllowed ? '' : normalReason;
     plan.targets.push({ label, reason, followName: follow?.name ?? null,followPhase:follow?.phase??null, personalProgress: target.personalProgress, personalProgressLimit: p.personalProgressLimit });
     if (reason) plan.notes.push(label + '：' + reason);
@@ -553,7 +568,7 @@ export async function serviceTreasureLoot(client, config, { player, protocol, ge
   const skip = reason => finish({ skipped: true, reason });
   const later = seconds => scheduler?.defer(key, scheduler.now() + seconds);
   if (!enabled()) return;
-  const now = Math.floor((Date.now() + (client.serverClockOffsetMs || 0)) / 1000);
+  const now = serverNow(client);
   const required = legacyRows(config, 'ModuleOpenCfg').find(row => row.moduleId === '世界宝藏')?.playerLevel;
   if (!(player?.level >= required)) { later(3600); return skip('世界宝藏 ' + required + ' 级开放'); }
   const openDay = gameplayOpenDay(config, player, '世界宝藏');
@@ -563,10 +578,13 @@ export async function serviceTreasureLoot(client, config, { player, protocol, ge
   if (!(guildId > 0)) { later(1800); return skip('当前账号未加入联盟'); }
   if (beijingHour(now) === WAR_HOUR) { later(600); return skip('20:00-21:00 城战期间不派遣'); }
   const session = legacyStateFor(client);
+  const readList = () => readTreasureList(client, exactQuantity(player.worldId), () => client.request('TreasureLootListRequest', {}, 'TreasureLootListResponse'));
   try {
     const guild = await client.request('GuildInfoRequest', {}, 'GuildInfoResponse');
     const title = legacyRows(config, 'GuildTitleCfg').find(row => row.title === guild?.myTitle);
     if (title?.treasureLoot !== 1) { later(1800); return skip('当前联盟职级不能占领宝藏'); }
+    // 定时筛选开启时，即使暂时没有可用舰队，也先取得整点前后的货轮列表。
+    const observed = getSettings()?.treasure?.refreshWindowEnabled ? await readList() : null;
     const stats = await client.request('TreasureLootStatsRequest', {}, 'TreasureLootStatsResponse');
     const limit = legacyParam(config, 'TreasureLootParamCfg', '每日宝藏奖励次数');
     if (!(limit > 0) || !Number.isSafeInteger(stats?.todayRewardTimes)) throw new Error('无法确认今日宝藏奖励次数');
@@ -580,20 +598,30 @@ export async function serviceTreasureLoot(client, config, { player, protocol, ge
     const cost = legacyParam(config, 'WorldParamCfg', '进攻宝藏消耗汽油');
     if (!(cost > 0)) throw new Error('缺少宝藏汽油消耗配置');
     if (fuel - cost < radarFuelReserve) { later(600); return skip('派遣后需保留 ' + radarFuelReserve + ' 汽油，当前 ' + fuel); }
-    const treasures = (await client.request('TreasureLootListRequest', {}, 'TreasureLootListResponse'))?.treasure;
-    if (!Array.isArray(treasures)) throw new Error('未能读取宝藏列表');
+    const list = observed ?? await readList();
+    if (!list) throw new Error('未能读取宝藏列表');
     const types = treasureTypes(protocol, config);
     const preferences = getSettings()?.treasure;
-    const target = pickTreasure(treasures.filter(row => allowedTreasureType(row, types, preferences)), guildId % 1000, session.refused, now);
-    if (!target) { later(300); return skip(waitingForTreasure(preferences) + '（仅考虑无主或本盟目标）'); }
+    let refreshReason = '';
+    const targets = list.treasure.filter(row => {
+      const type = allowedTreasureType(row, types, preferences);
+      if (!type) return false;
+      const reason = treasureRefreshReason(type.quality, list.batches.get(row.uid), preferences);
+      refreshReason ||= reason;
+      return !reason;
+    });
+    const target = pickTreasure(targets, guildId % 1000, session.refused, now);
+    if (!target) { later(300); return skip(refreshReason || waitingForTreasure(preferences) + '（仅考虑无主或本盟目标）'); }
     const fleet = pickTreasureFleet(fleets, client);
     if (!fleet) { later(300); return skip('没有空闲且耐久不低于 80% 的舰队'); }
     if (!enabled()) return;
     // 旧入口也复读原目标并检查最新开关；目标变化时等待，不降级换抢其他货轮。
-    const freshTargets = (await client.request('TreasureLootListRequest', {}, 'TreasureLootListResponse'))?.treasure;
-    if (!Array.isArray(freshTargets)) throw new Error('出征前未能确认货轮列表');
-    const matches = freshTargets.filter(row => row.uid === target.uid);
-    if (matches.length !== 1 || !allowedTreasureType(matches[0], types, getSettings()?.treasure) ||
+    const fresh = await readList();
+    if (!fresh) throw new Error('出征前未能确认货轮列表');
+    const matches = fresh.treasure.filter(row => row.uid === target.uid);
+    const current = getSettings()?.treasure;
+    const type = matches.length === 1 && allowedTreasureType(matches[0], types, current);
+    if (!type || treasureRefreshReason(type.quality, fresh.batches.get(target.uid), current) ||
         !pickTreasure(matches, guildId % 1000, session.refused, now)) {
       later(300); return skip('出征前货轮类型、归属或筛选条件已变化，保持等待');
     }
