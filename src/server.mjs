@@ -122,6 +122,16 @@ const STATE_TEXT = {
   CLOSED: '连接已断开',
   STOPPED: '已停止',
 };
+const CHANNEL_EXPIRED_MESSAGES = {
+  1: '同账号的连接被替换',
+  2: '游戏服务器关闭，当前会话已结束',
+  3: '游戏数据回滚，当前会话已结束',
+  4: '游戏管理员已结束当前会话',
+  5: '游戏连接注册已过期，当前会话已结束',
+};
+const CHANNEL_EXPIRED_FALLBACK = '服务器已结束当前会话';
+const LOGIN_BLOCKED_MESSAGE = '游戏会话已失效，已停止自动登录。请点击「恢复托管」「连接」或「开始挂机」';
+const LOGIN_RECOVERY_STOPPED_MESSAGE = '游戏会话已失效，自动重连已停止，请检查登录设置和日志';
 
 const pageRaw = Buffer.from(PAGE);
 const pageAsset = {
@@ -692,10 +702,19 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       reason === 'duplicate' ? '已忽略服务器重复发送的消息' : '服务器消息序号不连续，已跳过这条消息',
       { diagnostic: name + ' · ' + reason }));
     instance.on('warn', (message) => emit(session, 'warn', message === 'ping timeout' ? '服务器心跳超时，连接可能已经断了' : message));
-    instance.on('fatal', ({ reason }) => {
-      const message = reason === 'SCChannelExpired' ? '这个账号在别处登录了，本条连接被顶掉' : `连接被服务器中断（${reason}）`;
+    instance.on('fatal', ({ reason, detail }) => {
       instance.fatalReason = reason;
-      emit(session, 'error', message);
+      if (reason !== 'SCChannelExpired') {
+        emit(session, 'error', `连接被服务器中断（${reason}）`);
+        return;
+      }
+      const reasonCode = Number.isInteger(detail) ? detail : null;
+      const message = CHANNEL_EXPIRED_MESSAGES[reasonCode] ?? CHANNEL_EXPIRED_FALLBACK;
+      instance.channelExpiredMessage = message;
+      emit(session, 'error', reasonCode === null ? message : `${message}（原因码 ${reasonCode}）`, {
+        channelExpiredReasonCode: reasonCode,
+        diagnostic: reasonCode === null ? 'SCChannelExpired（原因码未提供）' : `SCChannelExpired reason=${reasonCode}`,
+      });
     });
     instance.on('error', (error) => {
       trace(session, 'error', error);
@@ -795,8 +814,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (session.loginBlocked) return;
     saveAutomation(session.id, { loginBlocked: true });
     session.loginBlocked = true;
-    emit(session, 'warn', recovering ? '账号在别处登录，将按登录设置等待自动重连，连接后自动同步生产状态'
-      : '账号在别处登录，已停止自动登录。自行上号结束后，请点击「恢复托管」「连接」或「开始挂机」', { loginBlocked: true });
+    emit(session, 'warn', recovering ? '游戏会话已失效，将按登录设置等待自动重连，连接后自动同步生产状态'
+      : LOGIN_BLOCKED_MESSAGE, { loginBlocked: true });
   }
 
   function loginRecoveryActive(session) {
@@ -810,7 +829,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (session.loop.running) session.loop.recovery = loginRecoveryActive(session) ? {
       attempt: state.attempts + (state.status === 'waiting' ? 1 : 0),
       nextAttemptAt: state.nextAttemptAt,
-      reason: '账号在别处登录，连接被顶掉',
+      reason: '游戏会话已失效',
     } : null;
   }
 
@@ -825,7 +844,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (state && state.status !== status) {
       saveLoginRecovery(session, { ...state, status });
       if (status === 'cancelled' && ['waiting', 'connecting'].includes(state.status)) {
-        emit(session, 'state', '已取消异地登录自动重连', { pauseChanged: true });
+        emit(session, 'state', '已取消本次会话重连', { pauseChanged: true });
       }
     }
   }
@@ -844,7 +863,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     }
     const delay = reconnectDelayMs(session, attempts + 1, true);
     saveLoginRecovery(session, { status: 'waiting', attempts, waitStartedAt, nextAttemptAt: waitStartedAt + delay });
-    emit(session, 'warn', `账号在别处登录；${Math.ceil(Math.max(0, waitStartedAt + delay - Date.now()) / 1000)} 秒后自动重连（第 ${attempts + 1}/${policy.maxRetries} 次），连接后自动同步生产状态`,
+    emit(session, 'warn', `游戏会话已失效，${Math.ceil(Math.max(0, waitStartedAt + delay - Date.now()) / 1000)} 秒后自动重连（第 ${attempts + 1}/${policy.maxRetries} 次），连接后自动同步生产状态`,
       { reconnect: { attempt: attempts + 1, maxRetries: policy.maxRetries, delayMs: delay }, pauseChanged: true });
   }
 
@@ -853,7 +872,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (!state || !session.loginBlocked || session.paused || closing || ['cancelled', 'failed', 'connected'].includes(state.status)) return;
     if (!reconnectPolicy(session).autoReconnect) {
       cancelLoginRecovery(session, 'disabled');
-      emit(session, 'state', '已关闭异地登录自动重连', { pauseChanged: true });
+      emit(session, 'state', '已关闭会话失效后的自动重连', { pauseChanged: true });
       return;
     }
     if (state.status !== 'connecting') {
@@ -889,7 +908,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           }
           continue;
         }
-        // 顶号可能发生在认证/同步中，先等旧连接收尾，避免并发登录和旧操作跨会话执行。
+        // 会话可能在认证或同步期间失效，先等旧连接收尾，避免并发登录和旧操作跨会话执行。
         await session.connecting?.catch(() => {});
         await session.productionSyncDrain;
         if (!active() || session.loginRecovery !== state) continue;
@@ -904,7 +923,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           await connect(session, account, { loginRecoveryController: controller });
           if (!active()) break;
           if (!session.client?.connected || session.generation !== generation) throw Object.assign(new Error('连接尚未恢复'), { recoverable: true });
-          // 挂机完整一轮后才清零，防止刚登录又被顶号无限重试。
+          // 挂机完整一轮后才清零，避免会话反复失效时无限重试。
           saveLoginRecovery(session, session.loop.running ? { ...session.loginRecovery, status: 'connected' } : null, { loginBlocked: false });
           emit(session, 'state', '游戏连接已恢复', { pauseChanged: true });
           return;
@@ -950,27 +969,29 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   function connectionLost(session, instance) {
     if (instance.lostHandled || instance.stopping || session.client !== instance) return;
     instance.lostHandled = true;
-    const kicked = instance.fatalReason === 'SCChannelExpired';
+    const channelExpired = instance.fatalReason === 'SCChannelExpired';
     const policy = reconnectPolicy(session);
-    const reason = kicked ? '账号在别处登录，连接被顶掉' : instance.closeReason === 'heartbeat-timeout' ? '服务器心跳连续超时' : '连接已断开';
+    const reason = channelExpired
+      ? instance.channelExpiredMessage ?? CHANNEL_EXPIRED_FALLBACK
+      : instance.closeReason === 'heartbeat-timeout' ? '服务器心跳连续超时' : '连接已断开';
     session.stages.stop(reason);
     session.pirateAdvance.stop(reason);
     session.mutualAid.stop(reason);
     for (const task of session.trials.values()) task.stop(reason);
     const loop = session.loop;
-    if (kicked) {
+    if (channelExpired) {
       requireProductionSync(session);
       blockImplicitLogin(session, policy.autoReconnect);
     }
     session.generation++;
-    if (kicked && (!session.loginRecoveryJob || !loginRecoveryActive(session))) {
+    if (channelExpired && (!session.loginRecoveryJob || !loginRecoveryActive(session))) {
       if (session.loginRecovery?.status !== 'connected') saveLoginRecovery(session, null);
       scheduleLoginRecovery(session);
       startLoginRecovery(session);
     }
     if (!loop.running || loop.controller?.signal.aborted) return;
-    const recoverable = (kicked ? policy.autoReconnect : instance.closeReason !== 'protocol' && instance.closeReason !== 'login-rejected');
-    loop.connectionFailure = { reason, recoverable };
+    const recoverable = channelExpired ? policy.autoReconnect : instance.closeReason !== 'protocol' && instance.closeReason !== 'login-rejected';
+    loop.connectionFailure = { reason, recoverable, channelExpired };
     if (recoverable) loop.attemptController?.abort();
     else stopLoop(session, reason + '，已停止挂机', { cancelRecovery: false });
   }
@@ -1074,8 +1095,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (session.paused) throw new Error('账号已暂停，请先恢复托管');
     const authorizedRecovery = loginRecoveryController && loginRecoveryController === session.loginRecoveryController
       && !loginRecoveryController.signal.aborted && reconnectPolicy(session).autoReconnect;
-    if (loginRecoveryActive(session) && !authorizedRecovery) throw new Error('账号在别处登录，正在按登录设置等待自动重连');
-    if (session.loginBlocked && !explicitLogin && !authorizedRecovery) throw new Error('账号在别处登录，已停止自动登录；退出游戏后请点击「恢复托管」「连接」或「开始挂机」');
+    if (loginRecoveryActive(session) && !authorizedRecovery) throw new Error('游戏会话已失效，正在按登录设置等待自动重连');
+    if (session.loginBlocked && !explicitLogin && !authorizedRecovery) throw new Error(LOGIN_BLOCKED_MESSAGE);
     if (session.loop.running && (session.loop.recovery || session.loop.connectionFailure) && !backgroundRecovery && !authorizedRecovery) throw new Error('后台正在恢复连接，请稍后重试');
     if (session.connecting) return session.connecting;
     if (explicitLogin && session.loginRecovery) saveLoginRecovery(session, null);
@@ -3033,7 +3054,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
 
   function startLoop(session, account, options = {}) {
     if (session.paused) throw new Error('账号已暂停，请先恢复托管');
-    if (session.loginBlocked && !options.explicitLogin && !loginRecoveryActive(session)) throw new Error('账号在别处登录，请先恢复托管或重新开始挂机');
+    if (session.loginBlocked && !options.explicitLogin && !loginRecoveryActive(session)) throw new Error(LOGIN_BLOCKED_MESSAGE);
     const loop = session.loop;
     if (loop.running) throw new Error('这个账号的挂机已在运行');
     const current = settingsView(session);
@@ -3078,7 +3099,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         await session.queueTail?.catch(() => {});
         while (!signal.aborted && session.loginRecoveryJob) await session.loginRecoveryJob;
         if (signal.aborted) break;
-        if (session.loginBlocked) throw Object.assign(new Error('账号在别处登录，自动重连已停止，请检查登录设置和日志'), { recoverable: false });
+        if (session.loginBlocked) throw Object.assign(new Error(LOGIN_RECOVERY_STOPPED_MESSAGE), { recoverable: false });
         const currentAccount = loadStore().accounts.find(row => row.id === account.id);
         if (!currentAccount || session.paused) break;
         const connecting = ensureConnected(session, currentAccount, { backgroundRecovery: true });
@@ -3147,11 +3168,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           if (signal.aborted) break;
           const failedClient = attemptClient ?? session.client;
           const failure = loop.connectionFailure;
-          const kicked = failedClient?.fatalReason === 'SCChannelExpired' || failure?.reason === '账号在别处登录，连接被顶掉';
-          if (kicked || session.loginBlocked && session.loginRecovery) {
+          const channelExpired = failedClient?.fatalReason === 'SCChannelExpired' || failure?.channelExpired;
+          if (channelExpired || session.loginBlocked && session.loginRecovery) {
             while (!signal.aborted && session.loginRecoveryJob) await session.loginRecoveryJob;
             if (signal.aborted) break;
-            if (session.loginBlocked) throw Object.assign(new Error('账号在别处登录，自动重连已停止，请检查登录设置和日志'), { recoverable: false });
+            if (session.loginBlocked) throw Object.assign(new Error(LOGIN_RECOVERY_STOPPED_MESSAGE), { recoverable: false });
             continue;
           }
           const recoverable = !error.loginResponse && error.recoverable !== false

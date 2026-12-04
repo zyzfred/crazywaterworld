@@ -444,9 +444,9 @@ function paintConnection() {
   else if (snapshot.paused) setBusy('已暂停 · 可自行上号', 'paused');
   else if (snapshot.reconnecting) {
     const seconds = Math.max(0, Math.ceil((snapshot.loginRecovery?.nextAttemptAt - Date.now()) / 1000));
-    setBusy(snapshot.loginRecovery?.status === 'connecting' ? '异地登录 · 正在自动重连' : '异地登录 · ' + seconds + ' 秒后重试', 'busy');
+    setBusy(snapshot.loginRecovery?.status === 'connecting' ? '会话失效 · 正在自动重连' : '会话失效 · ' + seconds + ' 秒后重试', 'busy');
   }
-  else if (snapshot.loginBlocked) setBusy('异地登录 · 等待恢复托管', 'paused');
+  else if (snapshot.loginBlocked) setBusy('会话失效 · 等待恢复托管', 'paused');
   else if (snapshot.connected) setBusy('已连接', 'on');
   else setBusy('未连接', 'off');
 }
@@ -479,7 +479,7 @@ function renderAccountSelect() {
   $('production-plan-refresh').disabled = productionPlanBusy || !snapshot.connected || snapshot.paused || disconnected.has(current);
   $('account-pause').disabled = !current;
   $('account-pause').textContent = snapshot.paused || (snapshot.loginBlocked && !snapshot.reconnecting) ? '恢复托管' : '暂停托管';
-  $('account-pause').title = snapshot.paused || (snapshot.loginBlocked && !snapshot.reconnecting) ? '结束自行上号，允许控制台重新登录游戏' : '断开游戏连接，方便自行上号';
+  $('account-pause').title = snapshot.paused || (snapshot.loginBlocked && !snapshot.reconnecting) ? '允许控制台重新连接游戏' : '断开游戏连接，方便自行上号';
   paintConnection();
   $('connect').disabled = snapshot.paused || snapshot.reconnecting || snapshot.connected || !accounts.length;
   $('disconnect').disabled = !snapshot.connected && !snapshot.reconnecting;

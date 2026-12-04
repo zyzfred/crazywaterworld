@@ -77,10 +77,10 @@ async function waitFor(check, label) {
   }
   assert.fail('等待超时：' + label);
 }
-function drop(client, reason = 'network') {
+function drop(client, reason = 'network', detail) {
   client.closeReason = reason;
   live.delete(client);
-  if (reason === 'kicked') client.emit('fatal', { reason: 'SCChannelExpired' });
+  if (reason === 'kicked') client.emit('fatal', { reason: 'SCChannelExpired', detail });
   client.emit('close', { reason });
 }
 async function fixture(options = {}) {
@@ -131,6 +131,37 @@ const test = async (name, work) => { await work(); passed++; console.log('通过
 saveStore({ activeId: null, accounts: [] });
 
 try {
+  await test('会话失效日志按服务端原因码显示并保存，未知原因使用通用提示', async () => {
+    const f = await fixture();
+    try {
+      const cases = [
+        [1, '同账号的连接被替换'],
+        [2, '游戏服务器关闭，当前会话已结束'],
+        [3, '游戏数据回滚，当前会话已结束'],
+        [4, '游戏管理员已结束当前会话'],
+        [5, '游戏连接注册已过期，当前会话已结束'],
+        [99, '服务器已结束当前会话'],
+        [undefined, '服务器已结束当前会话'],
+      ];
+      for (const [code, message] of cases) {
+        await f.api('connect', {});
+        const session = f.session();
+        const before = session.log.length;
+        drop(session.client, 'kicked', code);
+        const entries = session.log.slice(before);
+        const error = entries.find(entry => entry.level === 'error');
+        assert.equal(error?.message, code === undefined ? message : message + '（原因码 ' + code + '）');
+        assert.equal(error.extra.channelExpiredReasonCode, code ?? null);
+        assert.equal(error.detail, code === undefined ? 'SCChannelExpired（原因码未提供）' : 'SCChannelExpired reason=' + code);
+        assert(entries.some(entry => entry.message.includes('已停止自动登录')));
+        assert(!entries.some(entry => entry.message.includes('账号在别处登录')));
+      }
+      const trace = fs.readFileSync(path.join(directory, 'protocol.log'), 'utf8');
+      assert.match(trace, /"channelExpiredReasonCode":2[},]/);
+      assert.match(trace, /"channelExpiredReasonCode":99[},]/);
+    } finally { await f.close(); }
+  });
+
   await test('心跳断线后无需网页轮询即重连并继续累计轮次，保留持久运行意图', async () => {
     const f = await fixture();
     try {
@@ -315,9 +346,10 @@ try {
         await f.start();
         await waitFor(() => f.session().loop.completed === 1, reason + '首轮');
         const job = f.session().loop.job;
-        drop(f.session().client, reason);
+        drop(f.session().client, reason, 2);
         await job;
         await sleep(100);
+        if (reason === 'kicked') assert(f.session().log.some(entry => entry.message === '游戏服务器关闭，当前会话已结束，已停止挂机'));
         assert.equal(f.state.logins, 1, reason);
         assert.equal(f.automation().enabled, false, reason);
         assert.equal(f.session().loop.running, false, reason);
@@ -360,7 +392,7 @@ try {
         for (const route of ['overview', 'heroes', 'overview']) {
           const result = await f.response(route);
           assert.equal(result.status, 400, route);
-          assert.match(result.data.error, /账号在别处登录/);
+          assert.match(result.data.error, /游戏会话已失效/);
         }
         assert.equal(f.state.logins, 1, '网页轮询不能发起登录');
         const status = (await f.api('accounts')).accounts.find(account => account.id === f.id).status;
@@ -388,7 +420,7 @@ try {
       const root = await restarted.listen();
       const response = await fetch(root + '/api/overview?account=' + f.id, { signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, 400);
-      assert.match((await response.json()).error, /账号在别处登录/);
+      assert.match((await response.json()).error, /游戏会话已失效/);
       assert.equal(f.state.logins, 1, '重启后不能通过总览自动重新登录');
       assert.equal(restarted.sessions.get(f.id).loginBlocked, true);
     } finally {
@@ -404,7 +436,7 @@ try {
       await f.api('login-settings', { revision: login.revision, settings: { ...login.settings, reconnectEnabled: true, maxRetries: 1 } });
       await f.start(0, 3600);
       await waitFor(() => f.session().loop.completed === 1, '自动顶号恢复前首轮');
-      drop(f.session().client, 'kicked');
+      drop(f.session().client, 'kicked', 2);
       assert.equal((await f.response('overview')).status, 400, '网页不能绕过已配置的等待');
       assert.equal(f.state.logins, 1);
       assert.equal(f.automation().loginBlocked, true, '后台重连等待期间也保护页面登录');

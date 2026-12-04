@@ -253,17 +253,17 @@ export function loginSettingsPage() {
   return renderToStaticMarkup(<div id="login-settings-root" className="login-settings-page">
     <div className="login-settings-heading">
       <div className="login-settings-heading-copy">
-        <div><h2 className="text-xl font-semibold">登录设置</h2><p className="dim mt-1">账号被顶号后自动重新连接</p></div>
+        <div><h2 className="text-xl font-semibold">登录设置</h2><p className="dim mt-1">游戏会话失效后的自动重连</p></div>
       </div>
       <Badge id="login-settings-state" className="login-settings-state" variant="outline" role="status" aria-live="polite">尚未载入</Badge>
     </div>
     <form id="login-settings-form" noValidate>
       <Card className="login-settings-card">
-        <CardHeader><CardTitle>顶号重连延迟时间</CardTitle><p className="dim">账号在执行任务时被顶号，等待一段时间后再重新登录。</p></CardHeader>
+        <CardHeader><CardTitle>重连等待时间</CardTitle><p className="dim">游戏服务器结束会话后，按设置等待再重新登录。</p></CardHeader>
         <CardContent>
           <div className="login-settings-toggle-row">
-            <div><strong>启用被顶号后自动重连</strong><span className="dim">仅在检测到“账号在别处登录”时触发。</span></div>
-            <Switch id="login-reconnect-enabled" data-login-setting="reconnectEnabled" aria-label="启用被顶号后自动重连" />
+            <div><strong>会话失效后自动重连</strong></div>
+            <Switch id="login-reconnect-enabled" data-login-setting="reconnectEnabled" aria-label="会话失效后自动重连" />
           </div>
           <div className="login-settings-grid">
             <label htmlFor="login-reconnect-delay"><span>基础重连间隔</span><span className="login-settings-field"><Input id="login-reconnect-delay" data-login-setting="baseDelaySeconds" type="number" min="1" max="86400" step="1" defaultValue="900" /><span>秒</span></span></label>
@@ -289,7 +289,7 @@ export function loginSettingsPage() {
       </Card>
 
       <Card className="login-settings-card">
-        <CardHeader><CardTitle>重试限制</CardTitle><p className="dim">顶号重连连续失败达到上限后停止本轮重试，并在运行日志中记录原因。</p></CardHeader>
+        <CardHeader><CardTitle>重试限制</CardTitle><p className="dim">连续失败达到上限后停止本轮重试，并在运行日志中记录原因。</p></CardHeader>
         <CardContent>
           <div className="login-settings-grid login-settings-retry-grid">
             <label htmlFor="login-reconnect-max-retries"><span>最大重试次数</span><span className="login-settings-field"><Input id="login-reconnect-max-retries" data-login-setting="maxRetries" type="number" min="1" max="1000" step="1" defaultValue="5" /><span>次</span></span></label>
