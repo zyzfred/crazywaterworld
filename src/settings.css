@@ -59,6 +59,10 @@
 .config-radio { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 12px }
 .config-radio .config-option { padding:4px; white-space:nowrap }
 .config-radio .config-option:hover { background:transparent }
+.config-city-war-fleet { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding-block:6px }
+.config-city-war-fleet>.config-select { width:auto }
+.config-city-war-fleet>.config-radio { justify-content:flex-start }
+.config-city-war-march-tier { width:auto }
 
 .config-player-tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
 .config-player-tag { display:inline-flex; align-items:center; gap:4px; max-width:100%; border:1px solid var(--border); border-radius:8px; padding:2px 4px 2px 8px; background:var(--muted) }

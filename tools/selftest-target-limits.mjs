@@ -98,13 +98,13 @@ try {
     f.state.cities[2].battlePoints = [{ index: 1, leftFighter: { name: '己方甲', guildIdx: 7, isNpc: false } }];
     const snapshot = await readWar(f, s); assert.equal(snapshot.targets.find(t => t.id === 3).alliedCount, 3);
     const p = planCityWar(snapshot, s); assert.equal(p.actions[0].cityId, 3); assert.equal(p.actions[0].request, 'MoveFleetsToCityRequest');
-    s.cityWar.targetPriority = 'original'; assert.equal(planCityWar(snapshot, s).actions[0].cityId, 2);
+    s.cityWar.targetPriority = 'original'; assert.equal(planCityWar(snapshot, s).actions[0].cityId, 3);
   });
-  await check('人数优先仍限制在所选已宣战城市，原优先顺序可选', async () => {
+  await check('仅在指定的已宣战城市中分流，旧名单顺序值仍可读取', async () => {
     const f = warFixture(), s = warForgeSettings(); s.cityWar.targetMode = 'selected'; s.cityWar.cityRefs = ['1:2'];
     assert.equal((await warPlan(f, s)).actions[0].cityId, 2);
     s.cityWar.cityRefs = ['1:2', '1:3']; assert.equal((await warPlan(f, s)).actions[0].cityId, 3);
-    s.cityWar.targetPriority = 'original'; assert.equal((await warPlan(f, s)).actions[0].cityId, 2);
+    s.cityWar.targetPriority = 'original'; assert.equal((await warPlan(f, s)).actions[0].cityId, 3);
   });
   await check('多联盟共同进攻不能用总数冒充本盟人数，未知不当0', async () => {
     const f = warFixture(), s = warForgeSettings();
@@ -112,14 +112,14 @@ try {
     const p = await warPlan(f, s); assert.equal(p.targets.find(t => t.id === 3).alliedCount, null); assert.equal(p.actions[0].cityId, 2); assert.match(p.notes.join(' '), /多联盟/);
     f.state.cities[1].attackFleetNum = -1; const q = await warPlan(f, s); assert.equal(q.actions.length, 0); assert.match(q.notes.join(' '), /未确认/);
   });
-  await check('队数相近时就近，差10队以上选人少城，在途舰队计入总数', async () => {
+  await check('超过排队上限时等待，同队列时就近，已计划和在途队伍参与分流', async () => {
     const f = warFixture(), s = warForgeSettings();
     Object.assign(f.state.cities[1], { attackFleetNum: 30, priorityAtkFleetNum: 0 });
     Object.assign(f.state.cities[2], { attackFleetNum: 31, priorityAtkFleetNum: 0 });
-    let p = await warPlan(f, s); assert.equal(p.actions[0].cityId, 3, '30 对 31，选更近的城市');
+    let p = await warPlan(f, s); assert.equal(p.actions.length, 0);
     Object.assign(f.state.cities[1], { attackFleetNum: 0, priorityAtkFleetNum: 0 });
     Object.assign(f.state.cities[2], { attackFleetNum: 0, priorityAtkFleetNum: 0 });
-    p = await warPlan(f, s); assert.deepEqual(p.actions.map(a => a.cityId), [3, 3], '同人数时选更近的城市');
+    p = await warPlan(f, s); assert.deepEqual(p.actions.map(a => a.cityId), [3, 2], '首队就近，次队计入计划队列后分流');
     for (let i = 0; i < 11; i++) f.state.fleets.push({ buildingId: (10 + i) + '远征船', state: 2, targetCityId: 3,
       treasureLootUid: 0, curGridIdx: 0, owner: { playerId: '9007199254741999', guildId: f.player.guildId } });
     p = await warPlan(f, s); assert.equal(p.targets.find(t => t.id === 3).transitCount, 11);

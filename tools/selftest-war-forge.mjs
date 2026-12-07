@@ -188,11 +188,11 @@ await check('城战时间、开服、合服、联盟和有效宣战目标均需�
   ];
   for (const change of changes) { const f = warForgeFixture(), s = warForgeSettings(); change(f); await warRun(f, s); assert.equal(f.client.writes.length, 0); }
 });
-await check('联盟集结目标优先，指定城市不能越过场景或宣战范围', async () => {
+await check('按有效宣战与队列分流，指定城市不能越过场景或宣战范围', async () => {
   const f = warForgeFixture(), s = warForgeSettings();
   s.cityWar.targetPriority = 'original';
   f.state.war.declarations.push({ attackGuildIdx: 7, defenceGuildIdx: 8, cityId: 3 });
-  assert((await warPlan(f, s)).actions.every(row => row.cityId === 2));
+  assert.deepEqual((await warPlan(f, s)).actions.map(row => row.cityId), [3, 2]);
   s.cityWar.targetMode = 'selected'; s.cityWar.cityRefs = ['1:3'];
   assert((await warPlan(f, s)).actions.every(row => row.cityId === 3));
   s.cityWar.cityRefs = ['2:2']; assert.equal((await warPlan(f, s)).actions.length, 0);

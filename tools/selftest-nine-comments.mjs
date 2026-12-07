@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { loadProtocol } from '../src/proto.mjs';
 import { defaultSettings, validateSettings, importAutomationSettings, createUsageLedger } from '../src/automation-settings.mjs';
 import { readWorldOnlineReward, claimWorldOnlineReward } from '../src/world-online-rewards.mjs';
+import { runWorldOnlineDoubleReward } from '../src/world-online-double-rewards.mjs';
 import { runTrialStages, createTrialTask } from '../src/trials.mjs';
 import { classifyLog } from '../src/log-categories.mjs';
 import { runLoop } from '../src/loop.mjs';
@@ -37,6 +38,44 @@ function onlineFixture() {
   };
   const ledger = createUsageLedger('online-qa', { file });
   return { state, player, config, client, ledger, file, run: options => claimWorldOnlineReward(client, config, player, { ledger, ...options }) };
+}
+function doubleRewardFixture() {
+  const f = onlineFixture(), read = f.client.request;
+  const { state, client, player, config } = f;
+  Object.assign(state, { role: 2, rankThree: 0, actions: [], double: true, demotionUnknown: false });
+  player.guildId = '1001001001';
+  config.tables.GuildTitleCfg = { data: [{ title: 2, maxNum: 0 }, { title: 3, maxNum: 20 }, { title: 4, maxNum: 4 }] };
+  for (const row of config.tables.WorldOnlineRwdCfg.data) row.reward = [['汽油', 10]];
+  const wire = (name, value) => protocol[name].decode(protocol[name].encode(value).finish());
+  client.request = async (name, ...args) => {
+    if (name === 'GuildInfoRequest') return { guild: { guildId: player.guildId }, myTitle: state.role };
+    if (name === 'GuildMemberRequest') {
+      return { titleList: [
+        { guildTitle: 3, members: Array.from({ length: state.rankThree }, (_, i) => ({ playerId: String(i + 1), guildTitle: 3 })) },
+        { guildTitle: 4, members: [{ playerId: player.playerId, guildTitle: 4 }] },
+      ] };
+    }
+    if (name !== 'GotWorldOnlineRwdRequest') return read(name, ...args);
+    assert.equal(state.role, 4);
+    state.actions.push({ name });
+    if (state.fail === 'unknown') throw Error('模拟领取回执未收到');
+    state.num++;
+    state.updateTime = Math.floor((Date.now() + client.serverClockOffsetMs) / 1000);
+    return wire('GotRewardResponse', { reward: { asset: [{ type: 1, id: '汽油', num: state.double ? 20 : 10 }] } });
+  };
+  client.sendWatch = async (name, body) => {
+    const decoded = wire(name, body);
+    state.actions.push({ name, body: decoded });
+    if (name === 'ChangeGuildMemberTitleRequest') {
+      assert.equal(state.role, 4);
+      if (state.demotionUnknown) throw Error('模拟降职回执未收到');
+      state.role = decoded.title;
+    }
+  };
+  f.runDouble = options => runWorldOnlineDoubleReward(client, protocol, config, player, {
+    ledger: f.ledger, enabled: () => true, ...options,
+  });
+  return f;
 }
 function trialFixture() {
   const player = { level: 37 }, state = { passed: 0, outcomes: [], calls: [], badReply: false, afterUnknown: false };
@@ -101,6 +140,111 @@ try {
     f.client.request=async(name,...args)=>name==='CounterInfoRequest'?protocol.CounterInfoResponse.decode(protocol.CounterInfoResponse.encode({counters:[{type:'DAILY_WORLD_ONLINE_RWD',num:claimed,updateTime:now-10}]}).finish()):read(name,...args);
     f.client.sendWatch=async name=>{assert.equal(name,'GotWorldOnlineRwdRequest');claimed++;};
     await runLoop(f.client,protocol,{config:f.config,player:f.player,allowMutate:true,rounds:1,everyMs:0,getSettings:()=>s,isEnabled:key=>key==='worldOnlineRewards',usageLedger:createUsageLedger('loop-qa',{file:path.join(directory,'loop-ledger.json')})});assert.equal(claimed,1);
+  });
+  await check('奖励加倍默认关闭，老配置补齐暗号，可保存单行自定义暗号', () => {
+    const settings = defaultSettings();
+    assert.equal(settings.cityWar.rewardDouble, false);
+    assert.equal(settings.cityWar.rewardCode, '1');
+    delete settings.cityWar.rewardDouble;
+    delete settings.cityWar.rewardCode;
+    const loaded = importAutomationSettings({ format: 'crazywaterword-automation', version: 1, settings });
+    assert.equal(loaded.cityWar.rewardCode, '1');
+    assert.equal(loaded.cityWar.rewardDouble, false);
+    loaded.cityWar.rewardCode = '  领  ';
+    assert.equal(validateSettings(loaded).cityWar.rewardCode, '领');
+    loaded.cityWar.rewardCode = '1\n2';
+    assert.throws(() => validateSettings(loaded), error => !!error.fields?.['cityWar.rewardCode']);
+  });
+  await check('两分钟重发跨账本重建保留，升到副盟主再领取并自降 R3，下一档重新等待', async () => {
+    const f = doubleRewardFixture(), { state } = f;
+    await f.runDouble({ code: '领' });
+    assert.equal(state.actions[0].body.channel.type, protocol.ChatChannelType.CHAT_GUILD);
+    assert.equal(state.actions[0].body.content.text, '领');
+    f.client.serverClockOffsetMs = 118000;
+    await f.runDouble({ ledger: createUsageLedger('online-qa', { file: f.file }) });
+    assert.equal(state.actions.length, 1);
+    f.client.serverClockOffsetMs = 122000;
+    await f.runDouble();
+    assert.equal(state.actions[1].body.content.text, '1');
+    state.role = 4;
+    const result = await f.runDouble();
+    assert(result.ok);
+    assert.match(result.title, /双倍奖励.*自降 R3/);
+    assert.deepEqual(state.actions.map(row => row.name), ['SendChatRequest', 'SendChatRequest', 'GotWorldOnlineRwdRequest', 'ChangeGuildMemberTitleRequest']);
+    assert.equal(state.role, 3);
+    await f.runDouble();
+    assert.equal(state.actions.length, 4);
+    f.client.serverClockOffsetMs += 61000;
+    await f.runDouble();
+    assert.equal(state.actions.at(-1).name, 'SendChatRequest');
+  });
+  await check('R3 满员时只自降 R2，原已任副盟主则直接领取且保留职位', async () => {
+    const f = doubleRewardFixture();
+    await f.runDouble(); f.state.role = 4; f.state.rankThree = 20;
+    assert.match((await f.runDouble()).title, /自降 R2/);
+    assert.equal(f.state.actions.at(-1).body.title, 2);
+    const appointed = doubleRewardFixture();
+    appointed.state.role = 4;
+    assert((await appointed.runDouble()).ok);
+    assert.deepEqual(appointed.state.actions.map(row => row.name), ['GotWorldOnlineRwdRequest']);
+  });
+  await check('暗号明确被拒后，独立任命的副盟主领取时保留职位', async () => {
+    const f = doubleRewardFixture(), send = f.client.sendWatch;
+    f.client.sendWatch = async (name, body) => {
+      if (name === 'SendChatRequest') throw Object.assign(Error('联盟聊天发送被拒'), { request: name, prompt: {} });
+      return send(name, body);
+    };
+    assert.equal((await f.runDouble()).status, 'rejected');
+    f.state.role = 4;
+    assert((await f.runDouble()).ok);
+    assert.deepEqual(f.state.actions.map(row => row.name), ['GotWorldOnlineRwdRequest']);
+  });
+  await check('领取或自降结果未知时只回读，未确认领取前保留副盟主职位', async () => {
+    const f = doubleRewardFixture();
+    await f.runDouble();
+    f.state.role = 4; f.state.fail = 'unknown';
+    assert.equal((await f.runDouble()).status, 'pending');
+    await f.runDouble();
+    assert.deepEqual(f.state.actions.map(row => row.name), ['SendChatRequest', 'GotWorldOnlineRwdRequest']);
+    f.state.num = 1; f.state.updateTime = Math.floor(Date.now() / 1000); f.state.demotionUnknown = true;
+    assert.equal((await f.runDouble()).status, 'pending');
+    await f.runDouble();
+    assert.equal(f.state.actions.length, 3);
+    f.state.role = 3;
+    assert((await f.runDouble()).ok);
+    assert.equal(f.state.actions.length, 3);
+  });
+  await check('档位未到、开关未开、任命赶在重发前分别不会发送多余暗号', async () => {
+    const f = doubleRewardFixture();
+    await f.runDouble({ enabled: () => false });
+    assert.equal(f.state.reads, 0);
+    f.state.startTime += 400;
+    await f.runDouble();
+    assert.equal(f.state.actions.length, 0);
+    f.state.startTime -= 400;
+    await f.runDouble();
+    f.state.role = 4;
+    await f.runDouble();
+    assert.equal(f.state.actions.filter(row => row.name === 'SendChatRequest').length, 1);
+  });
+  await check('整轮挂机由奖励加倍接管普通自动领取，等待期间只写联盟暗号', async () => {
+    const f = warForgeFixture(), settings = defaultSettings();
+    for (const key of Object.keys(settings.schedule)) settings.schedule[key] = key === 'worldOnlineRewards';
+    Object.assign(settings.loop, { world: false, tasks: false, dailies: false, heroes: false });
+    settings.dailies.enabled = settings.resident.rewards = false;
+    settings.cityWar.rewardDouble = true;
+    f.config.tables.WorldOnlineRwdCfg = { data: [{ stage: 1, seconds: 1, reward: [['汽油', 10]] }] };
+    const read = f.client.request;
+    f.client.request = async (name, ...args) => {
+      if (name === 'CounterInfoRequest') return { counters: [] };
+      if (name === 'GuildInfoRequest') return { guild: { guildId: f.player.guildId }, myTitle: 2 };
+      return read(name, ...args);
+    };
+    const writes = [];
+    f.client.sendWatch = async name => writes.push(name);
+    await runLoop(f.client, protocol, { config: f.config, player: f.player, allowMutate: true, rounds: 1, everyMs: 0,
+      getSettings: () => settings, isEnabled: () => true, usageLedger: createUsageLedger('loop-double', { file: path.join(directory, 'double-loop.json') }) });
+    assert.deepEqual(writes, ['SendChatRequest']);
   });
   await check('试炼连续通关，以实际进度前进至全通', async () => {
     const f = trialFixture(); const result = await f.run(); assert.equal(result.wins, 3); assert.deepEqual(f.state.calls,[1001,1002,1003]);

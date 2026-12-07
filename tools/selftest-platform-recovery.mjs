@@ -169,15 +169,30 @@ if (process.argv[2] === '--douyin-child') {
     assert.equal(env.CW_NO_BROWSER, '1');
     assert.equal(env.CW_QUIET_START, '1');
 
-    const options = { env: { APPDATA: path.join(directory, 'custom-appdata') }, home: path.join(directory, 'home') };
-    const users = wechatUsersDirectory(options);
+    const options = { platform: 'win32', env: { APPDATA: path.join(directory, 'custom-appdata') }, home: path.join(directory, 'home') };
+    const users = path.join(options.env.APPDATA, 'Tencent', 'xwechat', 'radium', 'users');
+    assert.equal(wechatUsersDirectory(options), users);
+    assert.equal(wechatUsersDirectory({ ...options, platform: 'darwin' }), users);
     const appId = 'fixture-app';
     const packageFiles = [2, 9].map(version => path.join(users, 'user', 'applet', 'packages', appId, String(version), '_src_chunks_.wxapkg'));
     const config = path.join(users, 'user', 'applet', 'local', appId, 'usr', 'gamecaches', 'config_cn', 'latest.json');
     for (const file of [...packageFiles, config]) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); }
     assert.deepEqual(wechatPackageCandidates(appId, options), [...packageFiles].reverse());
     assert.deepEqual(wechatConfigCandidates(appId, options), [config]);
-    assert(wechatUsersDirectory({ env: {}, home: options.home }).startsWith(options.home));
+    assert.equal(wechatUsersDirectory({ ...options, env: {} }),
+      path.join(options.home, 'AppData', 'Roaming', 'Tencent', 'xwechat', 'radium', 'users'));
+
+    const mac = { ...options, platform: 'darwin', env: {} };
+    const macUsers = path.join(mac.home, 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Documents', 'app_data', 'radium', 'users');
+    const oldPackage = path.join(macUsers, 'first', 'applet', 'packages', appId, '76', '_src_chunks_.wxapkg');
+    const newPackage = path.join(macUsers, 'second', 'applet', 'packages', appId, '77', '_src_chunks_.wxapkg');
+    const macConfig = path.join(macUsers, 'second', 'applet', 'local', appId, 'usr', 'gamecaches', 'config_cn', 'latest.json');
+    for (const file of [oldPackage, newPackage, macConfig]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '{}');
+    }
+    assert.deepEqual(wechatPackageCandidates(appId, mac), [newPackage, oldPackage]);
+    assert.deepEqual(wechatConfigCandidates(appId, mac), [macConfig]);
     console.log('平台与采集恢复测试通过，覆盖强杀后重启、原值核对、既存证书、恢复失败重试、采集锁、旧备份、启动参数及缓存发现。');
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 }

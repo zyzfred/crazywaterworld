@@ -8,7 +8,7 @@ const paused = () => ({ taskKey: 'mail', label: '邮件附件', skipped: true, r
 export async function readMailbox(client, enabled = () => true) {
   const mails = new Map();
   let expected = 0;
-  for (let pageNo = 0; pageNo < 100; pageNo++) {
+  for (let pageNo = 0; ; pageNo++) {
     if (!enabled()) return null;
     const reply = await client.request('EmailBoxRequest', { pageNo }, 'EmailBoxResponse');
     if (!Array.isArray(reply?.email)) throw Error('邮箱列表未完整返回');
@@ -25,7 +25,6 @@ export async function readMailbox(client, enabled = () => true) {
     if (mails.size === expected) return mails;
     if (mails.size === before) throw Error('邮箱后续页未完整返回');
   }
-  throw Error('邮箱分页超过检查上限，未执行领取');
 }
 
 export async function claimMail(client, { enabled = () => true } = {}) {

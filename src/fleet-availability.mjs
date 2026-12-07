@@ -19,11 +19,13 @@ export function fleetRecordReason(records,buildingId,worldId){
  for(const [key,r]of Object.entries(recordsInWorld(records??{},worldId))){
   if(r.expired||r.details?.buildingId!==buildingId)continue;
   if(r.details.kind==='pirateFirst'&&r.details.active===false)continue;
+  if(r.details.kind==='cityWarSpeed'&&r.details.active===false)continue;
   if(!r.confirmed)return '舰队有结果待确认的任务';
   if(r.details.kind==='worldBoss'&&r.details.active!==false)return '舰队的世界Boss首战尚未结束';
   if(r.details.kind==='siliconDispatch'&&r.details.active!==false)return '舰队的硅矿任务尚未结束';
   if(['siliconRepair','siliconRetreat','siliconSpeed'].includes(r.details.kind)&&r.details.active!==false)return '舰队的硅矿操作尚未结束';
   if(r.details.kind==='radarSend'&&r.details.active!==false)return '舰队的联盟情报尚未结束';
+  if(r.details.kind==='fleetStation')return '舰队尚未到达驻点';
   if(r.details.kind==='pirateFirst'&&!['won','lost'].includes(r.details.outcome))return '舰队的首杀战果尚未确认';
   if(key.startsWith('cityWar:'))return '舰队的城战任务尚未结束';
  }

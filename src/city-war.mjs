@@ -1,8 +1,11 @@
 import {fleetRecordReason,legacyFleetReservationReason,reserveDispatch} from './fleet-availability.mjs';
-import { recordsInWorld, settleFleetSnapshot } from './fleet-settlement.mjs';
+import { fleetAtHome, recordsInWorld, settleFleetSnapshot } from './fleet-settlement.mjs';
 // 按原生委任策略接管后的城战攻守。只移动本人舰队和正常维修，不宣战。
 import { exactAutomationId } from './automation-policy.mjs';
 import { loadMapAsset } from './world.mjs';
+import { cityWarAutoRepair, cityWarFleetPreference } from './city-war-policy.mjs';
+import { chooseCityWarTarget, readCityWarMerits } from './city-war-targets.mjs';
+import { speedUpCityWarFleet } from './city-war-speed.mjs';
 
 const rows = (config, name) => config?.tables?.[name]?.data ?? [];
 const integer = (value, min = 0) => Number.isSafeInteger(value) && value >= min;
@@ -16,14 +19,14 @@ const rejected = new WeakMap();
 const nativeRejected = new WeakMap();
 const keyOf = (world, id) => 'cityWar:' + world + ':' + fleetNo(id);
 export const cityWarEnabled = settings => settings?.cityWar?.enabled === true;
-const fleetRole = (preferences, id) => preferences?.defenceFleetIds?.includes(id) ? 'defence' : 'attack';
+const fleetRole = (preferences, id) => cityWarFleetPreference(preferences, id).role;
+const usesRole = (fleetRole, role) => fleetRole === 'both' || fleetRole === role;
 const targetRole = target => target.role ?? 'attack';
 const roleName = role => role === 'defence' ? '防守' : '进攻';
 function targetPreferences(preferences, role) {
   if (role !== 'defence') return preferences;
   return {
     targetMode: preferences.defenceTargetMode ?? preferences.targetMode,
-    targetPriority: preferences.defenceTargetPriority ?? preferences.targetPriority,
     cityRefs: preferences.defenceCityRefs ?? preferences.cityRefs,
   };
 }
@@ -41,7 +44,7 @@ function quantity(value) {
   return n >= 0n && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
 }
 
-function cityDistance(map, sourceCityId, targetCityId) {
+export function cityDistance(map, sourceCityId, targetCityId) {
   if (![map?.width, map?.tileWidth, map?.tileHeight].every(n => typeof n === 'number' && n > 0 && Number.isFinite(n))) return null;
   const from = map.cityInfo?.[sourceCityId]?.gridIdx, to = map.cityInfo?.[targetCityId]?.gridIdx;
   if (!integer(from) || !integer(to)) return null;
@@ -69,7 +72,8 @@ export async function readCityWar(client, protocol, config, player, preferences,
   const scenarioId = integer(player?.scenarioId, 1) ? player.scenarioId : 1;
   const snapshot = { now, worldId, guildId, playerId: exactAutomationId(player?.playerId), scenarioId,
     guildIdx: guildId ? Number(BigInt(guildId) % 1000n) : 0, nativeLimit: null, fuel: null,
-    startTime: null, endTime: null, inWindow: false, fleets: [], targets: [], buildings: [], repairs: {}, notes: [], reason: '',
+    startTime: null, endTime: null, inWindow: false, fleets: [], targets: [], buildings: [], repairs: {}, notes: [], reason: '', ownedGrids: {}, distances: {},
+    marchSpeed: rows(config, 'WorldParamCfg').find(row => row.paramName === '攻城行军速度')?.paramValue,
     attackDura: rows(config, 'WorldParamCfg').find(row => row.paramName === '攻城战消耗耐久')?.paramValue };
   const required = rows(config, 'ModuleOpenCfg').find(row => row.moduleId === '世界')?.playerLevel;
   if (!integer(required, 1) || !integer(player?.level, 1) || player.level < required) { snapshot.reason = '尚未满足世界玩法开放等级'; return snapshot; }
@@ -109,6 +113,9 @@ export async function readCityWar(client, protocol, config, player, preferences,
     if (!home) throw new Error('场景 ' + scenarioId + ' 的 ' + cityTable + ' 中未找到联盟编号 ' + snapshot.guildIdx + ' 的主城；' + refresh + '，仍有异常时请核对角色场景与联盟');
     snapshot.homeCityId = home.id;
     const map = await mapLoader(scenarioId, config?.resources ?? null);
+    snapshot.ownedGrids = Object.fromEntries(world.cities.filter(city => city.guildIdx === snapshot.guildIdx && integer(map?.cityInfo?.[city.id]?.gridIdx))
+      .map(city => [city.id, map.cityInfo[city.id].gridIdx]));
+    const origins = [...new Set(snapshot.fleets.filter(fleet => fleetAtHome(fleet) && Object.hasOwn(snapshot.ownedGrids, fleet.cityId)).map(fleet => fleet.cityId))];
     for (const declaration of war.declarations) {
       const role = declaration.attackGuildIdx === snapshot.guildIdx ? 'attack'
         : declaration.defenceGuildIdx === snapshot.guildIdx && integer(declaration.attackGuildIdx, 1) ? 'defence' : null;
@@ -133,9 +140,12 @@ export async function readCityWar(client, protocol, config, player, preferences,
         if (fighting.some(fighter => fighter.guildIdx !== snapshot.guildIdx)) countReason = roleName(role) + '方身份已变化，等待重新核对';
         else alliedCount = queue + priorityQueue + fighting.length;
       }
+      const enemyGuilds = role === 'defence' ? attackers.filter(id => id !== snapshot.guildIdx) : [live.guildIdx];
+      const enemyFighters = (live.battlePoints ?? []).map(point => role === 'defence' ? point.leftFighter : point.rightFighter)
+        .filter(fighter => fighter && !fighter.isNpc && enemyGuilds.includes(fighter.guildIdx)).length;
       // 已同步在途：世界地图里的本盟舰队按目标城汇总；本人的在途舰队以 MyFleets 为准，
       // 避免和世界地图重复计数。归属不明的在途舰队不能当成 0。
-      let transitCount = 0, transitReason = '';
+      let transitCount = 0, transitReason = '', enemyTransitCount = 0;
       if (!Array.isArray(world.fleets)) transitReason = '在途舰队未同步';
       else {
         const ownIds = new Set(snapshot.fleets.map(row => row.buildingId));
@@ -143,7 +153,10 @@ export async function readCityWar(client, protocol, config, player, preferences,
           if (fleet.state !== 2 || fleet.targetCityId !== live.id || (fleet.treasureLootUid ?? 0) > 0 || fleet.chipWar?.rewardTs > 0) continue;
           const guild = exactAutomationId(fleet.owner?.guildId), playerId = exactAutomationId(fleet.owner?.playerId);
           if (!guild || !playerId) { transitReason = '在途舰队归属未同步'; break; }
-          if (guild !== snapshot.guildId) continue;
+          if (guild !== snapshot.guildId) {
+            if (enemyGuilds.includes(Number(BigInt(guild) % 1000n))) enemyTransitCount++;
+            continue;
+          }
           // 本人的同编号舰队可能与他人重名，必须按角色 ID 去重；MyFleets 已统计的跳过。
           if (playerId === snapshot.playerId) { if (!ownIds.has(fleet.buildingId)) transitCount++; continue; }
           transitCount++;
@@ -154,15 +167,18 @@ export async function readCityWar(client, protocol, config, player, preferences,
       }
       snapshot.targets.push({ id: live.id, ref: scenarioId + ':' + live.id, name: definition.name || '城市' + live.id, role,
         owner: live.guildIdx, petrol, distance, assemble: war.assembleCityId === live.id, alliedCount, countReason,
-        transitCount: transitReason ? null : transitCount, transitReason });
+        transitCount: transitReason ? null : transitCount, transitReason, queue: alliedCount == null ? null : queue + priorityQueue,
+        enemyFleets: enemyFighters + enemyTransitCount, fighting: (live.battlePoints ?? []).some(point => point.leftFighter && point.rightFighter) });
     }
+    for (const origin of origins) snapshot.distances[origin] = Object.fromEntries(snapshot.targets.map(target => [target.id, cityDistance(map, origin, target.id)]));
     for (const id of preferences?.fleetIds ?? []) {
       const fleet = snapshot.fleets.find(row => row.buildingId === id);
-      if (!preferences.autoRepair || !fleet || fleet.state !== 1 || !(fleet.durability < fleet.maxDura)) continue;
+      if (!cityWarAutoRepair(preferences, id) || !fleetAtHome(fleet) || !(fleet.durability < fleet.maxDura)) continue;
       try { snapshot.repairs[id] = await get('FleetRepairParamRequest', { buildingId: id }); }
       catch (error) { snapshot.repairs[id] = { error: error.message }; }
     }
   } catch (error) { snapshot.reason = '城战状态未确认：' + error.message; }
+  if (!snapshot.reason && snapshot.inWindow && preferences?.enabled && snapshot.targets.length) snapshot.merits = await readCityWarMerits(client, protocol, snapshot);
   return snapshot;
 }
 
@@ -170,6 +186,7 @@ export async function readCityWar(client, protocol, config, player, preferences,
 // （不超过 VIP 额度），达到后关闭开关并由工具接续。
 function nativeState(fleet, snapshot, p) {
   const mode = p?.nativeCommissionLimit ?? -1;
+  if (fleet?.autoFight?.isOn === false) return { mode, close: false, off: false };
   if (mode === 0) return { mode, target: 0, close: true, off: fleet?.autoFight?.isOn === true };
   if (mode === -1) {
     if (!fleet?.autoFight || !integer(fleet.autoFight.todayTimes)) return { mode, reason: '无法确认今日原生委任次数' };
@@ -192,6 +209,8 @@ function fleetGate(fleet, snapshot, p) {
   if (fleet.state !== 1) return '舰队' + stateName(fleet);
   if (fleet.treasureLootUid > 0) return '舰队正在参与巨轮';
   if (fleet.curGridIdx > 0) return '舰队驻守在外';
+  if (fleet.cityId > 0 && fleet.cityId !== snapshot.homeCityId && snapshot.ownedGrids &&
+      !Object.hasOwn(snapshot.ownedGrids, fleet.cityId)) return '舰队所在己城驻点未确认';
   if (fleet.chipWar?.rewardTs > 0) return '舰队仍有矿场任务';
   if (!integer(fleet.durability) || !integer(fleet.maxDura, 1) || fleet.durability > fleet.maxDura) return '无法确认舰队耐久';
   const native = nativeState(fleet, snapshot, p);
@@ -203,7 +222,7 @@ function fleetGate(fleet, snapshot, p) {
 export function cityWarReservedFleets(snapshot, settings, now = snapshot?.now) {
   const p = settings?.cityWar;
   if (!p?.enabled || !p.reserveDuringWar || snapshot?.reason || !(snapshot?.startTime <= now && now < snapshot.endTime)) return [];
-  return p.fleetIds.filter(id => (snapshot.targets ?? []).some(target => cityWarTargetSelected(p, target) && targetRole(target) === fleetRole(p, id)));
+  return p.fleetIds.filter(id => (snapshot.targets ?? []).some(target => cityWarTargetSelected(p, target) && usesRole(fleetRole(p, id), targetRole(target))));
 }
 
 // 首杀发送前只刷新城战意向，不在候选复核期间另行派遣舰队。
@@ -247,37 +266,16 @@ export function planCityWar(snapshot, settings, { usage = { counters: {} }, keys
     if (native?.close && native.off) plan.nativeOffFleetIds.push(id);
   }
   if (plan.nativeOffFleetIds.length) plan.notes.push('发送前关闭所选舰队的原生委任：' + plan.nativeOffFleetIds.map(nameOf).join('、'));
-  const roles = new Set(p.fleetIds.map(id => fleetRole(p, id)));
-  const selected = snapshot.targets.filter(row => cityWarTargetSelected(p, row) && roles.has(targetRole(row)));
-  const fewest = target => targetPreferences(p, targetRole(target)).targetPriority === 'fewestAllied';
-  const targetTotal = target => integer(target.alliedCount) && integer(target.transitCount) ? target.alliedCount + target.transitCount : null;
+  const roles = p.fleetIds.map(id => fleetRole(p, id));
+  const selected = snapshot.targets.filter(row => cityWarTargetSelected(p, row) && roles.some(role => usesRole(role, targetRole(row))));
   for (const target of selected) {
-    if (fewest(target) && targetTotal(target) === null) plan.notes.push(target.name + '：' + (target.countReason || (target.transitCount == null ? target.transitReason : '') || '对应攻守队列、交战或在途数量未确认') + '，本次不按人数选择此点');
+    if (!integer(target.queue) || !integer(target.transitCount)) plan.notes.push(target.name + '：' + (target.countReason || target.transitReason || '队列或在途未确认'));
   }
-  const candidates = selected.filter(row => !fewest(row) || targetTotal(row) !== null);
-  // 本轮已安排的舰队计入总数，但不再重复计算已同步在途舰队；在途数量已在读取时汇总。
-  const assigned = new Map(candidates.map(target => [target.id, 0]));
-  const totalOf = target => targetTotal(target) + (assigned.get(target.id) ?? 0);
-  // 驻防己城汽油为零，仍用实际距离区分远近；进攻保留既有费用排序。
-  const proximity = target => targetRole(target) === 'defence' ? target.distance : target.petrol;
-  const originalOrder = (a, b) => {
-    const preferences = targetPreferences(p, targetRole(a));
-    return preferences.targetMode === 'selected' ? preferences.cityRefs.indexOf(a.ref) - preferences.cityRefs.indexOf(b.ref)
-      : Number(b.assemble) - Number(a.assemble) || proximity(a) - proximity(b) || a.id - b.id;
-  };
-  // 队数最少的城为基准：相差 0–9 队时就近，差 10 队及以上时优先人少的城。
-  const order = (a, b, choices) => {
-    if (!fewest(a)) return originalOrder(a, b);
-    const ta = totalOf(a), tb = totalOf(b), min = Math.min(...choices.map(totalOf));
-    const bandA = ta - min <= 9 ? 0 : 1, bandB = tb - min <= 9 ? 0 : 1;
-    if (bandA !== bandB) return bandA - bandB;
-    if (bandA === 0) return proximity(a) - proximity(b) || ta - tb || originalOrder(a, b);
-    return ta - tb || proximity(a) - proximity(b) || originalOrder(a, b);
-  };
-  for (const view of plan.fleets) if (!candidates.some(target => targetRole(target) === view.role)) {
+  const assigned = new Map(selected.map(target => [target.id, 0]));
+  for (const view of plan.fleets) if (!selected.some(target => usesRole(view.role, targetRole(target)))) {
     view.reason ||= '没有符合选择的' + (view.role === 'defence' ? '本盟受宣战防守城市' : '本盟进攻宣战目标');
   }
-  if (!candidates.length) { plan.notes.push('没有符合所选舰队攻守职责的本联盟有效宣战目标'); return plan; }
+  if (!selected.length) { plan.notes.push('没有符合所选舰队攻守职责的本联盟有效宣战目标'); return plan; }
   if (!integer(snapshot.fuel) || !integer(pendingPetrol)) { plan.notes.push('无法确认汽油及未决预算'); return plan; }
   let fuel = snapshot.fuel - pendingPetrol, spent = usage.counters.cityWarPetrol ?? 0, dispatches = usage.counters.cityWarDispatches ?? 0;
   if (![spent, dispatches].every(n => integer(n))) { plan.notes.push('城战当日用量记录异常'); return plan; }
@@ -292,15 +290,18 @@ export function planCityWar(snapshot, settings, { usage = { counters: {} }, keys
     if (!reason) reason = fleetRecordReason(keys,id);
     if (!reason && dispatches >= p.dailyDispatchLimit) reason = '已达今日工具接续出征上限';
     if (reason) { view.reason = reason; plan.notes.push(view.name + '：' + reason); continue; }
-    const choices = candidates.filter(target => targetRole(target) === view.role);
-    choices.sort((a, b) => order(a, b, choices));
-    const target = choices.find(row => row.id !== fleet.cityId);
-    if (!target) { view.reason = '已在所选目标城市'; plan.notes.push(view.name + '：' + view.reason); continue; }
+    const choices = selected.filter(target => usesRole(view.role, targetRole(target)));
+    const selection = chooseCityWarTarget(choices, fleet, snapshot, assigned, p.queueLimit ?? 10);
+    if (!selection) {
+      view.reason = choices.every(row => row.id === fleet.cityId) ? '已在所选目标城市' : '等待队列可确认且限内、来得及到达的目标';
+      plan.notes.push(view.name + '：' + view.reason); continue;
+    }
+    const { target, queueAhead, reportMerit, reason: selectionReason } = selection;
     if (!integer(snapshot.attackDura, 1)) { plan.notes.push(view.name + '：无法确认城战耐久消耗'); continue; }
     const needsRepair = fleet.durability < Math.max(Math.ceil(fleet.maxDura * p.repairBelowPercent / 100), integer(snapshot.attackDura, 1) ? snapshot.attackDura : 1);
     let cost, request, body, kind;
     if (needsRepair) {
-      if (!p.autoRepair) { plan.notes.push(view.name + '：耐久不足，自动维修已关闭'); continue; }
+      if (!cityWarAutoRepair(p, id)) { plan.notes.push(view.name + '：耐久不足，自动维修已关闭'); continue; }
       const repair = snapshot.repairs[id];
       if (!(Number.isFinite(repair?.unitRepairCost) && repair.unitRepairCost > 0 && Number.isFinite(repair.unitRepairTime) && repair.unitRepairTime > 0)) { plan.notes.push(view.name + '：未取得有效维修报价'); continue; }
       cost = Math.ceil((fleet.maxDura - fleet.durability) * repair.unitRepairCost);
@@ -309,16 +310,18 @@ export function planCityWar(snapshot, settings, { usage = { counters: {} }, keys
     } else { cost = target.petrol; kind = 'cityDispatch'; request = 'MoveFleetsToCityRequest'; body = { buildingId: [id], cityId: target.id }; }
     if (cost > 0 && fuel - cost < p.petrolReserve) { plan.notes.push(view.name + '：汽油不足或会低于保留量'); continue; }
     if (cost > 0 && p.dailyPetrolLimit > 0 && spent + cost > p.dailyPetrolLimit) { plan.notes.push(view.name + '：会超过今日城战汽油预算'); continue; }
-    plan.actions.push({ kind, request, body, buildingId: id, cityId: target.id, role: view.role, cost,
+    plan.actions.push({ kind, request, body, buildingId: id, cityId: target.id, role: targetRole(target), cost,
+      queueAhead, reportMerit, selectionReason, stationId: fleet.cityId || snapshot.homeCityId,
       uniqueKey: keyOf(snapshot.worldId, id), beforeDurability: fleet.durability,
-      label: view.name + (kind === 'cityRepair' ? '维修后继续' + roleName(view.role) : '接续' + roleName(view.role) + target.name), costs: cost ? [{ id: '汽油', num: cost }] : [] });
+      label: view.name + (kind === 'cityRepair' ? '维修后继续' + roleName(targetRole(target))
+        : `接续${roleName(targetRole(target))}${target.name}（预计前方 ${queueAhead} 队 · ${selectionReason}）`), costs: cost ? [{ id: '汽油', num: cost }] : [] });
     fuel -= cost; spent += cost; if (kind === 'cityDispatch') { dispatches++; assigned.set(target.id, assigned.get(target.id) + 1); }
   }
   return plan;
 }
 
 function reconcile(snapshot,ledger,baseline){
- if(!snapshot.reason)settleFleetSnapshot(ledger,{worldId:snapshot.worldId,fleets:snapshot.fleets,now:snapshot.now,kinds:['cityRepair','cityDispatch','pirateFirst'],baseline});
+ if(!snapshot.reason)settleFleetSnapshot(ledger,{worldId:snapshot.worldId,fleets:snapshot.fleets,now:snapshot.now,kinds:['cityRepair','cityDispatch','cityWarSpeed','fleetStation','pirateFirst'],baseline});
 }
 
 async function disableNativeCommission(client, protocol, ids) {
@@ -345,7 +348,24 @@ export async function runCityWar(client, protocol, config, player, { getSettings
       reconcile(snapshot, ledger, baseline);
       return snapshot;
     };
+    const speedUp = async (state, buildingId) => {
+      const settings = getSettings();
+      while (enabled() && settings === getSettings()) {
+        const checked = await speedUpCityWarFleet(client, protocol, config, player, state, { getSettings, ledger,
+          enabled: () => enabled() && settings === getSettings(), buildingId });
+        if (!checked) break;
+        results.push(checked.entry); onStep?.(checked.entry);
+        if (!checked.entry.ok || !Array.isArray(checked.fleets)) break;
+        state = { ...state, fleets: checked.fleets, now: nowOf(client) };
+      }
+      return state;
+    };
     let snapshot = await read();
+    const accelerated = await speedUp(snapshot);
+    if (results.at(-1)?.status === 'unknown') {
+      return { ...planCityWar(accelerated, getSettings(), { usage: ledger.snapshot(), keys: ledger.keyRecords() }), results, remainingFuel: snapshot.fuel };
+    }
+    if (accelerated !== snapshot) snapshot = await read();
     snapshot.attackDura = rows(config, 'WorldParamCfg').find(row => row.paramName === '攻城战消耗耐久')?.paramValue;
     const pending = () => { const p = ledger.pendingCounters(); return (p.cityWarPetrol ?? 0) + (p.treasurePetrol ?? 0) + (p.piratePetrol ?? 0) + (p.radarPetrol ?? 0) + (p.worldBossPetrol ?? 0) + (p.siliconPetrol ?? 0); };
     const settings = getSettings();
@@ -399,20 +419,23 @@ export async function runCityWar(client, protocol, config, player, { getSettings
       const currentVip = rows(config, 'VipLevelCfg').find(row => row.level === player.vip?.vipLevel);
       const currentLimit = currentVip?.effects?.find(row => row[0] === '每日城战委任次数')?.[1];
       // 只有沿用 VIP 额度的模式需要核对额度；0/N 模式按设置接管，不因缺少 VIP 行被拦住。
-      const limitChanged = (settings.cityWar.nativeCommissionLimit ?? -1) < 0 && currentLimit !== fresh.nativeLimit;
+      const fleet = fresh.fleets.find(row => row.buildingId === step.buildingId);
+      const limitChanged = (settings.cityWar.nativeCommissionLimit ?? -1) < 0 && fleet?.autoFight?.isOn !== false && currentLimit !== fresh.nativeLimit;
       if (limitChanged || exactAutomationId(player.worldId) !== fresh.worldId ||
           nowOf(client) < fresh.startTime || nowOf(client) >= fresh.endTime) continue;
       const failure = rejected.get(client)?.get(step.uniqueKey);
       if (failure && failure.until > Date.now() && failure.signature === JSON.stringify(step.body)) continue;
-      const details = { kind: step.kind, buildingId: step.buildingId, cityId: step.cityId, role: step.role, beforeDurability: step.beforeDurability, sentAt: fresh.now };
+      const details = { kind: step.kind, buildingId: step.buildingId, cityId: step.cityId, role: step.role, beforeDurability: step.beforeDurability,
+        stationId: step.stationId, sentAt: fresh.now };
       const ticket = ledger.reserve({ cityWarPetrol: step.cost, cityWarDispatches: step.kind === 'cityDispatch' ? 1 : 0, cityWarRepairs: step.kind === 'cityRepair' ? 1 : 0 },
         { cityWarPetrol: step.cost > 0 ? settings.cityWar.dailyPetrolLimit || undefined : undefined, cityWarDispatches: settings.cityWar.dailyDispatchLimit }, {}, { uniqueKey: step.uniqueKey, details });
       if (!enabled() || settings !== getSettings() || !client.connected || legacyFleetReservationReason(client,step.buildingId)) { ledger.cancel(ticket); break; }
-      let entry;
+      let entry, fleetReply;
       try {
         await client.sendWatch(step.request, step.body, { window: 600 });
         const baseline = ledger.keyRecords();
         const after = await client.request('MyFleetsRequest', {}, 'MyFleetsResponse', 8000);
+        fleetReply = after.fleets;
         reconcile({ ...fresh, now: nowOf(client), fleets: after.fleets ?? [], reason: '' }, ledger, baseline);
         const record = ledger.keyRecords()[step.uniqueKey];
         const confirmed = !record || record.confirmed;
@@ -429,6 +452,10 @@ export async function runCityWar(client, protocol, config, player, { getSettings
       results.push(entry); onStep?.(entry);
       if (entry.status !== 'rejected') remainingFuel -= step.cost;
       if (entry.status === 'unknown') break;
+      if (entry.ok && Array.isArray(fleetReply) && settings === getSettings()) {
+        await speedUp({ ...fresh, fleets: fleetReply, now: nowOf(client) }, step.buildingId);
+        if (results.at(-1)?.status === 'unknown') break;
+      }
     }
     return { ...plan, results, remainingFuel };
   } finally { active.delete(client); }

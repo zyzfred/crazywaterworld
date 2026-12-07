@@ -39,6 +39,14 @@ try {
     assert.equal(result.ok, true); assert.equal(result.attachments, 1); assert.equal(result.scanned, 21);
     assert.deepEqual(f.reads, [0, 1, 2, 0, 1, 2]); assert.equal(f.writes.length, 1);
   });
+  await check('邮箱超过 100 页时，挂机能领取后页附件并回读确认', async () => {
+    const f = fixture(Array.from({ length: 1021 }, (_, i) => letter(i, i === 1020)));
+    const [result] = await claimRewards(f.client, protocol, null, undefined, key => key === 'mail');
+    assert.equal(result.status, 'confirmed', result.error);
+    assert.equal(result.scanned, 1021); assert.equal(result.attachments, 1);
+    assert.equal(f.reads.filter(page => page === 102).length, 2);
+    assert.equal(f.writes.length, 1);
+  });
   await check('大整数邮件标识无精度丢失', async () => {
     const f = fixture([letter(0), letter(1, true)]);
     const box = await readMailbox(f.client);

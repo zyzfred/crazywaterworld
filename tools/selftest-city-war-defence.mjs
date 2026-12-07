@@ -197,17 +197,17 @@ await check('攻守可以分别跟随联盟或指定城市', async () => {
   assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 4], ['defence', 3]]);
 });
 
-await check('攻守独立按各自名单顺序或队数距离排序', async () => {
+await check('攻守独立按各自名单及排队选城，旧排序选项不抢占队列与距离判断', async () => {
   const { f, settings } = multipleTargetsFixture();
   Object.assign(settings.cityWar, { targetMode: 'selected', cityRefs: ['1:4', '1:2'], targetPriority: 'original',
     defenceTargetMode: 'selected', defenceCityRefs: ['1:5', '1:3'], defenceTargetPriority: 'fewestAllied' });
-  assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 4], ['defence', 3]]);
+  assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 2], ['defence', 3]]);
   settings.cityWar.targetPriority = 'fewestAllied';
   settings.cityWar.defenceTargetPriority = 'original';
-  assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 2], ['defence', 5]]);
+  assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 2], ['defence', 3]]);
 });
 
-await check('人数未知按各自攻守优先策略处理并继续预留对应舰队', async () => {
+await check('人数未知时等待并继续预留各自职责舰队，数据恢复后按对应方向出征', async () => {
   const { f, settings } = defenceFixture();
   f.state.war.declarations.push({ attackGuildIdx: 9, defenceGuildIdx: 8, cityId: 2 });
   f.state.cities.find(city => city.id === 3).battlePoints = [
@@ -216,10 +216,9 @@ await check('人数未知按各自攻守优先策略处理并继续预留对应�
   settings.cityWar.targetPriority = 'original';
   settings.cityWar.defenceTargetPriority = 'fewestAllied';
   let preview = await plan(f, settings);
-  assert.deepEqual(preview.actions.map(step => step.role), ['attack']);
+  assert.deepEqual(preview.actions, []);
   assert.deepEqual(preview.reservedFleetIds, ['1远征船', '2远征船']);
-  settings.cityWar.targetPriority = 'fewestAllied';
-  settings.cityWar.defenceTargetPriority = 'original';
+  f.state.cities.find(city => city.id === 3).battlePoints = [];
   preview = await plan(f, settings);
   assert.deepEqual(preview.actions.map(step => step.role), ['defence']);
   assert.deepEqual(preview.reservedFleetIds, ['1远征船', '2远征船']);
@@ -259,13 +258,13 @@ await check('攻守城市易主并反向宣战后仍受各自名单约束', asyn
   assert.equal(f.client.writes.length, 0);
 });
 
-await check('缺少独立防守字段的旧对象继续使用原共享来源名单及优先策略', async () => {
+await check('缺少独立防守字段的旧对象沿用共享名单，再按当前分流规则选城', async () => {
   const { f, settings } = multipleTargetsFixture();
   delete settings.cityWar.defenceTargetMode;
   delete settings.cityWar.defenceTargetPriority;
   delete settings.cityWar.defenceCityRefs;
   Object.assign(settings.cityWar, { targetMode: 'selected', cityRefs: ['1:5', '1:4', '1:3', '1:2'], targetPriority: 'original' });
-  assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 4], ['defence', 5]]);
+  assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 2], ['defence', 3]]);
   settings.cityWar.targetPriority = 'fewestAllied';
   assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 2], ['defence', 3]]);
   settings.cityWar.cityRefs = ['1:4'];
@@ -287,14 +286,14 @@ await check('免费防守仍比较实际距离，攻方少队目标不干扰守�
   const { f, settings } = defenceFixture();
   f.config.tables['1_CityCfg'].data.push({ id: 4, name: '更近守城', guildIndex: 0 });
   f.map.cityInfo[3] = { gridIdx: 40 }; f.map.cityInfo[4] = { gridIdx: 10 };
-  f.state.cities.find(city => city.id === 3).defenceFleetNum = 20;
-  f.state.cities.push({ id: 4, guildIdx: 7, state: 2, defenceFleetNum: 28, priorityDefFleetNum: 0, battlePoints: [] });
+  f.state.cities.find(city => city.id === 3).defenceFleetNum = 8;
+  f.state.cities.push({ id: 4, guildIdx: 7, state: 2, defenceFleetNum: 8, priorityDefFleetNum: 0, battlePoints: [] });
   f.state.war.declarations.push({ attackGuildIdx: 9, defenceGuildIdx: 7, cityId: 4 });
   let preview = await plan(f, settings);
-  assert.equal(preview.actions.find(step => step.role === 'defence').cityId, 4, '守方相差8队就近，不能被攻方0队拉入另一排序区间');
-  f.state.cities.find(city => city.id === 4).defenceFleetNum = 30;
+  assert.equal(preview.actions.find(step => step.role === 'defence').cityId, 4, '守方队数相同就近');
+  f.state.cities.find(city => city.id === 4).defenceFleetNum = 9;
   preview = await plan(f, settings);
-  assert.equal(preview.actions.find(step => step.role === 'defence').cityId, 3, '相差10队时选守方队列较少的城');
+  assert.equal(preview.actions.find(step => step.role === 'defence').cityId, 3, '选守方队列较少的城');
 });
 
 await check('已在受攻主城的防守队不重复派同城，预览说明原因', async () => {
@@ -415,17 +414,22 @@ await check('防守发送前失城、停战、职责修改或关闭功能时均�
   }
 });
 
-await check('发送前修改防守名单来源或优先策略会取消已失效的目标计划', async () => {
+await check('发送前修改防守名单来源或排队上限会复查目标计划', async () => {
   for (const change of [
-    settings => { settings.cityWar.defenceCityRefs = ['1:3']; },
+    settings => { settings.cityWar.defenceCityRefs = ['1:5']; },
     settings => { settings.cityWar.defenceTargetMode = 'alliance'; },
-    settings => { settings.cityWar.defenceTargetPriority = 'fewestAllied'; },
+    settings => { settings.cityWar.queueLimit = 0; },
   ]) {
     const { f, settings } = multipleTargetsFixture(); onlyDefence(settings);
     Object.assign(settings.cityWar, { defenceTargetMode: 'selected', defenceCityRefs: ['1:5', '1:3'], defenceTargetPriority: 'original' });
-    assert.equal((await plan(f, settings)).actions[0].cityId, 5);
+    f.state.cities.find(city => city.id === 3).defenceFleetNum = 1;
+    f.state.cities.find(city => city.id === 5).defenceFleetNum = 2;
+    assert.equal((await plan(f, settings)).actions[0].cityId, 3);
     let reads = 0;
-    f.beforeRead = name => { if (name === 'WarDeclarationRequest' && ++reads === 2) change(settings); };
+    f.beforeRead = name => { if (name === 'WarDeclarationRequest' && ++reads === 2) {
+      change(settings);
+      f.state.cities.find(city => city.id === 3).defenceFleetNum = 3;
+    } };
     await run(f, settings);
     assert.equal(f.client.writes.length, 0);
   }

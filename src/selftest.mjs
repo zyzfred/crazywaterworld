@@ -43,6 +43,14 @@ const cases = [
 let checked = 0;
 
 {
+  const frame = codec.encode('FinishWorkerOrderResponse', 1, { reward: { asset: [] } });
+  loadProtocol();
+  assert(codec.decode(frame).body.reward instanceof protocol.DisplayAssetPackage,
+    'an existing codec must keep its nested types after another load');
+  checked++;
+}
+
+{
   const { appointments } = await import('./appointments.mjs');
   const config = { tables: { AppointPosCfg: { data: [
     { posId: 1, effectId: '生产时间', playerLevel: 4 }, { posId: 2, effectId: '生产时间', playerLevel: 8 },

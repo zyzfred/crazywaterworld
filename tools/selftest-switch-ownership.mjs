@@ -35,10 +35,12 @@ let passed = 0;
 const check = async (name, run) => { await run(); passed++; console.log('通过：' + name); };
 
 try {
-  await check('挂机显示33个自动执行入口，全部字段在挂机、游戏配置或活动页有唯一编辑位置', () => {
+  await check('舰队中心驻扎与其他挂机入口各有唯一编辑位置', () => {
     const html = idlePanel(automationControls), rendered = [...html.matchAll(/data-auto-task="([^"]+)"/g)].map(match => match[1]);
     const idleKeys = idleAutomationControls.map(control => control.key), movedFields = idleAutomationControls.flatMap(control => control.fields);
-    assert.equal(idleKeys.length, 33, '超凡英雄统一在活动页编辑，其余紧凑模块和独立任务入口保留');
+    assert(idleKeys.includes('fleetStation.enabled'));
+    assert(idleKeys.includes('cityWar.rewardDouble'));
+    assert(configKeys.has('cityWar.rewardCode'));
     assert.equal(rendered.length, new Set(rendered).size, '每个入口只显示一次');
     assert.deepEqual(new Set(rendered), new Set(idleKeys));
     assert.deepEqual(new Set(settingsUiRules().controlFields), new Set(movedFields));

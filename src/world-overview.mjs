@@ -63,13 +63,16 @@ export async function readWorldOverview(client,config,player,settings,ledger,{ma
  const records=recordsInWorld(ledger.keyRecords(),exactAutomationId(player.worldId)),guild=exactAutomationId(player.guildId);
  const home=cityCfg.find(c=>guild&&c.guildIndex===Number(BigInt(guild)%1000n));
  const fleets=(own?.fleets??[]).map(raw=>{
-  const f=normalize({...raw,state:raw.state,durability:raw.durability,maxDura:raw.maxDura,curGridIdx:raw.curGridIdx,cityId:raw.cityId,startGridIdx:raw.startGridIdx,targetGridIdx:raw.targetGridIdx,moveStartTs:raw.moveStartTs,moveEndTs:raw.moveEndTs,startCityId:raw.startCityId,targetCityId:raw.targetCityId}),reason=fleetRecordReason(records,f.buildingId),state=({1:f.curGridIdx>0?'驻守在外':reason?'待确认 / 任务占用':'主城空闲',2:'行军',3:'战斗',4:'维修',5:'排队'})[f.state]||'未同步';
+  const f=normalize({...raw,state:raw.state,durability:raw.durability,maxDura:raw.maxDura,curGridIdx:raw.curGridIdx,cityId:raw.cityId,startGridIdx:raw.startGridIdx,targetGridIdx:raw.targetGridIdx,moveStartTs:raw.moveStartTs,moveEndTs:raw.moveEndTs,startCityId:raw.startCityId,targetCityId:raw.targetCityId});
+  const reason=fleetRecordReason(records,f.buildingId);
+  const dock=f.state===1&&f.curGridIdx===0&&f.cityId>0&&f.cityId!==home?.id?cityNameAt(f.cityId,0):'';
+  const state=({1:f.curGridIdx>0?'驻守在外':reason?'待确认 / 任务占用':dock?'城内空闲':'主城空闲',2:'行军',3:'战斗',4:'维修',5:'排队'})[f.state]||'未同步';
   const reservation=dispatchReservationReason(client,settings,'overview',f.buildingId);
   const grid=f.state===2?f.startGridIdx:f.curGridIdx>0?f.curGridIdx:map?.cityInfo?.[f.cityId||home?.id]?.gridIdx;
   const name='远征舰队 '+f.buildingId.replace('远征船','')+' 队';
   const assignment=dispatch.find(d=>d.buildingId===f.buildingId);
   const detail=state+' · 耐久 '+(f.durability??'未同步')+'/'+(f.maxDura??'未同步')+(f.state===2?' · 预计到达 '+(Number.isSafeInteger(f.moveEndTs)&&f.moveEndTs>0?new Date(f.moveEndTs*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'未同步'):'')+' · '+(reason||reservation||(f.state===1&&!f.curGridIdx&&!f.treasureLootUid&&!f.chipWar?.rewardTs&&f.durability>0?'可接任务，派遣前另核对编队与阈值':'暂不能接新任务'));
-  const taskDetail=' · 当前目标格 '+(f.state===2?f.targetGridIdx:f.curGridIdx||'主城')+' · 允许任务顺序 '+(assignment?.intents.map(i=>i.label).join(' → ')||'无');
+  const taskDetail=(dock?' · 当前驻点 '+dock:' · 当前目标格 '+(f.state===2?f.targetGridIdx:f.curGridIdx||'主城'))+' · 允许任务顺序 '+(assignment?.intents.map(i=>i.label).join(' → ')||'无');
   const motion=makeMotion(f);
   add('fleets','fleet-'+f.buildingId,name,grid,detail+taskDetail,{motion});
   const start=pos(f.startGridIdx),end=pos(f.targetGridIdx);

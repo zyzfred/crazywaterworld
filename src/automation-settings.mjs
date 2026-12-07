@@ -7,6 +7,7 @@ import { taskSettings } from './automation.mjs';
 import { EXTENDED_DEFAULTS, EXTENDED_CONSTRAINTS, SILICON_FLEET_NUMBERS, validateSiliconFleets } from './extended-settings.mjs';
 import { treasureRewardOptions } from './treasure-reward-filter.mjs';
 import { TREASURE_REFRESH_TIMES } from './treasure-refresh.mjs';
+import { CITY_WAR_MARCH_TARGETS, cityWarFleetPreference } from './city-war-policy.mjs';
 import { activityAutomationDefaults } from './activity-automation.mjs';
 
 // 设置与登录凭据分开保存。导出只包含设置，不包含账号、凭据或用量账本。
@@ -57,6 +58,7 @@ export const DEFAULT_SETTINGS = {
   progression: { enabled: true, mainline: false, trials: false, raidIds: ['1','2','3'], maxFailures: 3 },
   trials: { paid: false, ads: false, raidIds: ['1','2','3'], paidPerRaidLimit: 1, dailyDiamondBudget: 450, maxSingleCost: 50 },
   fleetDispatch: { priority: ['cityWar','pirateHunt','worldBoss','follow','treasure','radar','silicon'] },
+  fleetStation: { enabled: false },
   worldBoss: { enabled: false, fleetIds: [], minDurabilityPercent: 80, petrolReserve: 0 },
   radar: { runEnabled:true, enabled:false, fleetIds:[], types:['pirate','collect','refugee','spy','fixed'], allowMaterials:false, minDurabilityPercent:80, petrolReserve:1000, dailyPetrolLimit:10000, checkEverySeconds:30 },
   pirateSweep: { type: '1' },
@@ -69,10 +71,11 @@ export const DEFAULT_SETTINGS = {
     fallbackEnabled: false, fallbackAfter: '21:00', fallbackTargetRewards: 3,
     fallbackQualities: ['PURPLE', 'BLUE'], fallbackMediumRewardPriority: [], fallbackSmallRewardPriority: [] },
   // 原目标字段用于进攻，防守单独保存；旧共享设置通过版本迁移复制到防守侧。
-  cityWar: { enabled: false, fleetIds: [], defenceFleetIds: [], targetMode: 'alliance', targetPriority: 'fewestAllied', cityRefs: [],
+  cityWar: { enabled: false, fleetIds: [], defenceFleetIds: [], fleetPreferences: [], targetMode: 'alliance', targetPriority: 'fewestAllied', cityRefs: [],
     defenceTargetMode: 'alliance', defenceTargetPriority: 'fewestAllied', defenceCityRefs: [], autoRepair: true,
     nativeCommissionLimit: -1, repairBelowPercent: 80, petrolReserve: 0, maxRepairCost: 15000, dailyPetrolLimit: 20000,
-    dailyDispatchLimit: 10, reserveDuringWar: true, checkEverySeconds: 15 },
+    dailyDispatchLimit: 10, queueLimit: 10, dailyDiamondLimit: 0, reserveDuringWar: true, checkEverySeconds: 15,
+    rewardDouble: false, rewardCode: '1' },
   forge: { decompose: false, decomposeQualities: [], enabled: false, buildingIds: [], recipeIds: [], universal: false, materialReserve: 0,
     universalReserve: 0, goldReserve: 0, dailyLimit: 5, dailyGoldLimit: 100000, checkEverySeconds: 30 },
   antique: { enabled: false, activate: false, activateQualities: [], star: false, starQualities: [], targetStar: 0, universal: false,
@@ -136,6 +139,8 @@ const constraints = {
   'treasure.fallbackQualities': { ...strings(2), values: ['PURPLE', 'BLUE'] },
   'treasure.fallbackMediumRewardPriority': strings(100), 'treasure.fallbackSmallRewardPriority': strings(100),
   'cityWar.fleetIds': strings(10), 'cityWar.defenceFleetIds': strings(10), 'cityWar.targetMode': { kind: 'choice', values: ['alliance', 'selected'] },
+  'cityWar.fleetPreferences': { kind: 'cityWarFleetPreferences' }, 'cityWar.queueLimit': int(1000), 'cityWar.dailyDiamondLimit': int(1000000),
+  'cityWar.rewardCode': { kind: 'chatText' },
   'cityWar.targetPriority': { kind: 'choice', values: ['fewestAllied', 'original'] },
   'cityWar.cityRefs': strings(100), 'cityWar.nativeCommissionLimit': { kind: 'number', min: -1, max: 1000 },
   'cityWar.defenceTargetMode': { kind: 'choice', values: ['alliance', 'selected'] },
@@ -207,7 +212,7 @@ export function nativeTaskValues(settings, current) {
 }
 
 export function hasExtraWork(settings) {
-  if (settings?.alliance?.enabled || settings?.heroRaid?.enabled || settings?.silicon?.enabled) return true;
+  if (settings?.alliance?.enabled || settings?.heroRaid?.enabled || settings?.silicon?.enabled || settings?.homeland?.enabled) return true;
   return !!settings && ((settings.loop.world && (settings.museum.runEnabled !== false && (settings.museum.enabled || settings.museum.upgrade) || settings.events.enabled || settings.pet.enabled || (settings.gather.enabled !== false && settings.gather.diving && settings.gather.keyOpen))) || (settings.loop.heroes && settings.heroes.enabled)
     || (settings.progression?.enabled && (settings.progression.mainline || settings.progression.trials)) || settings.pirateHunt?.enabled);
 }
@@ -217,7 +222,7 @@ export function hasBaseWork(settings) {
     (settings.loop.dailies && settings.gold.enabled));
 }
 export function settingsUiRules() {
-  return { controlFields: idleControlFields, controlGroups: Object.fromEntries(automationControls.flatMap(c=>c.fields.map(path=>[path,c.idleGroup??c.group]))), mappedTasks: Object.keys(nativeFields), numbers: Object.fromEntries(Object.entries(constraints).filter(([, rule]) => rule.kind === 'number').map(([key, rule]) => [key, { min: rule.min, max: rule.max }])), treasureRefreshTimes: TREASURE_REFRESH_TIMES };
+  return { controlFields: idleControlFields, controlGroups: Object.fromEntries(automationControls.flatMap(c=>c.fields.map(path=>[path,c.idleGroup??c.group]))), mappedTasks: Object.keys(nativeFields), numbers: Object.fromEntries(Object.entries(constraints).filter(([, rule]) => rule.kind === 'number').map(([key, rule]) => [key, { min: rule.min, max: rule.max }])), treasureRefreshTimes: TREASURE_REFRESH_TIMES, cityWarMarchTargets: CITY_WAR_MARCH_TARGETS };
 }
 
 export function validateSettings(input, { partial = false, catalog = null } = {}) {
@@ -247,6 +252,9 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
       } else if (rule?.kind === 'time') {
         if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) errors[name] = '请输入有效时间（HH:mm）';
         else output[group][key] = value;
+      } else if (rule?.kind === 'chatText') {
+        if (typeof value !== 'string' || !value.trim() || value.length > 150 || /[\u0000-\u001f\u007f]/.test(value)) errors[name] = '请输入 1–150 个字符的单行联盟暗号';
+        else output[group][key] = value.trim();
       } else if (rule?.kind === 'list') {
         if (!Array.isArray(value) || value.length > rule.max || value.some(v => typeof v !== 'string' || !v.trim() || v.length > 120) || new Set(value).size !== value.length) errors[name] = '选项必须为不重复的有效列表';
         else if (rule.values && value.some(v => !rule.values.includes(v))) errors[name] = '列表中含有不支持的选项';
@@ -254,6 +262,15 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
       } else if (rule?.kind === 'siliconFleets') {
         const fleets = validateSiliconFleets(value, errors, catalog);
         if (fleets) output[group][key] = fleets;
+      } else if (rule?.kind === 'cityWarFleetPreferences') {
+        const switches = ['autoRepair', 'repairSpeedUp', 'marchSpeedUp'];
+        if (!Array.isArray(value) || value.length > 10 || value.some(row => !plain(row) ||
+          typeof row.id !== 'string' || !/^[1-9]\d*远征船$/.test(row.id) || !['attack', 'defence', 'both'].includes(row.role) ||
+          switches.some(field => typeof row[field] !== 'boolean') ||
+          (Object.hasOwn(row, 'marchTargetSeconds') && row.marchTargetSeconds !== null && !CITY_WAR_MARCH_TARGETS.includes(row.marchTargetSeconds)) ||
+          Object.keys(row).length !== (Object.hasOwn(row, 'marchTargetSeconds') ? 6 : 5)) || new Set(value.map(row => row.id)).size !== value.length) {
+          errors[name] = '请为参与城战的舰队设置合法且不重复的职责、维修与加速档位';
+        } else output[group][key] = copy(value);
       } else if (rule?.kind === 'crops') {
         if (!Array.isArray(value) || value.length > 100) errors[name] = '作物列表不合法';
         else {
@@ -298,10 +315,10 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
   if (output.cityWar.enabled && !output.cityWar.fleetIds.length) errors['cityWar.fleetIds'] = '请明确选择参与城战接续的舰队';
   if (output.cityWar.fleetIds.some(value => !/^[1-9]\d*远征船$/.test(value))) errors['cityWar.fleetIds'] = '请选择有效的远征舰队';
   if (output.cityWar.defenceFleetIds.some(value => !output.cityWar.fleetIds.includes(value))) errors['cityWar.defenceFleetIds'] = '防守舰队必须包含在城战参与舰队中';
-  const attackFleets = output.cityWar.fleetIds.filter(id => !output.cityWar.defenceFleetIds.includes(id));
+  if (output.cityWar.fleetPreferences.some(row => !output.cityWar.fleetIds.includes(row.id))) errors['cityWar.fleetPreferences'] = '请先选择对应的城战参与舰队';
   for (const [mode, refs, fleets, label] of [
-    ['targetMode', 'cityRefs', attackFleets, '进攻'],
-    ['defenceTargetMode', 'defenceCityRefs', output.cityWar.defenceFleetIds, '防守'],
+    ['targetMode', 'cityRefs', output.cityWar.fleetIds.filter(id => cityWarFleetPreference(output.cityWar, id).role !== 'defence'), '进攻'],
+    ['defenceTargetMode', 'defenceCityRefs', output.cityWar.fleetIds.filter(id => cityWarFleetPreference(output.cityWar, id).role !== 'attack'), '防守'],
   ]) {
     if (output.cityWar.enabled && fleets.length && output.cityWar[mode] === 'selected' && !output.cityWar[refs].length) errors['cityWar.' + refs] = '请至少选择一座' + label + '目标城市';
     if (output.cityWar[refs].some(value => !/^[1-9]\d{0,3}:[1-9]\d{0,5}$/.test(value))) errors['cityWar.' + refs] = '城市选项必须包含有效场景和城市编号';
@@ -419,7 +436,7 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
   }
   if (source === 'stored') return input;
 
-  const addedGroups = ['login', 'treasure', 'cityWar', 'forge', 'antique', 'trials', 'pirateHunt',
+  const addedGroups = ['login', 'treasure', 'cityWar', 'fleetStation', 'forge', 'antique', 'trials', 'pirateHunt',
     'radar', 'worldBoss', 'pirateSweep', 'eventActions', 'activityAutomation', 'merchant', 'weekOrder', 'ads', ...Object.keys(EXTENDED_DEFAULTS)];
   for (const group of addedGroups) {
     if (!Object.hasOwn(input, group)) input[group] = copy(DEFAULT_SETTINGS[group]);
@@ -431,7 +448,7 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
     treasure: ['onlyTenThousand', 'refreshWindowEnabled', 'refreshWindowStart', 'refreshWindowEnd', 'avoidPlayerIds', 'participationMode', 'repeatAttack', 'autoRepair',
       'maxRepairCost', 'dailyRepairPetrolLimit', 'personalProgressLimit', 'fallbackEnabled', 'fallbackAfter',
       'fallbackTargetRewards', 'fallbackQualities', 'fallbackMediumRewardPriority', 'fallbackSmallRewardPriority'],
-    cityWar: ['targetPriority', 'nativeCommissionLimit', 'defenceFleetIds'],
+    cityWar: ['targetPriority', 'nativeCommissionLimit', 'defenceFleetIds', 'fleetPreferences', 'queueLimit', 'dailyDiamondLimit', 'rewardDouble', 'rewardCode'],
     events: ['otherOption'],
     pet: ['release', 'releaseQualities'],
     forge: ['decompose', 'decomposeQualities'],

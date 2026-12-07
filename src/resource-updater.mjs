@@ -29,10 +29,10 @@ function validateConfig(tables) {
   for (const key of ['ResourceCfg', 'ItemCfg', 'ModuleOpenCfg', 'WorldParamCfg', 'WorldScenarioCfg']) {
     if (!rows(tables, key).length) throw new Error('远程配置缺少 ' + key);
   }
-  const scenarios = rows(tables, 'WorldScenarioCfg').map(row => row.id);
-  if (scenarios.length > 16 || new Set(scenarios).size !== scenarios.length
-    || scenarios.some(id => !Number.isSafeInteger(id) || id < 1 || id > 100)) throw new Error('远程场景列表无效');
-  for (const id of scenarios) {
+  const scenarios = rows(tables, 'WorldScenarioCfg');
+  if (scenarios.length > 16 || new Set(scenarios.map(row => row.id)).size !== scenarios.length
+    || scenarios.some(({ id }) => !Number.isSafeInteger(id) || id < 1)) throw new Error('远程场景列表无效');
+  for (const { id } of scenarios) {
     const cities = rows(tables, id + '_CityCfg'), costs = rows(tables, id + '_AttackCityConsumeCfg');
     if (!cities.length || !cities.some(city => city.guildIndex > 0)
       || cities.some(city => !Number.isSafeInteger(city.id) || city.id < 1)) throw new Error('远程配置缺少场景 ' + id + ' 的有效城市或主城');
@@ -55,7 +55,7 @@ function validateMap(raw, tables, id) {
   }
 }
 
-export function createResourceUpdater({ root = resourceDirectory(), policy = resourceUpdatePolicy(), fetchImpl = fetch,
+export function createResourceUpdater({ root = resourceDirectory(), policy = resourceUpdatePolicy(process.env, root), fetchImpl = fetch,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, onEvent = () => {} } = {}) {
   let inFlight = null, timer = null, started = false, stopped = false;
   const controller = new AbortController();
@@ -110,16 +110,21 @@ export function createResourceUpdater({ root = resourceDirectory(), policy = res
     if (!packIds.length || packIds.length > 16) throw new Error('配置资源索引缺少有效数据包');
     const packs = [];
     for (const id of packIds) packs.push(await getJson(importUrl('config_cn', configIndex, id), 64 * 1024 * 1024));
-    const raw = packs.length === 1 ? packs[0] : packs, tables = extractTables(raw), scenarios = validateConfig(tables);
+    const raw = packs.length === 1 ? packs[0] : packs, tables = extractTables(raw), scenarioRows = validateConfig(tables);
     const mapIndex = await getJson(RESOURCE_SERVER + 'remote/world_map/config.' + mapVersion + '.json');
     const files = { 'config.json': JSON.stringify(raw) };
-    for (const id of scenarios) {
-      const entry = Object.entries(mapIndex.paths ?? {}).find(([, row]) => row[0] === 'world_map' + id && mapIndex.types?.[row[1]] === 'cc.JsonAsset');
+    const maps = new Map();
+    for (const { id, map: configuredMap } of scenarioRows) {
+      const mapName = configuredMap ?? 'world_map' + id;
+      const entry = Object.entries(mapIndex.paths ?? {}).find(([, row]) => row[0] === mapName && mapIndex.types?.[row[1]] === 'cc.JsonAsset');
       if (!entry) throw new Error('远程地图索引缺少场景 ' + id);
-      const map = await getJson(importUrl('world_map', mapIndex, Number(entry[0])), 64 * 1024 * 1024);
+      const bundleId = Number(entry[0]);
+      if (!maps.has(bundleId)) maps.set(bundleId, await getJson(importUrl('world_map', mapIndex, bundleId), 64 * 1024 * 1024));
+      const map = maps.get(bundleId);
       validateMap(map, tables, id);
       files['world_map' + id + '.json'] = JSON.stringify(map);
     }
+    const scenarios = scenarioRows.map(row => row.id);
     ensureActive();
     const generation = digest(JSON.stringify([policy.appVersion, configVersion, mapVersion])).slice(0, 16) + '-' + randomUUID();
     const stage = path.join(root, generation + '.tmp'), directory = path.join(root, generation);

@@ -299,7 +299,7 @@ await test('城战逐队职责自动保存，取消参与同时移除防守职�
   assert.deepEqual(f.view('a').settings.cityWar.defenceFleetIds, []);
 });
 
-await test('城战职责控件逐队切换，参与名单变化即刷新且不改英雄编队', () => {
+await test('城战控件逐队设置攻守、维修及加速，参与名单变化即刷新', () => {
   const draft = defaultSettings(), catalog = { expeditionFleets: [{ value: '1远征船', label: '远征舰队 1 队' }, { value: '2远征船', label: '远征舰队 2 队' }] };
   draft.cityWar.fleetIds = ['1远征船', '2远征船'];
   const node = (tag, className, textContent = '') => ({ tag, className, textContent, children: [], attributes: {}, value: '',
@@ -307,23 +307,26 @@ await test('城战职责控件逐队切换，参与名单变化即刷新且不�
   const clear = root => { root.children = []; return root; };
   const read = key => key.split('.').reduce((value, part) => value[part], draft);
   const writes = [];
-  const write = (key, value) => { writes.push(key); draft.cityWar.defenceFleetIds = value; root.refresh(); };
+  const write = (key, value) => { writes.push(key); draft.cityWar.fleetPreferences = value; root.refresh(); };
   const render = new Function('el', 'clear', 'configGet', 'configSet', 'configEditor',
     section('function configCityWarRoles(', 'function configMultiselect(') + '\nreturn configCityWarRoles;')(node, clear, read, write, { data: { catalog } });
-  const root = render({ key: 'cityWar.defenceFleetIds', label: '各舰队城战职责' }, 'roles');
+  const root = render({ key: 'cityWar.fleetPreferences', label: '逐队职责与补给偏好' }, 'roles');
   const selects = () => root.children.flatMap(row => row.children).filter(child => child.tag === 'select');
   assert.deepEqual(selects().map(select => select.value), ['attack', 'attack']);
   assert.equal(selects()[1].attributes['aria-label'], '远征舰队 2 队城战职责');
-  selects()[1].value = 'defence'; selects()[1].onchange();
-  assert.deepEqual(draft.cityWar.defenceFleetIds, ['2远征船']);
-  assert.deepEqual(selects().map(select => select.value), ['attack', 'defence']);
+  selects()[1].value = 'both'; selects()[1].onchange();
+  assert.equal(draft.cityWar.fleetPreferences[0].id, '2远征船');
+  assert.deepEqual(selects().map(select => select.value), ['attack', 'both']);
+  const march = root.children[1].children[2].children[2].children[0];
+  march.checked = true; march.onchange();
+  assert.equal(draft.cityWar.fleetPreferences[0].marchSpeedUp, true);
   selects()[1].value = 'attack'; selects()[1].onchange();
-  assert.deepEqual(draft.cityWar.defenceFleetIds, []);
+  assert.equal(draft.cityWar.fleetPreferences[0].marchSpeedUp, true);
   draft.cityWar.fleetIds = ['2远征船']; root.refresh();
   assert.equal(selects().length, 1); assert.equal(selects()[0].value, 'attack');
   draft.cityWar.fleetIds = []; root.refresh();
   assert.equal(selects().length, 0); assert.match(root.children[0].textContent, /先选择城战参与舰队/);
-  assert(writes.every(key => key === 'cityWar.defenceFleetIds'));
+  assert(writes.every(key => key === 'cityWar.fleetPreferences'));
 });
 
 await test('攻守目标控件独立显示、校验和自动保存，刷新及切号保留各自目标', async () => {
@@ -350,10 +353,10 @@ await test('攻守目标控件独立显示、校验和自动保存，刷新及�
     ${section('function configMultiselect(', 'function configPriorityEditor(')}
     return { render: configRenderField, updateVisibility: configUpdateVisibility };
   `)(f.editor, f.set, node, clear, () => node('span'), () => {});
-  const keys = ['targetMode', 'targetPriority', 'cityRefs', 'defenceTargetMode', 'defenceTargetPriority', 'defenceCityRefs'];
+  const keys = ['targetMode', 'cityRefs', 'defenceTargetMode', 'defenceCityRefs'];
   const fields = f.groups.find(group => group.id === 'cityWar').fields.filter(field => keys.includes(field.key.split('.')[1]));
-  assert.equal(fields.length, 6);
-  assert.deepEqual(fields.map(field => field.label), ['进攻目标来源', '进攻目标优先', '指定进攻城市', '防守目标来源', '防守目标优先', '指定防守城市']);
+  assert.equal(fields.length, 4);
+  assert.deepEqual(fields.map(field => field.label), ['进攻目标来源', '指定进攻城市', '防守目标来源', '指定防守城市']);
   for (const field of fields) renderer.render(field);
   f.env.updateVisibility = renderer.updateVisibility;
   renderer.updateVisibility();
@@ -372,7 +375,6 @@ await test('攻守目标控件独立显示、校验和自动保存，刷新及�
   assert.equal(widget('cityRefs').row.hidden, false);
   assert.equal(widget('defenceCityRefs').row.hidden, true);
   checkCity('cityRefs', '城市甲');
-  choose('targetPriority', 'original');
   choose('defenceTargetMode', 'selected');
   assert.equal(widget('defenceCityRefs').row.hidden, false);
   await f.tick(600);
@@ -384,7 +386,6 @@ await test('攻守目标控件独立显示、校验和自动保存，刷新及�
   await f.tick(600);
   const saved = f.view('a').settings.cityWar;
   assert.equal(saved.targetMode, 'selected'); assert.equal(saved.defenceTargetMode, 'selected');
-  assert.equal(saved.targetPriority, 'original'); assert.equal(saved.defenceTargetPriority, 'fewestAllied');
   assert.deepEqual(saved.cityRefs, ['1:2']); assert.deepEqual(saved.defenceCityRefs, ['1:3']);
   assert.equal(widget('cityRefs').control.childNodes[0].textContent, '城市甲');
   assert.equal(widget('defenceCityRefs').control.childNodes[0].textContent, '城市乙');
@@ -393,12 +394,10 @@ await test('攻守目标控件独立显示、校验和自动保存，刷新及�
   assert.equal(widget('cityRefs').row.hidden, true);
   assert.equal(widget('defenceCityRefs').row.hidden, false);
   checkCity('defenceCityRefs', '城市丙');
-  choose('defenceTargetPriority', 'original');
   await f.tick(600); await f.load(true);
   assert.equal(f.editor.draft.cityWar.targetMode, 'alliance');
   assert.deepEqual(f.editor.draft.cityWar.cityRefs, ['1:2']);
   assert.deepEqual(f.editor.draft.cityWar.defenceCityRefs, ['1:3', '1:4']);
-  assert.equal(f.editor.draft.cityWar.defenceTargetPriority, 'original');
 
   assert.equal(await f.mayChange('b'), true); f.change('b'); await f.load();
   assert.deepEqual(f.editor.draft.cityWar.defenceCityRefs, []);

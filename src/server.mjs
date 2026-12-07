@@ -77,6 +77,7 @@ import { beijingDay, loadAutomationSettings, saveAutomationSettings, validateSet
 import { budgetPreview, exactAutomationId, createActionGuard, nativePreferenceEnabled, needsCargoDemand, AutomationSkip } from './automation-policy.mjs';
 import { readTreasureLoot, planTreasureLoot, treasureAutomationEnabled } from './treasure-loot.mjs';
 import { readCityWar, planCityWar, cityWarEnabled, cityWarReservedFleets, refreshCityWarReservations } from './city-war.mjs';
+import { readFleetStations, planFleetStations } from './fleet-station.mjs';
 import { readWorldOnlineReward, worldOnlineRewardKey } from './world-online-rewards.mjs';
 import { readEquipmentForge, planEquipmentForge, releaseStaleEquipmentForge, forgeEnabled } from './equipment-forge.mjs';
 import { reconcileManualForge } from './manual-forge-sync.mjs';
@@ -1674,7 +1675,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         if (!config) throw new Error('缺少游戏配置表，暂时不能预览');
         const settings = validateSettings(payload.settings ?? settingsView(session).settings, { catalog: settingsCatalog(config) });
         const category = payload.category ?? 'base';
-        if (!['base', 'world', 'heroes', 'daily', 'runtime', 'cityWar', 'forge', 'antique', 'activity', 'radar', 'pirateHunt', 'fleetDispatch','worldBoss','pirateSweep','alliance','guildShip','guildFort','silicon','heroRaid'].includes(category)) throw new Error('不支持的预览分类');
+        if (!['base', 'world', 'heroes', 'daily', 'runtime', 'cityWar', 'forge', 'antique', 'activity', 'radar', 'pirateHunt', 'fleetDispatch','fleetStation','worldBoss','pirateSweep','alliance','guildShip','guildFort','silicon','heroRaid'].includes(category)) throw new Error('不支持的预览分类');
 
         if (category === 'runtime') {
           json({ checkedAt: new Date().toISOString(), usage: usageFor(session).snapshot(), actions: [], counts: {}, viewOnly: true, scopeLabel: '运行安排（仅查看，不执行）',
@@ -1735,12 +1736,20 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             return { ...output(plan, { antiques: state.antiques.length, suits: state.suits.length }, '藏品养成'),
               antique: { count: state.antiques.length, suits: state.suits.length, masterLv: state.masterLv, gold: state.gold } };
           }
+          if (category === 'fleetStation') {
+            const snapshot = await readFleetStations(client, protocol, config, session.player);
+            const plan = planFleetStations(snapshot, settings, usageFor(session), client);
+            return { ...output(plan, { fleets: snapshot.fleets.length, stations: snapshot.stations.length }, '舰队中心驻扎'), fleetStations: snapshot.stations };
+          }
           if (category === 'cityWar') {
             const state = await readCityWar(client, protocol, config, session.player, settings.cityWar);
             const ledger = usageFor(session), pending = ledger.pendingCounters();
             const plan = planCityWar(state, settings, { usage, keys: ledger.keyRecords(), pendingPetrol: (pending.cityWarPetrol ?? 0) + (pending.treasurePetrol ?? 0) + (pending.piratePetrol ?? 0) + (pending.radarPetrol ?? 0) + (pending.worldBossPetrol ?? 0) + (pending.siliconPetrol ?? 0) });
             const online = await readWorldOnlineReward(client, config, session.player);
-            if (!settings.schedule.worldOnlineRewards) plan.notes.push('城战在线奖励自动领取未开启');
+            if (settings.cityWar.rewardDouble) plan.notes.push(online.ready
+              ? `城战奖励加倍已开启，第 ${online.stage} 档可领取，执行时核对本人副盟主职位`
+              : '城战奖励加倍已开启，等待可领取档位');
+            else if (!settings.schedule.worldOnlineRewards) plan.notes.push('城战在线奖励自动领取未开启');
             else if (online.ready && worldOnlineRewardKey(session.player, online)) {
               if (ledger.hasKey(worldOnlineRewardKey(session.player, online))) plan.notes.push('本档在线奖励已发送，等待计数确认，不重复领取');
               else plan.actions.push({ kind: 'worldOnlineReward', label: `领取城战在线奖励第 ${online.stage} 档`, costs: [] });

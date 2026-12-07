@@ -24,10 +24,13 @@ add('gather.enabled','采集总开关','采集',{gates:['loop.world'],help:'在�
 for (const [key,label] of [['fishing','自动钓鱼'],['floaters','拾取海面原料漂浮物'],['antiqueFloaters','打捞海面藏品宝箱'],['diving','潜水打捞原料'],['salvage','拾荒船自动拾荒'],['upgradeFishing','钓具强化与升级'],['upgradeDiving','潜水船坞强化与升级'],['upgradeSalvage','拾荒船强化与升级']]) add('gather.'+key,label,'采集',{gates:['loop.world','gather.enabled']});
 for (const [key,label] of [['claimTasks','领取每日任务奖励'],['claimDailyChest','领取每日活跃宝箱'],['claimWeeklyChest','领取每周活跃宝箱'],['claimGift','每日免费赠礼']]) add('dailies.'+key,label,'任务与领奖',{gates:['dailies.enabled']});
 add('worldBoss.enabled','世界Boss每日首战派遣','世界与挑战',{help:'每天仅在服务器计数为0时派出一支空闲舰队；消耗汽油，结果不明确时不重复派遣。'});
+add('homeland.enabled','家园挂机','基地',{help:'按游戏配置 → 基地 → 家园执行免费体力、工坊订单、科技、家具和家园升级。'});
 add('radar.runEnabled','联盟情报总开关','世界与挑战',{help:'统一暂停或恢复联盟情报的自动处理、旧规则派遣和旧规则维修，保留配置中的细项选择。请先点“配置”选择执行动作。'});
 add('radar.enabled','联盟情报自动处理','世界与挑战',{gates:['radar.runEnabled'],help:'逐条领取已完成奖励，并用所选空闲舰队处理新情报。不会开启游戏原生月卡自动功能；消耗遵守情报预算。'});
 add('treasure.enabled','万吨巨轮自动参与','世界与挑战');
 add('cityWar.enabled','城战自动接续','世界与挑战');
+add('cityWar.rewardDouble','城战奖励加倍','世界与挑战');
+add('fleetStation.enabled','舰队中心驻扎','世界与挑战');
 add('progression.enabled','推关与试炼总开关','世界与挑战',{help:'按统一配置自动挑战主线（闯关）和所选试炼。每轮继续推进，达到失败停止次数后本次挂机不再挑战该关；暂停后重新开始挂机可重试。扫荡仍按独立开关执行。'});
 add('progression.mainline','主线 / 闯关自动挑战','世界与挑战',{gates:['progression.enabled']});
 add('progression.trials','试炼自动推关','世界与挑战',{gates:['progression.enabled']});
@@ -60,9 +63,12 @@ const idleModules = {
  'gather.enabled':['基地','gather','采集'],
  'cargo.enabled':['基地','cargo','贸易港口'], 'events.enabled':['基地','events','随机事件'],
  'pet.enabled':['基地','pet','海兽培育室'], 'museum.runEnabled':['基地','museum','博物馆探宝'],
+ 'homeland.enabled':['基地','homeland','家园'],
  'forge.enabled':['基地','forge','装备锻造'], 'gold.enabled':['基地','gold','每日付费点金'],
  'worldBoss.enabled':['世界','worldBoss','世界Boss首战'], 'radar.runEnabled':['世界','radar','联盟情报'],
  'treasure.enabled':['世界','treasure','万吨巨轮'], 'cityWar.enabled':['世界','cityWar','城战接续'],
+ 'fleetStation.enabled':['世界','fleet-station','舰队中心驻扎'],
+ 'cityWar.rewardDouble':['世界','cityWar','城战奖励加倍'],
  'schedule.pirate':['世界','pirate-sweep','海盗日常扫荡'],
  'progression.enabled':['世界','progression','推关与试炼'],
  'pirateHunt.enabled':['世界','pirate-hunt','海盗讨伐'],

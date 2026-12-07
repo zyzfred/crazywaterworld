@@ -1,4 +1,5 @@
 import {settleFleetSnapshot} from './fleet-settlement.mjs';
+import { cityWarAutoRepair } from './city-war-policy.mjs';
 // 战后补满：只维修现有配置所选的空闲舰队，不要求下一次出征目标或城战时段。
 import {exactAutomationId} from './automation-policy.mjs';
 import {rewardData} from './missing-rewards.mjs';
@@ -14,7 +15,7 @@ export function maintenancePolicies(settings){
  const sources=['cityWar','treasure'].filter(name=>settings?.[name]?.enabled&&settings[name].autoRepair).sort((a,b)=>{
   const rank=name=>order.indexOf(name==='treasure'&&settings.treasure.follow?'follow':name);return rank(a)-rank(b);
  });
- for(const source of sources){const p=settings[source];for(const id of p.fleetIds??[]){if(result.has(id)||!/^\d+远征船$/.test(id))continue;
+ for(const source of sources){const p=settings[source];for(const id of p.fleetIds??[]){if(result.has(id)||!/^\d+远征船$/.test(id)||source==='cityWar'&&!cityWarAutoRepair(p,id))continue;
   result.set(id,{source,buildingId:id,label:source==='cityWar'?'城战维修参数':'巨轮维修参数',reserve:p.petrolReserve,maxCost:p.maxRepairCost,dailyLimit:source==='cityWar'?p.dailyPetrolLimit:p.dailyRepairPetrolLimit,counter:source==='cityWar'?'cityWarPetrol':'treasureRepairPetrol',interval:p.checkEverySeconds??15});
  }}return [...result.values()];
 }

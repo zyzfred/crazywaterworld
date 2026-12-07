@@ -130,6 +130,27 @@ try {
     return f;
   }
 
+  await test('只开启家园时，完整挂机循环使用同账号队列领取免费体力', async () => {
+    const f = integration();
+    f.settings.silicon.enabled = false;
+    Object.assign(f.settings.homeland, { enabled: true, freeStamina: true, collectRewards: false });
+    f.config.tables.ModuleOpenCfg.data.push({ moduleId: '家园', playerLevel: 20 });
+    let lastFreeStaminaTime = 0;
+    const wire = (name, body) => f.protocol[name].decode(f.protocol[name].encode(body).finish());
+    f.beforeRead = (name, body) => {
+      if (name === 'DualCombineInfoRequest') return wire('DualCombineInfoResponse', { lastFreeStaminaTime, cells: [], orders: [] });
+      if (name !== 'DualCombineBuyStaminaRequest') return undefined;
+      assert.deepEqual(body, { isDailyFree: true });
+      lastFreeStaminaTime = Math.floor(wall / 1000);
+      f.client.writes.push({ name, body: wire(name, body) });
+      return wire('DualCombineBuyStaminaResponse', { lastFreeStaminaTime });
+    };
+    await f.run();
+    assert.deepEqual(f.client.writes.map(row => row.name), ['DualCombineBuyStaminaRequest']);
+    assert.equal(f.ledger.snapshot().uncertain, 0);
+    f.clean();
+  });
+
   await test('只开超凡英雄时完整循环串行挑战与转盘抽奖，并保存确认记录', async () => {
     const f = withHeroRaid(integration());
     assert(Object.values(f.settings.schedule).every(value => value === false));

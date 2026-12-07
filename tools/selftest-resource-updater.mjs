@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createResourceUpdater } from '../src/resource-updater.mjs';
-import { activeResources, resourceUpdatePolicy } from '../src/resource-store.mjs';
+import { activeResources, DEFAULT_RESOURCE_APP_VERSION, resourceUpdatePolicy } from '../src/resource-store.mjs';
 import { getConfig, findConfigPack } from '../src/config.mjs';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-resource-updater-'));
@@ -17,19 +17,19 @@ let sequence = 0, passed = 0;
 const check = async (name, work) => { await work(); passed++; console.log('通过：' + name); };
 const policy = { enabled: true, intervalMinutes: 30, appVersion: '1.14.5', disabledReason: '' };
 
-function fixture() {
+function fixture({ appVersion = policy.appVersion, scenarios = [{ id: 1 }, { id: 2 }] } = {}) {
   const root = path.join(directory, 'case-' + ++sequence), calls = [], events = [];
   const f = { root, calls, events, revision: 1, release: 1, hook: null };
   const pack = () => {
     const data = { ResourceCfg: [{ id: 'GOLD', show_name: '金币' }], ItemCfg: [{ id: '汽油' }],
       ModuleOpenCfg: [{ moduleId: '世界', playerLevel: 16 }], WorldParamCfg: [{ paramName: '攻城战消耗耐久', paramValue: 100 }],
-      WorldScenarioCfg: [{ id: 1 }, { id: 2 }], MarkerCfg: [{ revision: f.revision }],
+      WorldScenarioCfg: scenarios, MarkerCfg: [{ revision: f.revision }],
       BuildingProduceCfg: [{ buildType: '工厂', itemId: '产品', unlockLevel: 1, produceTime: 60, costItem: [['木材', 1]] }],
       FarmlandPlantCfg: [{ id: '小麦', time: 60, produceNum: 5, material: ['种子', 1] }],
       MuseumExpeditionStageCfg: [{ stageId: 1, exploreTime: 60 }],
       MuseumExploreTimeFactorCfg: [{ factor: 1, playerLevel: 1 }],
       MuseumExpeditionTeamCfg: [{ teamCount: 1, playerLevel: 1 }] };
-    for (const id of [1, 2]) {
+    for (const { id } of scenarios) {
       data[id + '_CityCfg'] = [{ id: 1, guildIndex: 7 }, { id: 2, guildIndex: 8 }];
       data[id + '_AttackCityConsumeCfg'] = [{ dist: 1, cost: f.revision * 0.4 }];
     }
@@ -42,7 +42,7 @@ function fixture() {
   }]]];
   f.fetchImpl = async (url, options) => {
     calls.push(url); const p = new URL(url).pathname; let value;
-    if (p.endsWith('version.manifest')) value = { version: '1.14.5.' + f.release,
+    if (p.endsWith('version.manifest')) value = { version: appVersion + '.' + f.release,
       bundleVers: { config_cn: 'cfg' + f.revision, world_map: 'map' + f.revision } };
     else if (/config_cn\/config\./.test(p)) value = { packs: { abconfig: [0] }, uuids: ['abconfig'], versions: { import: [0, 'p' + f.revision] } };
     else if (/config_cn\/import\//.test(p)) value = pack();
@@ -53,7 +53,7 @@ function fixture() {
     const custom = await f.hook?.(p, value, options);
     return custom ?? new Response(JSON.stringify(value));
   };
-  f.updater = createResourceUpdater({ root, policy, fetchImpl: f.fetchImpl, onEvent: event => events.push(event) });
+  f.updater = createResourceUpdater({ root, policy: { ...policy, appVersion }, fetchImpl: f.fetchImpl, onEvent: event => events.push(event) });
   return f;
 }
 
@@ -82,6 +82,28 @@ try {
     f.release = 2; assert.equal((await f.updater.check()).version, '1.14.5.2');
     const after = activeResources({ root: f.root }); assert.equal(after.generation, before.generation);
     assert.equal(after.version, '1.14.5.2'); assert.equal(f.calls.length, 7); await f.updater.stop();
+  });
+  await check('启动默认延续当前已同步的客户端版本，显式指定时可切换', async () => {
+    const f = fixture({ appVersion: '2.3.4' });
+    const env = { CW_RESOURCE_DIR: f.root };
+    assert.equal(resourceUpdatePolicy(env).appVersion, DEFAULT_RESOURCE_APP_VERSION);
+    await f.updater.check();
+    assert.equal(resourceUpdatePolicy(env).appVersion, '2.3.4');
+    assert.equal(resourceUpdatePolicy({ ...env, CW_RESOURCE_APP_VERSION: '3.0.0' }).appVersion, '3.0.0');
+    await f.updater.stop();
+  });
+  await check('按场景配置复用地图资源，并保留场景编号', async () => {
+    const f = fixture({ scenarios: [{ id: 1 }, { id: 2 }, { id: 202, map: 'world_map2' }] });
+    assert.equal((await f.updater.check()).status, 'updated');
+    const active = activeResources({ root: f.root });
+    assert.deepEqual(active.scenarios, [1, 2, 202]);
+    assert.equal(f.calls.filter(url => url.includes('/abmap2.')).length, 1);
+    const { loadMapAsset } = await import('../src/world.mjs');
+    const scenarioMap = await loadMapAsset(202, active);
+    assert.equal(scenarioMap.scenarioId, 202);
+    assert.equal(scenarioMap.cityAt(1), 2);
+    assert.equal(active.checksums['world_map202.json'], active.checksums['world_map2.json']);
+    await f.updater.stop();
   });
   await check('更新只发布完整配置地图，新旧任务的配置与地图快照各自一致', async () => {
     const f = fixture(); process.env.CW_RESOURCE_DIR = f.root;

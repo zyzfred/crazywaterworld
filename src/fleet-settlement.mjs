@@ -3,7 +3,7 @@ import { normalize } from './worlds.mjs';
 import { reconcilePirateFlights } from './pirates.mjs';
 import { emitDiagnostic } from './trace-log.mjs';
 
-const fleetKey = /^(?:radar-send|world-boss|pirate-first|cityWar|treasureRepair|treasureFollow|treasure|silicon|silicon-repair|silicon-retreat|silicon-speed):(\d+):/;
+const fleetKey = /^(?:radar-send|world-boss|pirate-first|cityWar|cityWarSpeed|fleetStation|treasureRepair|treasureFollow|treasure|silicon|silicon-repair|silicon-retreat|silicon-speed):(\d+):/;
 const repairKinds = new Set(['cityRepair', 'treasureRepair']);
 const integer = Number.isSafeInteger;
 const dayOf = (seconds) => Math.floor((seconds + 28800) / 86400);
@@ -44,6 +44,7 @@ export function recordsInWorld(records, worldId) {
   return selected;
 }
 
+// 世界舰队停在任意城市内部时 curGridIdx 为零，当前城市由 cityId 标识。
 export function fleetAtHome(fleet) {
   return (
     fleet?.state === 1 && fleet.curGridIdx === 0 && zeroId(fleet.treasureLootUid) && !fleet.chipWar?.rewardTs
@@ -113,6 +114,8 @@ export function outstandingFleets(records, worldId) {
       repairKinds.has(d.kind) ||
       d.kind === 'citySlot' ||
       d.kind === 'cityDispatch' ||
+      d.kind === 'fleetStation' ||
+      (d.kind === 'cityWarSpeed' && d.active !== false) ||
       (d.kind === 'treasureDispatch' && !r.confirmed)
     );
   });
@@ -263,6 +266,33 @@ export function settleFleetSnapshot(
       }
       continue;
     }
+    if (d.kind === 'fleetStation') {
+      const arrived = home && fleet.cityId === d.cityId;
+      const moving = fleet.state === 2 && fleet.targetCityId === d.cityId && zeroId(fleet.treasureLootUid) && !fleet.chipWar?.rewardTs;
+      if (!r.confirmed && !arrived && !moving) continue;
+      if (!r.confirmed) ledger.resolveKey(key, true);
+      if (arrived || home) ledger.releaseCompletedKey(key);
+      changes.push({ key, reason: arrived ? '已到达中心驻点' : home ? '已归队，释放驻扎任务' : '中心驻扎行军已确认' });
+      continue;
+    }
+    if (d.kind === 'cityWarSpeed') {
+      const sameJob = d.repair ? fleet.state === 4 && fleet.repairing?.startTs === d.jobStart
+        : fleet.state === 2 && fleet.moveStartTs === d.jobStart && fleet.targetCityId === d.cityId;
+      const end = d.repair ? fleet.repairing?.endTs : fleet.moveEndTs;
+      const earlyCompletion = Number.isSafeInteger(now) && now < d.beforeEnd && (d.repair
+        ? fleet.state === 1 && d.targetDurability > 0 && fleet.durability >= d.targetDurability
+        : fleet.cityId === d.cityId && ([3, 5].includes(fleet.state) || home));
+      const observed = sameJob && integer(end) && end > 0 && end < d.beforeEnd || earlyCompletion;
+      if (!r.confirmed && observed) {
+        ledger.resolveKey(key, true);
+        changes.push({ key, reason: '城战加速已确认' });
+      }
+      if (!sameJob && (earlyCompletion || Number.isSafeInteger(now) && now >= d.beforeEnd)) {
+        if (r.confirmed || observed) ledger.releaseCompletedKey(key);
+        else ledger.updateKeyDetails(key, { ...d, active: false });
+      }
+      continue;
+    }
     if (repairKinds.has(d.kind) || d.kind === 'cityDispatch') {
       let confirmed = r.confirmed;
       if (!confirmed) {
@@ -272,8 +302,8 @@ export function settleFleetSnapshot(
               integer(d.beforeDurability) &&
               fleet.durability > d.beforeDurability)
           : (fleet.state === 2 && fleet.targetCityId === d.cityId) ||
-            (fleet.cityId === d.cityId &&
-              ([3, 5].includes(fleet.state) || (fleet.state === 1 && fleet.curGridIdx > 0)));
+            (fleet.cityId === d.cityId && ([3, 5].includes(fleet.state) ||
+              (fleet.state === 1 && fleet.curGridIdx > 0) || (home && d.stationId > 0 && d.stationId !== d.cityId)));
         if (!observed) continue;
         ledger.resolveKey(key, true);
         confirmed = true;

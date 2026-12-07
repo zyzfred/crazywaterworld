@@ -90,7 +90,9 @@ export function loadProtocol(bundlePath) {
   };
   const api = collector.target.declare(_export, { id: TARGET, meta: { url: TARGET } });
   const minimal = require('protobufjs/minimal');
-  api.setters[1]({ default: minimal });
+  // The generated bundle uses roots.default for nested message types.
+  // Give each load its own registry so existing codecs keep their nested types.
+  api.setters[1]({ default: { ...minimal, roots: {} } });
   api.execute();
 
   const protocol = exports.protocol;

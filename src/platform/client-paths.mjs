@@ -11,7 +11,11 @@ function directories(root) {
   }
 }
 
-export function wechatUsersDirectory({ env = process.env, home = os.homedir() } = {}) {
+export function wechatUsersDirectory({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
+  if (platform === 'darwin' && !env.APPDATA) {
+    return path.join(home, 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Documents',
+      'app_data', 'radium', 'users');
+  }
   return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Tencent', 'xwechat', 'radium', 'users');
 }
 

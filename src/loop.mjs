@@ -7,6 +7,7 @@ import { serviceGuildShips, watchGuildShipPushes } from './guild-ships.mjs';
 import { serviceGuildForts } from './guild-forts.mjs';
 import { runSiliconMining, watchSiliconMining, siliconInterval } from './silicon-mining.mjs';
 import { runHeroRaidAutomation } from './hero-raid-automation.mjs';
+import { homelandEnabled, runHomelandAutomation } from './homeland.mjs';
 import { merchantMonitorSeconds, watchMerchant } from './merchant-monitor.mjs';
 import {runPirateSweeps} from './pirate-sweeps.mjs';
 import {claimGuildTitleReward} from './guild-title-rewards.mjs';
@@ -28,6 +29,7 @@ import { serviceBoats } from './boats.mjs';
 import { sweepTrials } from './trials.mjs';
 import { claimGuildWelfare } from './guild.mjs';
 import { claimWorldOnlineReward } from './world-online-rewards.mjs';
+import { runWorldOnlineDoubleReward } from './world-online-double-rewards.mjs';
 import { runExtraTrialSweeps } from './trial-sweeps.mjs';
 import { fishOnce } from './fishing.mjs';
 import { upgradeFishingOnce } from './fishing-upgrade.mjs';
@@ -50,6 +52,7 @@ import { nextTreasureRefreshAt } from './treasure-refresh.mjs';
 import {watchTreasureTravel,matchesFollowDeparture} from './treasure-follow.mjs';
 import {watchFleetMaintenance,fleetMaintenanceEnabled,fleetMaintenanceInterval,runFleetMaintenance} from './fleet-maintenance.mjs';
 import { cityWarEnabled, cityWarReservedFleets, refreshCityWarReservations, runCityWar } from './city-war.mjs';
+import { fleetStationEnabled, runFleetStations } from './fleet-station.mjs';
 import { forgeEnabled, runEquipmentForge } from './equipment-forge.mjs';
 import { antiqueEnabled, runAntiqueUpgrade } from './antique-upgrade.mjs';
 import { planHeroes, runHeroPlan } from './heroes.mjs';
@@ -138,7 +141,16 @@ export async function runLoop(client, protocol, {
     (siliconPreference === getSettings().silicon ? siliconAt : 0) : Infinity;
   const extendedEnabled = () => getSettings()?.alliance?.enabled || getSettings()?.heroRaid?.enabled;
   const extendedNext = () => extendedEnabled() ? (extendedPreference === getSettings() ? extendedAt : 0) : Infinity;
+  let homelandAt = 0, homelandPreference = null;
+  const homelandNext = () => homelandEnabled(getSettings())
+    ? (homelandPreference === getSettings().homeland ? homelandAt : 0) : Infinity;
   let cityWarAt = 0, forgeAt = 0, antiqueAt = 0, lastCityWarNotes = '', lastForgeNotes = '', lastAntiqueNotes = '';
+  let doubleRewardAt = 0, doubleRewardVersion = 0;
+  const doubleRewardActive = () => Boolean(isEnabled && !stop.aborted && client.connected && getSettings()?.cityWar?.rewardDouble);
+  const doubleRewardNext = () => doubleRewardActive() ? doubleRewardAt : Infinity;
+  let fleetStationAt = 0, stationPreference = null;
+  const stationNext = () => fleetStationEnabled(getSettings()) ?
+    (stationPreference === getSettings().fleetStation ? fleetStationAt : 0) : Infinity;
   let cityWarState = null, cityWarPreference = null, forgePreference = null, antiquePreference = null, cityFuelCeiling = null;
   // rounds <= 0 表示一直跑，靠 stop.aborted（Ctrl-C 或网页停止按钮）退出。
   const total = rounds > 0 ? rounds : Infinity;
@@ -169,6 +181,9 @@ export async function runLoop(client, protocol, {
   scheduler.listen(client, 'message', ({ name }) => {
     if (name === 'SCAllActivity' || name === 'SCServerTimeChanged') wakeActivities();
     if ((name === 'SCTreasureLootRefresh' || name === 'SCServerTimeChanged') && getSettings()?.treasure?.refreshWindowEnabled) wakeTreasure();
+    if (doubleRewardActive() && ['SCGuildMemberTitleChange', 'SCServerTimeChanged', 'SCLeaveGuild', 'SCJoinGuild'].includes(name)) {
+      doubleRewardAt = 0; doubleRewardVersion++; scheduler.wake();
+    }
   });
   const factorySchedule = createFactorySchedule(client, {
     getSettings, getConfig: () => config,
@@ -182,7 +197,8 @@ export async function runLoop(client, protocol, {
     if (stop.aborted || !getSettings()?.silicon?.enabled) return;
     siliconAt = 0; siliconVersion++; scheduler.wake();
   }));
-  const settingsWake = () => { siliconAt = 0; extendedAt = 0; siliconVersion++; dispatchSettingsPending = true;
+  const settingsWake = () => { siliconAt = 0; extendedAt = 0; homelandAt = 0; siliconVersion++; dispatchSettingsPending = true;
+    doubleRewardAt = 0; doubleRewardVersion++;
     rewards?.clearTask('guildShip'); rewards?.clearTask('guildFort'); wakeActivities(); wakeTreasure(); };
   const extendedPush = ({ name }) => {
     if (/^SCGuildShip|^SCFort|^SCHeroRaid/.test(name) || ['SCAllActivity','SCGuildOrder','SCNewGuildAidAsk','SCGuildAidHelp','SCGuildAidRemove','SCNewGuildWelfarePack'].includes(name)) {
@@ -243,6 +259,22 @@ export async function runLoop(client, protocol, {
     let afkDeadline;
     const rememberDeadline = time => { afkDeadline = time; };
     const logReward = (entry, category = '领奖') => stepLog('tasks')({ title: entry.label, ...entry, taskKey:entry.taskKey||entry.key, category });
+    async function checkDoubleReward() {
+      if (!doubleRewardActive() || doubleRewardNext() > Date.now()) return;
+      const taskKey = 'cityWar.rewardDouble', code = getSettings().cityWar.rewardCode, version = doubleRewardVersion;
+      let next = Date.now() + 15_000;
+      try {
+        rewards?.clear(taskKey);
+        const entry = await runWorldOnlineDoubleReward(client, protocol, config, player, { ledger: usageLedger, code, scheduler: rewards,
+          enabled: () => doubleRewardActive() && getSettings()?.cityWar?.rewardCode === code });
+        const deadline = rewards?.nextCheck(taskKey);
+        next = typeof deadline === 'number' ? deadline * 1000 - (client.serverClockOffsetMs || 0) : Date.now() + 15_000;
+        summary.tasks.results.push(entry);
+        if (!entry.skipped) summary.tasks.planned++;
+        logReward({ ...entry, taskKey }, '联盟/城战');
+      } catch (error) { phaseFailure('tasks', '城战奖励加倍', error); }
+      finally { doubleRewardAt = version === doubleRewardVersion ? Math.max(Date.now() + 1000, next) : 0; }
+    }
     const allowDaily = (id, action) => !(getSettings() && action.request === 'ClickGoldRequest' && !action.body.free) && enabled(dailyTaskKey(id, action));
     const allowWorld = kind => enabled(worldTaskKey(kind));
     const active = key => !stop.aborted && isActivityTaskAvailable(key, client) && nativePreferenceEnabled(getSettings(), key) && Boolean(isEnabled?.(key));
@@ -402,6 +434,17 @@ export async function runLoop(client, protocol, {
         if (task === 'worldBoss'&&getSettings()?.worldBoss.enabled) await checkBoss();
         if (task === 'silicon') await checkSilicon();
       }
+      if (!stop.aborted && stationNext() <= Date.now()) {
+        stationPreference = getSettings().fleetStation;
+        try {
+          const plan = await runFleetStations(client, protocol, config, player, { getSettings, ledger: usageLedger,
+            enabled: () => !stop.aborted && client.connected && fleetStationEnabled(getSettings()),
+            onStep(entry) { summary.world.planned++; summary.world.results.push(entry); stepLog('world')({ ...entry, title: entry.label, taskKey: 'fleetStation.enabled' }); },
+          });
+          rewards?.observe('fleetStation.enabled', plan.notes.join('，') || '已核对山景城附近驻点');
+        } catch (error) { phaseFailure('world', '舰队中心驻扎检查', error); }
+        finally { fleetStationAt = Date.now() + 60_000; }
+      }
     }
     async function checkSilicon() {
       if (stop.aborted || siliconNext() > Date.now()) return;
@@ -429,6 +472,18 @@ export async function runLoop(client, protocol, {
           { getSettings, ledger: usageLedger, enabled: active, report: report('heroRaid.enabled') });
       } catch (error) { phaseFailure('world', '联盟与活动自动化', error); }
       finally { extendedAt = Date.now() + 60000; }
+    }
+    async function checkHomeland() {
+      if (stop.aborted || homelandNext() > Date.now()) return;
+      homelandPreference = getSettings()?.homeland;
+      let worked = false;
+      try {
+        worked = await runHomelandAutomation(client, protocol, config, player, {
+          getSettings, ledger: usageLedger, enabled: () => !stop.aborted && client.connected !== false,
+          report: entry => serviceReport('world', '家园')({ ...entry, taskKey: 'homeland.enabled' }),
+        });
+      } catch (error) { phaseFailure('world', '家园挂机', error); }
+      finally { homelandAt = Date.now() + (worked ? 5000 : 60000); }
     }
     async function checkMaintenance(){
       if(stop.aborted||!fleetMaintenanceEnabled(getSettings())){watchFleetMaintenance(client).hold([]);onMaintenance?.({enabled:false,rows:[],reason:'现有自动维修未开启'});return;}
@@ -650,12 +705,14 @@ export async function runLoop(client, protocol, {
           } });
       }
       await checkFactoryDue({ checkpoint: true });
-      if (isEnabled && serviceEnabled('worldOnlineRewards')) {
+      if (doubleRewardActive()) await checkDoubleReward();
+      else if (isEnabled && serviceEnabled('worldOnlineRewards')) {
         try {
-          const entry = await claimWorldOnlineReward(client, config, player, { ledger: usageLedger, enabled: () => serviceActive('worldOnlineRewards'), scheduler: rewards });
+          const entry = await claimWorldOnlineReward(client, config, player, { ledger: usageLedger,
+            enabled: () => !doubleRewardActive() && serviceActive('worldOnlineRewards'), scheduler: rewards });
           summary.tasks.results.push(entry);
           if (!entry.skipped) summary.tasks.planned++;
-          logReward({...entry,taskKey:'worldOnlineRewards'}, '联盟/城战');
+          logReward({ ...entry, taskKey: 'worldOnlineRewards' }, '联盟/城战');
         } catch (error) { phaseFailure('tasks', '城战在线奖励', error); }
       }
       if (isEnabled) {
@@ -761,7 +818,10 @@ export async function runLoop(client, protocol, {
       }
       await checkFactoryDue({ checkpoint: true });
       if (isEnabled && ['radarAuto', 'radarRepair'].some(legacyEnabled)) {
-        try { await serviceRadar(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '联盟情报') }); }
+        try {
+          if (getSettings()?.cityWar.reserveDuringWar) await checkCityWar();
+          await serviceRadar(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '联盟情报') });
+        }
         catch (error) { phaseFailure('dailies', '联盟情报检查', error); }
       }
       await checkLegacyTreasure();
@@ -1031,6 +1091,7 @@ export async function runLoop(client, protocol, {
       await checkFactoryDue({ checkpoint: true });
       await checkAntique();
       await checkExtended();
+      await checkHomeland();
       await checkDispatch();
       await checkFactoryDue({ checkpoint: true });
     });
@@ -1049,7 +1110,7 @@ export async function runLoop(client, protocol, {
           const activityAt = activityVersion !== roundActivityVersion ? 0
             : nextActivityBoundary(client, activityConfigured, roundStartedMs);
           const afkAt = isEnabled && enabled('afk') ? (afkDeadline ?? Date.now() + 60_000) : Infinity;
-          const wakeAt = Math.min(nextRound, activityAt, factorySchedule.nextAt(), siliconNext(), extendedNext(), merchantNext(),
+          const wakeAt = Math.min(nextRound, activityAt, factorySchedule.nextAt(), siliconNext(), extendedNext(), homelandNext(), merchantNext(), stationNext(), doubleRewardNext(),
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             isEnabled && enabled('upgrade') ? upgradeAt : Infinity,
@@ -1071,8 +1132,10 @@ export async function runLoop(client, protocol, {
             if (checkUpgrade) upgradeAt = Date.now() + 30_000;
           }
           await scheduler.runDue('merchant', merchantNext, checkMerchant);
+          await scheduler.runDue('worldOnlineDouble', doubleRewardNext, checkDoubleReward);
           await scheduler.runDue('extended', extendedNext, checkExtended);
-          const dispatchNext = () => Math.min(siliconNext(),
+          await scheduler.runDue('homeland', homelandNext, checkHomeland);
+          const dispatchNext = () => Math.min(siliconNext(), stationNext(),
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             cityWarEnabled(getSettings()) ? cityWarAt : Infinity,

@@ -51,7 +51,8 @@ function encryptedFixture(appid, plain) {
   return Buffer.concat([Buffer.from('V1MMWX'), encryptedHead, tail]);
 }
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-wxapkg-test-'));
+const tempRoot = fs.realpathSync(os.tmpdir());
+const temp = fs.mkdtempSync(path.join(tempRoot, 'cw-wxapkg-test-'));
 let rejected = 0;
 try {
   const savedEnv = { APPDATA: process.env.APPDATA, CW_PROTO_BUNDLE: process.env.CW_PROTO_BUNDLE };
@@ -64,6 +65,8 @@ try {
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, '_src_chunks_.wxapkg'), archive([['/src/chunks/game.js', version]]));
     }
+    fs.mkdirSync(path.join(root, '77'));
+    fs.writeFileSync(path.join(root, '77', '_src_chunks_.wxapkg'), archive([]));
     assert.equal(readProtocolSource(), '74');
     process.env.CW_PROTO_BUNDLE = path.join(root, '71', '_src_chunks_.wxapkg');
     assert.equal(readProtocolSource(), '71');
@@ -195,7 +198,7 @@ try {
   console.log(`wxapkg selftest passed: encrypted/plain roundtrips, import-safe CLI, ${rejected} malformed archives, no-overwrite and symlink protection`);
 } finally {
   const resolved = path.resolve(temp);
-  assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
+  assert.equal(path.dirname(resolved), tempRoot);
   assert(path.basename(resolved).startsWith('cw-wxapkg-test-'));
   fs.rmSync(resolved, { recursive: true, force: true });
 }

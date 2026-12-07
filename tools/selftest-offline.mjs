@@ -14,6 +14,7 @@ const cases = [
   ['selftest-week-order-auto.mjs'],
   ['selftest-merchant-activity-ui.mjs'],
   ['selftest-hero-raid-settings-http.mjs'],
+  ['selftest-homeland.mjs'],
   ['selftest-merchant-settings-http.mjs'],
   ['selftest-activity-automation.mjs'],
   ['selftest-activity-config-http.mjs'],

@@ -7,7 +7,7 @@ const baseFamilies = [
   { id: 'construction', title: '建设', groups: ['building'] },
   { id: 'production', title: '生产', groups: ['factory', 'farm', 'gather', 'forge'] },
   { id: 'events', title: '事件', groups: ['resident', 'cargo', 'events'] },
-  { id: 'foundation', title: '基础', groups: ['pet', 'museum', 'resources', 'gold'] },
+  { id: 'foundation', title: '基础', groups: ['pet', 'museum', 'homeland', 'resources', 'gold'] },
 ];
 const configLegacyGroups = new Map();
 const familyGroups = new Map();
@@ -177,6 +177,16 @@ const configGroups = [
     configField('building.maxBuilds', '每轮最多建造', 'number', { parent: 'building.build', unit: '座', help: '填 0 时本轮不新增建造。' }),
     configField('building.maxUpgrades', '每轮最多升级', 'number', { parent: 'building.upgrade', unit: '座', help: '包含为订单升级的工厂，填 0 时本轮不升级。' }),
   ] },
+  { id: 'homeland', title: '家园', category: 'base', fields: [
+    configField('homeland.enabled', '家园挂机总开关'),
+    configField('homeland.freeStamina', '领取每日免费体力', 'switch', { parent: 'homeland.enabled' }),
+    configField('homeland.collectRewards', '合成满级体力药水和家园币后领取', 'switch', { parent: 'homeland.enabled' }),
+    configField('homeland.orders', '按订单生产、合成并交货', 'switch', { parent: 'homeland.enabled', help: '根据棋盘和仓库库存制作所需棋子。生成器用完时按配方补做，随机掉落按每次实际产出重新计算。' }),
+    configField('homeland.upgradeTech', '按顺序升级家园科技', 'switch', { parent: 'homeland.enabled' }),
+    configField('homeland.furniture', '从低价到高价购买并摆放家具', 'switch', { parent: 'homeland.enabled', help: '家具只摆到已完成基础装修的房间。先摆库存家具，购买受家园币余额、限购、解锁等级和容量限制。' }),
+    configField('homeland.upgradeHome', '升级家园并完成基础装修', 'switch', { parent: 'homeland.enabled', help: '达到等级后开放楼层，按游戏配置逐项消耗家园币完成基础装修。' }),
+    configField('homeland.coinReserve', '家园币保留量', 'number', { parent: 'homeland.enabled', unit: '家园币', help: '装修、家园升级、科技和家具共用余额。优先为已开放楼层的下一项装修和满足条件的家园升级留足家园币。' }),
+  ] },
   { id: 'factory', title: '工厂', category: 'base', fields: [
     configField('factory.enabled', '总开关'), configField('factory.gain', '自动领取产品'), configField('factory.produce', '自动生产', 'switch', { help: '控制工具普通排产。先核对库存、待收、在产和原料，再按空余制造位连续安排一批；同等需求优先级下先排耗时短的产品。' }),
     configField('factory.cooperateNative', '按需求调整游戏自动生产目标', 'switch', { help:'只控制游戏中已开启的原生自动生产目标；关闭后，普通排产仍由“自动生产”和“按需优先生产”控制。开启时补齐种子及上游需求，保留正在生产队列，目标调整后回读确认并间隔至少60秒，不购买材料。' }),
@@ -345,22 +355,24 @@ const configGroups = [
   { id: 'cityWar', title: '联盟/城战', category: 'world', fields: [
     configField('schedule.guildWelfare', '领取联盟福利礼包'),
     configField('schedule.guildTitleReward', '联盟每日职级礼包', 'switch', { help:'默认开启。按服务器提供的可领取职级核对每日礼包，不以当前职位替代；确认奖励回执及当日领取时间后才记为成功。' }),
-    configField('schedule.worldOnlineRewards', '领取城战在线奖励', 'switch', { help: '在服务器城战时段内，按实际计时逐档领取免费在线奖励。独立于下方城战接续开关；默认关闭，保存后随挂机检查，不自动启动挂机。请求结果未知时等待计数确认，不重复领取。' }),
-    configField('cityWar.enabled', '城战接续总开关', 'switch', { help: '按下方原生委任次数决定何时接续正常出战，每支参与舰队可指定进攻或防守。下方预览范围选择“联盟/城战”；不会宣战或改变集结目标。' }),
+    configField('schedule.worldOnlineRewards', '领取城战在线奖励', 'switch', { help: '在服务器城战时段内按计时逐档领取。城战奖励加倍开启时，由加倍流程接管领取。' }),
+    configField('cityWar.rewardDouble', '城战奖励加倍', 'switch', { help: '可领取时在联盟频道发送暗号，至少间隔两分钟再发。确认升到副盟主后领取，确认领取后把本人降至 R3，R3 满员时选 R2。默认关闭。' }),
+    configField('cityWar.rewardCode', '联盟暗号', 'text', { parent: 'cityWar.rewardDouble', when: d => d.cityWar.rewardDouble, maxLength: 150 }),
+    configField('cityWar.enabled', '城战接续总开关', 'switch', { help: '按服务器开战时间和原生委任状态接续出战。逐队选择攻守、自动维修和加速，并预览所选城的排队与功勋依据。' }),
     configField('cityWar.fleetIds', '城战参与舰队', 'multi', { catalog: 'expeditionFleets', empty: '请选择参与接续的舰队' }),
-    configField('cityWar.defenceFleetIds', '各舰队城战职责', 'cityWarRoles', { help: '为已选舰队分别选择进攻或防守；新加入的舰队默认进攻。进攻只选择本盟已宣战且仍属于敌方的城市，防守只选择被宣战且仍属于本盟的城市；没有对应目标时等待，不自动换职责。使用舰队已保存的英雄编队，不自动换阵。职责仅约束工具接管后的派遣；要立即按此分工执行，将原生委任次数设为 0。' }),
-    configField('cityWar.nativeCommissionLimit', '原生委任次数', 'number', { unit: '次', help: '-1 表示按服务器 VIP 规则等待额度用尽。0 表示关闭所选舰队的原生委任，由工具立即接续。N 表示先让原生委任使用 N 次（不超过 VIP 额度），再关闭开关并由工具接续。原生委任跟随联盟集结，攻守职责与各自目标配置在工具接管后生效。需要立即按设置执行时设为 0，工具会先回读确认关闭。' }),
-    configField('cityWar.targetMode', '进攻目标来源', 'choice', { options: [['alliance', '跟随联盟有效进攻目标'], ['selected', '只选择指定城市']], help: '进攻队使用本组目标来源、城市和优先策略。目标须为本盟已宣战且当前属于敌方的城市。攻守目标设置在工具接管后生效，需要立即执行时将原生委任次数设为 0。' }),
-    configField('cityWar.targetPriority', '进攻目标优先', 'choice', { options: [['fewestAllied', '按队数与距离选择'], ['original', '沿用集结／指定城市顺序']], help: '按攻方队列、本盟正在交战和已同步在途舰队总数选城，本轮安排也计入。以队数最少的城为基准，相差 0–9 队时选较近目标，差 10 队及以上时优先队列较少的城。多联盟同攻时进攻人数无法拆分，或数量无法确认时跳过。发送前重新核对。' }),
-    configField('cityWar.cityRefs', '指定进攻城市', 'multi', { parent: 'cityWar.targetMode', catalog: 'cityTargets', empty: '请选择当前场景的进攻城市', when: d => d.cityWar.targetMode === 'selected', help: '进攻队在本名单内选择有效目标。启用队数与距离优先时按上述规则排序，勾选顺序用于同条件时的次序。场景不匹配、未宣战或城市归属不符合进攻职责时跳过，没有有效目标时等待。' }),
-    configField('cityWar.defenceTargetMode', '防守目标来源', 'choice', { options: [['alliance', '跟随联盟有效防守目标'], ['selected', '只选择指定城市']], help: '防守队使用本组目标来源、城市和优先策略，可与进攻队分别选择自动选城或指定城市。目标须为正在受宣战且当前属于本盟的城市。' }),
-    configField('cityWar.defenceTargetPriority', '防守目标优先', 'choice', { options: [['fewestAllied', '按队数与距离选择'], ['original', '沿用集结／指定城市顺序']], help: '按守方队列、本盟正在交战和已同步在途舰队总数选城，本轮安排也计入。守方队列采用服务器计数，可能包含城防 NPC。以队数最少的城为基准，相差 0–9 队时选较近目标，差 10 队及以上时优先队列较少的城。数量无法确认时跳过。防守己城行军汽油为 0，远近按实际距离比较，发送前重新核对。' }),
-    configField('cityWar.defenceCityRefs', '指定防守城市', 'multi', { parent: 'cityWar.defenceTargetMode', catalog: 'cityTargets', empty: '请选择当前场景的防守城市', when: d => d.cityWar.defenceTargetMode === 'selected', help: '防守队在本名单内选择有效目标。启用队数与距离优先时按上述规则排序，勾选顺序用于同条件时的次序。场景不匹配、未受宣战或城市归属不符合防守职责时跳过，没有有效目标时等待。' }),
+    configField('cityWar.fleetPreferences', '逐队职责与补给偏好', 'cityWarRoles', { wide: true, help: '行军剩余时间超过所选档位时加速，回读确认后按剩余时间决定是否继续。两种加速默认关闭，启用后还需全局钻石许可与城战日预算。' }),
+    configField('cityWar.nativeCommissionLimit', '原生委任次数', 'number', { unit: '次', help: '游戏委任已关的舰队可以直接接续。开启委任时，-1 等到 VIP 额度用完，N 最多等到 VIP 额度，0 立即关闭。需要关闭时先回读确认。' }),
+    configField('cityWar.queueLimit', '预计排队上限', 'number', { unit: '队', help: '派遣前估算本侧普通和优先队列，以及已同步的本盟在途舰队。首选城超限时优先找正在交战的零队列合规城，再查看其他限内候选。' }),
+    configField('cityWar.targetMode', '进攻目标来源', 'choice', { options: [['alliance', '本盟全部有效宣战目标'], ['selected', '只选择指定城市']] }),
+    configField('cityWar.cityRefs', '指定进攻城市', 'multi', { parent: 'cityWar.targetMode', catalog: 'cityTargets', empty: '请选择当前场景的进攻城市', when: d => d.cityWar.targetMode === 'selected' }),
+    configField('cityWar.defenceTargetMode', '防守目标来源', 'choice', { options: [['alliance', '本盟全部有效受宣战城'], ['selected', '只选择指定城市']] }),
+    configField('cityWar.defenceCityRefs', '指定防守城市', 'multi', { parent: 'cityWar.defenceTargetMode', catalog: 'cityTargets', empty: '请选择当前场景的防守城市', when: d => d.cityWar.defenceTargetMode === 'selected' }),
     configField('cityWar.autoRepair', '耐久不足时维修', 'switch', { help: '仅正常维修；按服务器返回的完整维修报价核对汽油预算，维修完成后再出战。' }),
     configField('cityWar.repairBelowPercent', '低于此耐久比例先维修', 'number', { unit: '%', help: '还须达到游戏配置的城战基础耐久门槛；实际扣除随交战对象变化，不保证每场只扣基础值。已在行军、战斗、维修、驻外或其他任务中的舰队不被抢占。' }),
     configField('cityWar.maxRepairCost', '单次维修汽油上限', 'number', { parent: 'cityWar.autoRepair', unit: '汽油', when: d => d.cityWar.autoRepair, help: '0表示不限单次费用；超过非零预算就跳过整次，不假设可指定部分维修量。' }),
     configField('cityWar.petrolReserve', '出战或维修后保留汽油', 'number', { unit: '汽油', help: '约束消耗汽油的行军和维修；防守己城行军为0汽油，不因当前库存低于保留量而阻止，仍受派遣次数与耐久限制。' }),
     configField('cityWar.dailyPetrolLimit', '每日城战汽油预算', 'number', { unit: '汽油', help: '接续出战与工具维修共用，0表示不限额；未知请求继续占用，库存与保留量仍检查。' }),
+    configField('cityWar.dailyDiamondLimit', '每日城战加速钻石预算', 'number', { unit: '钻石', help: '维修加速与行军加速共用。0 禁止城战加速花钻石，同时遵守全局预算及保留量。' }),
     configField('cityWar.dailyDispatchLimit', '每日工具接续出战上限', 'number', { unit: '次', help: '至少1次，不包含游戏原生委任次数。原生额度按账号真实 VIP 规则读取，不固定为4；上方原生委任次数设为 0 时，工具会先关闭所选舰队的原生委任。' }),
     configField('cityWar.reserveDuringWar', '城战期间为所选舰队保留任务', 'switch', { help: '城战时段存在符合舰队职责的有效目标时，为对应舰队保留任务；没有防守目标时不预留防守队，没有进攻目标时不预留进攻队。已在执行巨轮或其他任务的舰队等待空闲，不主动召回。' }),
     configField('cityWar.checkEverySeconds', '城战检查间隔', 'number', { unit: '秒' }),
@@ -408,6 +420,9 @@ const configGroups = [
     configField('worldBoss.minDurabilityPercent','最低耐久','number',{unit:'%',help:'0表示不设百分比门槛，仍须有耐久。'}),
     configField('worldBoss.petrolReserve','汽油保留量','number',{unit:'汽油',help:'0表示不保留，仍核对实际库存和其他任务待确认费用。'}),
   ]},
+  { id: 'fleet-station', title: '舰队中心驻扎', category: 'world', fields: [
+    configField('fleetStation.enabled', '舰队中心驻扎', 'switch', { help: '空闲远征舰队在山景城及最近一圈的本盟城市中，优先前往等级更高的城市。最多选择三座，待其他任务结束后再核对驻扎。' }),
+  ] },
   { id:'fleet-dispatch',title:'舰队调度',category:'world',fields:[configField('fleetDispatch.priority','任务优先顺序','dispatchOrder',{wide:true,help:'从上到下检查，已出征舰队不抢占。有效城战时段预留优先；已启动首杀对较低优先级任务预留舰队，无目标后释放。巨轮跟随独立排序；当天世界Boss首战完成后释放舰队。'})]},
   { id: 'runtime', title: '运行安排', category: 'runtime', fields: [
     configField('loop.rounds', '运行轮数', 'number', { unit: '轮', help: '0 表示持续运行。此值用于下次开始挂机。' }),
@@ -424,8 +439,11 @@ function configSet(key, value) {
   configCollapsed.delete(key);
   if (key === 'cityWar.fleetIds') {
     configEditor.draft.cityWar.defenceFleetIds = (configEditor.draft.cityWar.defenceFleetIds ?? []).filter(id => value.includes(id));
+    configEditor.draft.cityWar.fleetPreferences = (configEditor.draft.cityWar.fleetPreferences ?? []).filter(row => value.includes(row.id));
     delete configEditor.errors['cityWar.defenceFleetIds'];
     configEditor.widgets.get('cityWar.defenceFleetIds')?.clearError?.();
+    delete configEditor.errors['cityWar.fleetPreferences'];
+    configEditor.widgets.get('cityWar.fleetPreferences')?.clearError?.();
   }
   if (key === 'farm.autoPlant' && value) configEditor.draft.farm.customPlant = false;
   if (key === 'farm.customPlant' && value) configEditor.draft.farm.autoPlant = false;
@@ -766,6 +784,10 @@ function configRenderField(spec) {
   } else if (spec.kind === 'time') {
     control = el('input'); control.type = 'time'; control.required = true; control.id = id; control.value = configGet(spec.key);
     control.onchange = () => configSet(spec.key, control.value); box.append(control);
+  } else if (spec.kind === 'text') {
+    control = el('input', 'config-input'); control.type = 'text'; control.required = true; control.id = id;
+    control.maxLength = spec.maxLength; control.value = configGet(spec.key);
+    control.oninput = () => configSet(spec.key, control.value); box.append(control);
   } else if (spec.kind === 'names') {
     control = el('textarea', 'config-input'); control.id = id; control.rows = 2; control.maxLength = 3600;
     control.placeholder = spec.placeholder || '每行一项'; control.value = configGet(spec.key).join('\n'); control.spellcheck = false;
@@ -996,26 +1018,55 @@ function configCityWarRoles(spec, id) {
   const root = el('div'); root.id = id; root.tabIndex = -1; root.setAttribute('role', 'group'); root.setAttribute('aria-label', spec.label);
   let signature = null;
   const inputs = new Map();
+  const tiers = configEditor.data.rules?.cityWarMarchTargets ?? [];
+  const preference = buildingId => {
+    const saved = (configGet(spec.key) ?? []).find(row => row.id === buildingId);
+    if (saved) return { marchTargetSeconds: saved.marchSpeedUp ? null : tiers[0] ?? null, ...saved };
+    return { id: buildingId, role: (configGet('cityWar.defenceFleetIds') ?? []).includes(buildingId) ? 'defence' : 'attack',
+      autoRepair: true, repairSpeedUp: false, marchSpeedUp: false, marchTargetSeconds: tiers[0] ?? null };
+  };
   root.refresh = () => {
-    const fleetIds = configGet('cityWar.fleetIds') ?? [], defenceIds = configGet(spec.key) ?? [];
+    const fleetIds = configGet('cityWar.fleetIds') ?? [];
     const next = JSON.stringify(fleetIds);
     if (signature !== next) {
       signature = next; clear(root); inputs.clear();
       for (const [index, buildingId] of fleetIds.entries()) {
         const name = (configEditor.data.catalog.expeditionFleets ?? []).find(item => item.value === buildingId)?.label || buildingId;
-        const row = el('div', 'config-dispatch-row'), select = el('select', 'config-select');
+        const row = el('div', 'config-city-war-fleet'), select = el('select', 'config-select');
         const label = el('label', 'config-order-name', name); select.id = id + '-' + index; label.htmlFor = select.id;
         select.setAttribute('aria-label', name + '城战职责');
-        for (const [value, text] of [['attack', '进攻'], ['defence', '防守']]) { const option = el('option', '', text); option.value = value; select.append(option); }
-        select.onchange = () => {
-          const others = (configGet(spec.key) ?? []).filter(value => value !== buildingId);
-          configSet(spec.key, select.value === 'defence' ? [...others, buildingId] : others);
+        for (const [value, text] of [['attack', '进攻'], ['defence', '防守'], ['both', '攻守皆可']]) { const option = el('option', '', text); option.value = value; select.append(option); }
+        const update = (field, value) => {
+          const others = (configGet(spec.key) ?? []).filter(item => item.id !== buildingId);
+          configSet(spec.key, [...others, { ...preference(buildingId), [field]: value }]);
         };
-        inputs.set(buildingId, select); row.append(el('span', 'config-order-num', String(index + 1)), label, select); root.append(row);
+        select.onchange = () => update('role', select.value);
+        const tools = el('div', 'config-radio'), switches = new Map();
+        for (const [key, title] of [['autoRepair', '自动维修'], ['repairSpeedUp', '加速维修'], ['marchSpeedUp', '加速行军']]) {
+          const field = el('input'); field.type = 'checkbox';
+          field.setAttribute('aria-label', name + title);
+          field.onchange = () => update(key, field.checked);
+          const toggle = el('label', 'config-option'); toggle.append(field, el('span', '', title)); tools.append(toggle);
+          switches.set(key, field);
+        }
+        const marchTier = el('select', 'config-select config-city-war-march-tier');
+        marchTier.setAttribute('aria-label', name + '行军加速档位');
+        for (const [value, title] of [...tiers.map(seconds => [String(seconds), '剩余 ' + seconds + ' 秒以内']), ['', '仅加速一次']]) {
+          const option = el('option', '', title); option.value = value; marchTier.append(option);
+        }
+        marchTier.onchange = () => update('marchTargetSeconds', marchTier.value ? Number(marchTier.value) : null);
+        tools.append(marchTier);
+        inputs.set(buildingId, { select, switches, marchTier }); row.append(label, select, tools); root.append(row);
       }
-      if (!fleetIds.length) root.append(el('p', 'config-help', '先选择城战参与舰队，再逐队设置进攻或防守。'));
+      if (!fleetIds.length) root.append(el('p', 'config-help', '先选择城战参与舰队，再逐队设置职责和补给。'));
     }
-    for (const [buildingId, select] of inputs) select.value = defenceIds.includes(buildingId) ? 'defence' : 'attack';
+    for (const [buildingId, { select, switches, marchTier }] of inputs) {
+      const value = preference(buildingId);
+      select.value = value.role;
+      for (const [key, field] of switches) field.checked = value[key];
+      switches.get('autoRepair').disabled = !configGet('cityWar.autoRepair');
+      marchTier.value = value.marchTargetSeconds == null ? '' : String(value.marchTargetSeconds);
+    }
   };
   root.refresh(); return root;
 }
@@ -1238,7 +1289,7 @@ async function configPreview() {
   configBusy(true); configUpdateState(); $('config-preview').textContent = '读取真实状态…';
   try {
     const selected=scope.startsWith('module:')?configEditor.groups.get(scope.slice(7)):null;
-    const dedicated={alliance:'alliance',guildShip:'guildShip',guildFort:'guildFort',silicon:'silicon','hero-raid':'heroRaid',treasure:'world',radar:'radar','fleet-dispatch':'fleetDispatch','pirate-sweep':'pirateSweep','pirate-hunt':'pirateHunt',worldBoss:'worldBoss',cityWar:'cityWar',forge:'forge',antique:'antique',heroes:'heroes',runtime:'runtime'};
+    const dedicated={alliance:'alliance',guildShip:'guildShip',guildFort:'guildFort',silicon:'silicon','hero-raid':'heroRaid',treasure:'world',radar:'radar','fleet-dispatch':'fleetDispatch','fleet-station':'fleetStation','pirate-sweep':'pirateSweep','pirate-hunt':'pirateHunt',worldBoss:'worldBoss',cityWar:'cityWar',forge:'forge',antique:'antique',heroes:'heroes',runtime:'runtime'};
     const runtime=await call('/api/loop');
     const source=selected?dedicated[selected.id]:scope;
     let data;
@@ -1247,7 +1298,7 @@ async function configPreview() {
     }else{
       const controls=runtime.controls.filter(c=>selected.controlKeys.includes(c.key));
       data={groupRows:controls,fields:selected.fields,scopeLabel:selected.title,checkedAt:new Date().toISOString(),usage:configEditor.data.usage,viewOnly:true,actions:[],notes:[]};
-      if(selected.category==='base' && selected.id!=='resources'){
+      if(selected.category==='base' && !['resources','homeland'].includes(selected.id)){
         const plan=await call('/api/settings/preview',{method:'POST',body:JSON.stringify({settings:JSON.parse(original),category:'base'})});
         const bases={building:['build','finishUpgrade','speedUpUpgrade','buildSupply','challengeField','giveUpField'],factory:['startProduce','gainFactory','collectProduct','speedUpProduce','nativeProduce'],farm:['farm'],resident:['finishOrder','negotiateOrder','denyOrder','checkResidentOrders'],cargo:['cargo','cargoLoad','cargoClaim'],gold:['paidGold'],gather:['autoDive','diveEnhance','autoSalvage','salvageEnhance','autoFish','fishEnhance','floaters','antiqueFloaters']};
         data.moduleActions=plan.actions.filter(a=>a.setting?.split('.')[0]===selected.id || bases[selected.id]?.includes(a.kind));
@@ -1296,19 +1347,17 @@ async function configPreview() {
         fleet.autoFight == null ? '未取得' : fleet.autoFight ? '开启' : '关闭', fleet.reason || '满足',
       ])));
     }
+    if (data.fleetStations?.length) root.append(table(['中心驻点', '城市等级'], data.fleetStations.map(station => [station.name, String(station.level)])));
     if (data.cityWar) {
       const state = data.cityWar;
       root.append(el('p', 'config-help', '原生每队每日委任额度：' + (state.nativeLimit ?? '未确认') + '；本工具原生委任设置：' +
         (state.nativeCommissionLimit === -1 ? '按 VIP 规则' : state.nativeCommissionLimit === 0 ? '关闭原生委任' : (state.nativeCommissionLimit ?? '?') + ' 次') +
         '；汽油 ' + (state.fuel ?? '未确认') + '。' +
         (state.startTime && state.endTime ? '服务器城战时段：' + new Date(state.startTime * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' 至 ' + new Date(state.endTime * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '尚未取得有效城战时段。')));
-      if (state.fleets?.length) root.append(table(['舰队 / 职责', '实际状态', '今日原生委任', '接续条件'], state.fleets.map(f => [f.name + ' · ' + (f.role === 'defence' ? '防守' : '进攻'), f.state, (f.used ?? '?') + ' / ' + (f.limit ?? '?'), f.reason || '满足舰队条件'])));
-      root.append(el('p', 'config-help', '攻守职责与各自目标配置在工具接续时生效。原生委任跟随联盟集结，需要立即按设置执行时将原生委任次数设为 0。守方队列采用服务器计数，可能包含城防 NPC。'));
-      if (state.targets?.length) root.append(table(['城战目标 / 方向', '攻/守队列及交战 + 本盟在途', '单队行军汽油', '目标标记'], state.targets.map(t => {
-        const total = t.alliedCount == null || t.transitCount == null ? null : t.alliedCount + t.transitCount;
-        return [t.name + ' · ' + (t.role === 'defence' ? '防守' : '进攻'), t.alliedCount == null ? (t.countReason || '未确认')
-          : t.alliedCount + ' 队' + (t.transitCount == null ? ' + 在途未确认' : ' + ' + t.transitCount + ' 在途 = ' + total + ' 队'),
-          String(t.petrol), [t.assemble ? '联盟集结' : '', t.role === 'defence' ? '本盟城市受攻' : '本盟已宣战'].filter(Boolean).join(' · ')];
+      if (state.fleets?.length) root.append(table(['舰队 / 职责', '实际状态', '今日原生委任', '接续条件'], state.fleets.map(f => [f.name + ' · ' + ({ defence: '防守', both: '攻守皆可' }[f.role] || '进攻'), f.state, (f.used ?? '?') + ' / ' + (f.limit ?? '?'), f.reason || '满足舰队条件'])));
+      if (state.targets?.length) root.append(table(['城战目标 / 方向', '预计排队', '可见敌舰', '单队行军汽油'], state.targets.map(t => {
+        const total = t.queue == null || t.transitCount == null ? null : t.queue + t.transitCount;
+        return [t.name + ' · ' + (t.role === 'defence' ? '防守' : '进攻'), total == null ? t.countReason || t.transitReason || '未确认' : String(total), String(t.enemyFleets ?? '未同步'), String(t.petrol)];
       })));
     }
     if (data.onlineReward) {

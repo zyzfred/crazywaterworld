@@ -2,6 +2,19 @@
 
 本文件说明仓库结构、开发接线和验证约定。
 
+## 核心上下文目录（所有开发任务必读）
+
+`docs/core-context/` 下为**所有开发任务的核心上下文目录**。每次开启新对话进行需求分析、问题排查或二次开发前，应先阅读 `docs/core-context/README.md`，再按任务域按需读取对应图示与逻辑文档，以在紧凑上下文区间内准确建立全局认知：
+
+- `docs/core-context/README.md`：核心上下文索引、全局分层架构图、十大架构铁律与接线清单
+- `docs/core-context/01-system-architecture.md`：协议栈、WebSocket 序列号/心跳、`enqueue` vs `interleaveRead` 并发模型、SSR 页面架构与数据持久化
+- `docs/core-context/02-user-operations-and-game-mapping.md`：控制台 8 大页签、用户操作→API→游戏内行为全景映射、三渠道账号接入与人工上号接管流
+- `docs/core-context/03-automation-loop-and-scheduling.md`：单轮挂机主循环管线、轮间多时钟与推送唤醒机制、三层开关门控与新旧模块接管规则
+- `docs/core-context/04-safety-guards-ledger-and-recovery.md`：两层消费安全护栏与账本结算、舰队统一调度优先级、断线与顶号双轨恢复状态机
+- `docs/core-context/05-gameplay-subsystems-map.md`：6 大业务域源码矩阵、4 大核心子系统决策流与改动测试映射表
+
+架构、交互流程、调度规则或关键业务行为发生变更时，须同步维护 `docs/core-context/` 中对应文档。
+
 ## 项目概述
 
 微信/抖音小游戏《疯狂水世界》的协议侧挂机工具：直连游戏 WebSocket 网关，并提供本地网页控制台。仅面向 Windows，Node.js >= 20.11，ESM。文档、界面和日志均为中文。

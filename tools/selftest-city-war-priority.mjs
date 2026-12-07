@@ -247,6 +247,24 @@ try {
     assert.equal(result.usage.uncertain, 0);
   });
 
+  await check('城战预留在首轮旧联盟情报维修前建立，战前仍可维修', async () => {
+    for (const inWar of [true, false]) {
+      const f = warForgeFixture(), settings = warForgeSettings();
+      settings.forge.enabled = false;
+      settings.schedule.radarRepair = true;
+      Object.assign(settings.cityWar, { fleetIds: ['1远征船'], autoRepair: false, reserveDuringWar: true });
+      f.config.tables.ModuleOpenCfg.data.push({ moduleId: '联盟情报', playerLevel: 16 });
+      f.config.resources = { mapFiles: { 1: mapFile } };
+      f.state.fleets[0].durability = 1500;
+      f.state.fleets[0].autoFight = { isOn: false, todayTimes: 0 };
+      f.state.cities.find(city => city.id === 2).attackFleetNum = 12;
+      if (!inWar) f.state.war.startTime = Math.floor(Date.now() / 1000) + 300;
+      await runLoop(f.client, f.protocol, { config: f.config, player: f.player, rounds: 1, allowMutate: true,
+        getSettings: () => settings, usageLedger: ledger(), isEnabled: key => key === 'radarRepair' });
+      assert.equal(f.client.writes.filter(row => row.name === 'RepairFleetRequest').length, inWar ? 0 : 1);
+    }
+  });
+
   await check('首次首杀读取期间进入城战时段时重新预留并取消派遣', async () => {
     const result = await dispatchRound({ openingRead: 1 });
     assert(result.trace.some(row => row.name === 'PirateKillRecordRequest' && row.time >= result.start));

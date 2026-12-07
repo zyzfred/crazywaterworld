@@ -15,7 +15,7 @@ function count(value) {
 }
 
 export async function readWorldOnlineReward(client, config, player) {
-  const state = { ready: false, claimed: null, stage: null, nextAt: null, startTime: null, endTime: null, reason: '' };
+  const state = { ready: false, claimed: null, claimedAt: null, stage: null, nextAt: null, startTime: null, endTime: null, reason: '' };
   const rows = config?.tables?.WorldOnlineRwdCfg?.data;
   const level = config?.tables?.ModuleOpenCfg?.data?.find(r => r.moduleId === '世界')?.playerLevel;
   if (!Number.isInteger(level) || !(player?.level >= level)) return { ...state, reason: '尚未满足世界玩法开放等级' };
@@ -31,6 +31,7 @@ export async function readWorldOnlineReward(client, config, player) {
     const item = matches[0], claimed = item ? count(item.num) : 0, updated = item?.updateTime ?? 0;
     if (claimed == null || !valid(updated)) throw new Error('在线奖励计数无效');
     state.claimed = claimed;
+    state.claimedAt = updated;
     const now = nowOf(client);
     if (now < war.startTime || now >= war.endTime) return { ...state, reason: '当前不在服务器城战在线奖励时段' };
     if (updated > now || (claimed > 0 && updated < war.startTime)) return { ...state, reason: '在线奖励计时状态尚未刷新，等待下次核对' };
@@ -45,7 +46,7 @@ export async function readWorldOnlineReward(client, config, player) {
   } catch (error) { return { ...state, ready: false, reason: '在线奖励状态未确认：' + error.message }; }
 }
 
-export async function claimWorldOnlineReward(client, config, player, { ledger, enabled = () => true, scheduler } = {}) {
+export async function claimWorldOnlineReward(client, config, player, { ledger, enabled = () => true, scheduler, authorize } = {}) {
   const title = '城战在线奖励';
   if (!enabled() || active.has(client)) return { title, skipped: true, reason: '领取已暂停或正在检查' };
   if (!ledger?.reserve || !ledger?.keyRecords) throw new Error('缺少在线奖励确认记录，未发送领取');
@@ -66,20 +67,25 @@ export async function claimWorldOnlineReward(client, config, player, { ledger, e
     if (ledger.keyRecords()[key]) return { title, skipped: true, reason: '本档已发送领取，等待服务器计数更新，不重复提交' };
     const fresh = await readWorldOnlineReward(client, config, player);
     if (!enabled() || !client.connected || !fresh.ready || fresh.stage !== state.stage || fresh.startTime !== state.startTime || nowOf(client) >= fresh.endTime || exactAutomationId(player.worldId) !== world || exactAutomationId(player.playerId) !== owner) return { title, skipped: true, reason: '领取前状态已变化，下次重新核对' };
-    const ticket = ledger.reserve({}, {}, {}, { uniqueKey: key, details: { kind: 'worldOnlineReward', stage: fresh.stage, startTime: fresh.startTime } });
-    if (!enabled()) { ledger.cancel(ticket); return { title, skipped: true, reason: '领取已暂停' }; }
+    if (authorize && !await authorize(fresh)) return { title, skipped: true, reason: '领取前副盟主职位或奖励档位已变化' };
+    const ticket = ledger.reserve({}, {}, {}, { uniqueKey: key, details: { kind: 'worldOnlineReward', stage: fresh.stage, startTime: fresh.startTime,
+      ...(authorize ? { doubleReward: true, sentAt: nowOf(client) } : {}) } });
+    if (!enabled() || !client.connected || nowOf(client) >= fresh.endTime) { ledger.cancel(ticket); return { title, skipped: true, reason: '领取已暂停或本次城战已结束' }; }
     try {
-      await client.sendWatch('GotWorldOnlineRwdRequest', {}, { window: 600 });
+      let receipt;
+      if (authorize) receipt = await client.request('GotWorldOnlineRwdRequest', {}, ['GotRewardResponse', 'OkResponse'], 8000);
+      else await client.sendWatch('GotWorldOnlineRwdRequest', {}, { window: 600 });
       const after = await readWorldOnlineReward(client, config, player);
       if (after.startTime === fresh.startTime && after.claimed >= fresh.stage) {
         ledger.confirm(ticket);
         if (after.nextAt > nowOf(client)) scheduler?.defer('worldOnlineRewards', after.nextAt);
-        return { title: `城战在线奖励第 ${fresh.stage} 档已领取`, ok: true };
+        return { title: `城战在线奖励第 ${fresh.stage} 档已领取`, ok: true, ...(authorize ? { receipt: receipt?.reward?.asset } : {}) };
       }
       return { title, ok: false, pending: true, error: '请求已发送，档位变化尚未确认；保留记录，不重复领取' };
     } catch (error) {
-      if (error.prompt && error.request === 'GotWorldOnlineRwdRequest') ledger.cancel(ticket);
-      return { title, ok: false, pending: !(error.prompt && error.request === 'GotWorldOnlineRwdRequest'), error: error.message };
+      const rejected = error.request === 'GotWorldOnlineRwdRequest' && (error.prompt || error.notSent);
+      if (rejected) ledger.cancel(ticket);
+      return { title, ok: false, pending: !rejected, error: error.message };
     }
   } finally { active.delete(client); }
 }
