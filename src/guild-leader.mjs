@@ -49,7 +49,7 @@ export async function surveyLeader(client, player, scope, valid) {
   return { self,role:info.myTitle,guildName:info.guild.name || '当前联盟',members:[...members.values()] };
 }
 
-export function createLeaderService({scope,state,save,now,alive,survey,change,nominate,chatType,textType,wake=()=>{},report=()=>{}}) {
+export function createLeaderService({scope,state,save,now,alive,survey,change,nominate,chatType,textType,application,wake=()=>{},report=()=>{}}) {
   let roster=null, revision=0, roleEpoch=0;
   const connectedSince=Math.floor(now()/1000);
   const check = () => {if(!alive())throw Error('角色、连接或联盟已变化');};
@@ -63,7 +63,7 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
   async function refresh() {
     check(); const epoch=roleEpoch, fresh=await survey(); check();
     if(epoch!==roleEpoch)throw Error('联盟职级刚刚变化，请重新核对');
-    roster=fresh; return fresh;
+    roster=fresh; application?.observe(fresh.role); return fresh;
   }
   function reconcile() {
     const previous=JSON.stringify(state);
@@ -104,7 +104,7 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
       pending.length?'职位变更待回读：'+pending.map(id=>known(id)?.name||id).join('、'):
       cmd&&known(cmd)?.title!==4?'指挥等待空席，优先于下一位候补。':
       state.note || (roster?.role<4?'当前职级可查看席位。任免需要盟主权限。':'');
-    return {scope,...roster,now:now(),enabled:state.enabled,code:state.code,distribute:state.distribute,nominations:state.nominations,
+    return {scope,...roster,application:application?.view()??null,now:now(),enabled:state.enabled,code:state.code,distribute:state.distribute,nominations:state.nominations,
       commander:cmd,transfer:state.transfer,queue:state.queue.map(q=>q.id),seats,note,message};
   }
   function admit(ids,by,needsSurvey=false) {
@@ -172,9 +172,15 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
       await write(id,4);
     }
   }
-  async function command(p,expectedRevision=revision) {
+  async function command(p,expectedRevision=revision,applicationRevision=application?.revision) {
     if(expectedRevision!==revision)throw Error('此操作已被取消，请刷新盟主页');
     if(p.scope!==scope)throw Error('所选角色或联盟已变化');
+    if(p.action==='apply'){
+      if(!application || state.transfer)throw Error('当前账号不能申请盟主');
+      if(!roster && (await refresh()).role===5)throw Error('本号已经是盟主');
+      await application.start(p.text,p.previousRound,applicationRevision);
+      return view('本轮已处理，发送结果见申请记录');
+    }
     const rev=revision; await refresh(); reconcile();
     if(rev!==revision || state.transfer)throw Error('身份已变化或转让结果待确认，请刷新');
     if(p.action==='batch' && p.originRole!==roster.role)throw Error('本号身份已变化，请核对后重新选择');
@@ -206,13 +212,15 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
     wake(); return view(p.action==='batch'?'已按选择顺序入队':'已保存');
   }
   return {refresh,view,step,command,chat,active:()=>state.enabled||Boolean(state.transfer),get revision(){return revision;},get ready(){return Boolean(roster);},
-    authorityChanged(title){roleEpoch++; if(roster)roster={...roster,role:title}; if(title!==5 && state.enabled)stop('本号已失去盟主权限，轮换已停止'); wake();},
+    authorityChanged(title){roleEpoch++; application?.observe(title); if(roster)roster={...roster,role:title}; if(title!==5 && state.enabled)stop('本号已失去盟主权限，轮换已停止'); wake();},
     cancel(){revision++; if(state.enabled && !state.transfer)stop('盟主管理已关闭');},
   };
 }
 
 export function leaderActions(client,protocol) {
   return { change:(id,title,beforeSend)=>client.sendWatch('ChangeGuildMemberTitleRequest',{memberId:automationWireId(id),title},{window:600,beforeSend}),
+    privateChat:(id,text,beforeSend)=>client.sendWatch('PrivateChatSendRequest',{type:protocol.ChatContentType.TEXT,
+      peerPlayerId:automationWireId(id),message:text},{window:600,beforeSend}),
     nominate:(text,beforeSend)=>client.sendWatch('SendChatRequest',{channel:{type:protocol.ChatChannelType.CHAT_GUILD},
       content:{type:protocol.ChatContentType.TEXT,text,attachment:{}}},{window:600,beforeSend}) };
 }

@@ -21,7 +21,7 @@ try{
   assert.notEqual((await query()).status,200);
   const session=app.sessions.get('fixture'),client=new EventEmitter();client.connected=true;client.stop=()=>{client.connected=false;client.emit('close');};
   client.request=async name=>{
-    if(name==='GuildInfoRequest')return {guild:{guildId:101,name:'潮汐联盟'},myTitle:roles.get('10')};
+    if(name==='GuildInfoRequest')return {guild:{guildId:101,name:'潮汐联盟',president:{playerId:[...roles].find(([,t])=>t===5)?.[0],nickname:'现任盟主'}},myTitle:roles.get('10')};
     if(name!=='GuildMemberRequest')return {};
     return {total:[...roles.values()].filter(v=>v===2).length,titleList:[2,3,4,5].map(t=>({guildTitle:t,members:[...roles].filter(([,v])=>v===t).map(([id])=>({playerId:id,nickname:names[Number(id)-10]}))}))};
   };
@@ -49,5 +49,13 @@ try{
   assert.notEqual((await query({action:'batch',ids:['17'],originRole:5})).status,200);
   await ok({action:'batch',ids:['17'],originRole:4});assert.equal(writes.at(-1)[0],'SendChatRequest');
   assert.equal(roles.get('17'),2);assert.notEqual((await query({action:'transfer',id:'17'})).status,200);
+  const before=writes.length;
+  const appView=await ok({action:'apply',text:'请转让盟主',previousRound:null});
+  assert.equal(appView.application.status,'waiting');
+  assert.deepEqual(writes.slice(before).map(w=>w[0]),['SendChatRequest','PrivateChatSendRequest']);
+  assert.equal(writes.at(-1)[1].peerPlayerId.low,11);
+  assert.notEqual((await query({action:'apply',text:'请转让盟主',previousRound:null})).status,200);
+  assert.equal((await ok({action:'stopApplication',round:appView.application.id})).application.status,'stopped');
+  assert.equal(writes.length,before+2);
   console.log('盟主管理 HTTP、聊天推送、后台消费、角色切换与账号隔离专项通过');
 }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}

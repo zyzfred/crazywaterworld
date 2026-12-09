@@ -86,7 +86,7 @@ flowchart LR
 | 挑战页 → 主线/试炼/海盗推进 | `POST /api/stages/start`、`POST /api/trials/start`、`POST /api/pirates/advance/start` | 独立后台任务经 `enqueue` 串行推进；主线/试炼共用 5s 节拍；手动失败上限独立于挂机 | 游戏内连续打主线/试炼关卡或派舰队打下一级海盗首杀，遇连续战败达上限自动停 |
 | 挑战页 → 试炼「挑战一次/扫荡」 | `POST /api/trials/challenge`、`POST /api/trials/sweep` | 检查未在连续推关中，经 `enqueue` 执行单次挑战或免费/免广/钻石扫荡 | 游戏内消耗对应试炼次数或钻石进行扫荡/挑战 |
 | 资源→日常 →「探测/一键完成/单项」 | `GET /api/dailies`、`POST /api/dailies/run` / `single` | 探测可做项；执行时遵守「允许花钻石」勾选 | 游戏内完成免费招募、点金、竞技场、折扣店等日常任务并领活跃宝箱 |
-| 资源→联盟→盟主 | `GET/POST /api/guild/leader` | 只读席位、成员和候补；仅盟主可授权轮换、指定指挥或转让。R4 仅可在确认后发联盟聊天提名。详情见[操作指南](../console-guide.md#盟主与副盟主轮换)。 |
+| 资源→联盟→盟主 | `GET/POST /api/guild/leader` | 只读席位、成员和候补；仅盟主可授权轮换、指定指挥或转让。R4 可在确认后发联盟聊天提名。非盟主手动申请 R5 时各发送一次联盟消息和现任盟主私聊，随后只查询身份。详情见[操作指南](../console-guide.md#盟主与副盟主轮换)。 |
 | 资源→联盟 → 福利/求助/科技/单次互助 | `POST /api/guild/welfare`、`aid/claim`、`tech/upgrade`、`mutual/start` | 单次互助按预设周期检查并向选定盟友赠料/求助，跨日或断开停止 | 游戏内领联盟福利、收求助物资、升1级科技、循环互助刷贡献 |
 | 资源→英雄与装备 → 养成/任命/装备/阵容/编队 | `POST /api/heroes/run`、`appointments/run`、`equipment/wear\|enhance`、`equipment/crafting/*`、`lineups/apply`、`fleets/formation` | 先按游戏红点/攻略/状态核对，再串行发送 | 游戏内给英雄升级/升星/升技能、自动职位任命、穿戴/强化/制作装备、套用推荐阵容、初始化空舰队编队 |
 | 资源→活动 → 不差钱/超凡英雄/海商王/通用活动 | `POST /api/{week-order,hero-raid,merchant,activities}/settings`、`POST /api/activities/run`、`week-order/submit\|buy`、`merchant/step` | 活动配置支持未开放时预配置；单次执行共用持久防重账本 | 游戏内提交/买料完成不差钱订单、海商王单步交易、领取对应周期/限时活动奖励 |

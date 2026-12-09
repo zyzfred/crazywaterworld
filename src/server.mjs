@@ -45,6 +45,7 @@ import { readHeroEquipment, equipHeroEmptySlots, enhanceHeroEquipment, uidText }
 import { readEquipmentCrafting, startEquipmentCraft, collectEquipmentCraft } from './equipment-crafting.mjs';
 import { readLineups, applyLineup } from './lineups.mjs';
 import { pirateBoard } from './pirate-board.mjs';
+import { createLeaderApplication, readApplicationIdentity } from './guild-leader-application.mjs';
 import { createLeaderService, leaderScope, newLeaderState, surveyLeader, leaderActions } from './guild-leader.mjs';
 import { atomicJson, readJson } from './json-store.mjs';
 import { readGuild, readGuildMembers, claimGuildWelfare, claimMyGuildAid } from './guild.mjs';
@@ -579,8 +580,13 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const state=readJson(file,null) ?? newLeaderState(session.preferences?.cityWar?.rewardCode);
     const now=()=>Date.now()+(client.serverClockOffsetMs||0);
     let timer=null, queued=false, due=Infinity, lastError='';
-    const service=createLeaderService({scope,state,now,alive,save:value=>atomicJson(file,value),
-      survey:()=>surveyLeader(client,player,scope,alive),...leaderActions(client,protocol),
+    const actions=leaderActions(client,protocol), save=value=>atomicJson(file,value);
+    const application=createLeaderApplication({state,now,alive,save,
+      inspect:(timeout,needPresident)=>readApplicationIdentity(client,player,alive,timeout,needPresident),readJob:work=>readJob(session,work),
+      onError:error=>emit(session,'warn','盟主申请查询 · '+error.message),
+      guildChat:actions.nominate,privateChat:actions.privateChat});
+    const service=createLeaderService({scope,state,now,alive,save,application,
+      survey:()=>surveyLeader(client,player,scope,alive),...actions,
       chatType:protocol.ChatChannelType?.CHAT_GUILD,textType:protocol.ChatContentType?.TEXT,wake:()=>arm(0),report:note=>emit(session,'info','盟主管理 · '+note)});
     function arm(ms) {
       if(!alive() || !service.active())return;
@@ -610,11 +616,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         else if(name==='SCChatReceive'||name==='SCBatchChatReceive')service.chat(name,body);
       }catch(error){lastError=error.message;emit(session,'warn','盟主管理 · '+error.message);}
     };
-    const dispose=()=>{clearTimeout(timer);client.off('message',receive);client.off('close',dispose);if(session.leader===entry)session.leader=null;};
-    const entry={scope,alive,service,checkpoint,dispose,view:(message)=>{
+    const dispose=()=>{application.dispose();clearTimeout(timer);client.off('message',receive);client.off('close',dispose);if(session.leader===entry)session.leader=null;};
+    const entry={scope,alive,service,application,checkpoint,dispose,view:(message)=>{
       const v=service.view(message);if(lastError)v.note=[v.note,lastError].filter(Boolean).join(' · ');return v;
     }};
-    session.leader=entry;client.on('message',receive);client.once('close',dispose);if(service.active())arm(0);
+    session.leader=entry;client.on('message',receive);client.once('close',dispose);application.resume();if(service.active())arm(0);
     return entry;
   }
 
@@ -2730,8 +2736,14 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         if(payload.scope!==leader.scope)throw Error('所选角色或联盟已变化，请刷新');
         // Immediately revoke local permission, including while an earlier survey is awaiting I/O.
         if(payload.action==='enable' && payload.value===false)leader.service.cancel();
-        const revision=leader.service.revision;
-        json(await enqueue(session,()=>leader.service.command(payload,revision),'盟主管理'));return;
+        if(payload.action==='stopApplication'){
+          if(!payload.round || payload.round!==leader.application.view()?.id)throw Error('申请轮次已变化，请刷新');
+          leader.application.stop();
+          if(!leader.service.ready)await readJob(session,()=>leader.service.refresh());
+          json(leader.view('申请查询已停止'));return;
+        }
+        const revision=leader.service.revision, applicationRevision=leader.application.revision;
+        json(await enqueue(session,()=>leader.service.command(payload,revision,applicationRevision),'盟主管理'));return;
       }
       if (route === 'GET /api/guild/mutual') { json(mutualView(scoped_(parsed).session)); return; }
       if (route === 'POST /api/guild/mutual/preset') {
