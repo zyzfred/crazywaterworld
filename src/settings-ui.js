@@ -358,11 +358,11 @@ const configGroups = [
     configField('schedule.worldOnlineRewards', '领取城战在线奖励', 'switch', { help: '在服务器城战时段内按计时逐档领取。城战奖励加倍开启时，由加倍流程接管领取。' }),
     configField('cityWar.rewardDouble', '城战奖励加倍', 'switch', { help: '可领取时在联盟频道发送暗号，至少间隔两分钟再发。确认升到副盟主后领取，确认领取后把本人降至 R3，R3 满员时选 R2。默认关闭。' }),
     configField('cityWar.rewardCode', '联盟暗号', 'text', { parent: 'cityWar.rewardDouble', when: d => d.cityWar.rewardDouble, maxLength: 150 }),
-    configField('cityWar.enabled', '城战接续总开关', 'switch', { help: '按服务器开战时间和原生委任状态接续出战。逐队选择攻守、自动维修和加速，并预览所选城的排队与功勋依据。' }),
+    configField('cityWar.enabled', '城战接续总开关', 'switch', { help: '按服务器开战时间和原生委任状态接续出战。逐队选择攻守、自动维修和加速，并按本侧排队数选城，同队列就近；只有一个可达目标时直接出征。' }),
+    configField('cityWar.exclusiveDuringWar', '盟战期间独占调度', 'switch', { keepInConfig: true, help: '开启城战接续后生效。开战期间暂停其他舰队派遣，采矿船可撤时撤回。各队从系统返回的己城直接接战，期间暂停中心驻扎。' }),
     configField('cityWar.fleetIds', '城战参与舰队', 'multi', { catalog: 'expeditionFleets', empty: '请选择参与接续的舰队' }),
     configField('cityWar.fleetPreferences', '逐队职责与补给偏好', 'cityWarRoles', { wide: true, help: '行军剩余时间超过所选档位时加速，回读确认后按剩余时间决定是否继续。两种加速默认关闭，启用后还需全局钻石许可与城战日预算。' }),
     configField('cityWar.nativeCommissionLimit', '原生委任次数', 'number', { unit: '次', help: '游戏委任已关的舰队可以直接接续。开启委任时，-1 等到 VIP 额度用完，N 最多等到 VIP 额度，0 立即关闭。需要关闭时先回读确认。' }),
-    configField('cityWar.queueLimit', '预计排队上限', 'number', { unit: '队', help: '派遣前估算本侧普通和优先队列，以及已同步的本盟在途舰队。首选城超限时优先找正在交战的零队列合规城，再查看其他限内候选。' }),
     configField('cityWar.targetMode', '进攻目标来源', 'choice', { options: [['alliance', '本盟全部有效宣战目标'], ['selected', '只选择指定城市']] }),
     configField('cityWar.cityRefs', '指定进攻城市', 'multi', { parent: 'cityWar.targetMode', catalog: 'cityTargets', empty: '请选择当前场景的进攻城市', when: d => d.cityWar.targetMode === 'selected' }),
     configField('cityWar.defenceTargetMode', '防守目标来源', 'choice', { options: [['alliance', '本盟全部有效受宣战城'], ['selected', '只选择指定城市']] }),
@@ -421,7 +421,7 @@ const configGroups = [
     configField('worldBoss.petrolReserve','汽油保留量','number',{unit:'汽油',help:'0表示不保留，仍核对实际库存和其他任务待确认费用。'}),
   ]},
   { id: 'fleet-station', title: '舰队中心驻扎', category: 'world', fields: [
-    configField('fleetStation.enabled', '舰队中心驻扎', 'switch', { help: '空闲远征舰队在山景城及最近一圈的本盟城市中，优先前往等级更高的城市。最多选择三座，待其他任务结束后再核对驻扎。' }),
+    configField('fleetStation.enabled', '舰队中心驻扎', 'switch', { help: '空闲远征舰队在山景城及最近一圈的本盟城市中，优先前往等级更高的城市。最多选择三座。城战期间暂停驻扎，由系统就近返城。' }),
   ] },
   { id:'fleet-dispatch',title:'舰队调度',category:'world',fields:[configField('fleetDispatch.priority','任务优先顺序','dispatchOrder',{wide:true,help:'从上到下检查，已出征舰队不抢占。有效城战时段预留优先；已启动首杀对较低优先级任务预留舰队，无目标后释放。巨轮跟随独立排序；当天世界Boss首战完成后释放舰队。'})]},
   { id: 'runtime', title: '运行安排', category: 'runtime', fields: [
@@ -696,7 +696,7 @@ function configRender() {
     group.controlKeys=group.fields.map(field=>field.key);
     group.movedCount = group.fields.filter(field=>movedFields.has(field.key)).length;
     group.movedHelp = group.fields.filter(field=>movedFields.has(field.key) && field.help).map(field=>field.label + '：' + field.help);
-    group.fields = group.fields.filter(field=>!movedFields.has(field.key));
+    group.fields = group.fields.filter(field=>field.keepInConfig || !movedFields.has(field.key));
     configEditor.groups.set(group.id, group);
   }
   const scopeSelect=$('config-preview-scope');
@@ -1355,9 +1355,9 @@ async function configPreview() {
         '；汽油 ' + (state.fuel ?? '未确认') + '。' +
         (state.startTime && state.endTime ? '服务器城战时段：' + new Date(state.startTime * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + ' 至 ' + new Date(state.endTime * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '尚未取得有效城战时段。')));
       if (state.fleets?.length) root.append(table(['舰队 / 职责', '实际状态', '今日原生委任', '接续条件'], state.fleets.map(f => [f.name + ' · ' + ({ defence: '防守', both: '攻守皆可' }[f.role] || '进攻'), f.state, (f.used ?? '?') + ' / ' + (f.limit ?? '?'), f.reason || '满足舰队条件'])));
-      if (state.targets?.length) root.append(table(['城战目标 / 方向', '预计排队', '可见敌舰', '单队行军汽油'], state.targets.map(t => {
-        const total = t.queue == null || t.transitCount == null ? null : t.queue + t.transitCount;
-        return [t.name + ' · ' + (t.role === 'defence' ? '防守' : '进攻'), total == null ? t.countReason || t.transitReason || '未确认' : String(total), String(t.enemyFleets ?? '未同步'), String(t.petrol)];
+      if (state.targets?.length) root.append(table(['城战目标 / 方向', '本侧预计排队', '可见敌舰', '单队行军汽油'], state.targets.map(t => {
+        const total = t.queue == null ? null : t.queue + (t.transitCount ?? 0);
+        return [t.name + ' · ' + (t.role === 'defence' ? '防守' : '进攻'), total == null ? '人数未同步，仍可出战' : String(total) + (t.transitCount == null ? '（未含在途）' : ''), String(t.enemyFleets ?? '未同步'), String(t.petrol)];
       })));
     }
     if (data.onlineReward) {

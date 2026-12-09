@@ -35,7 +35,7 @@ let passed = 0;
 const check = async (name, run) => { await run(); passed++; console.log('通过：' + name); };
 
 try {
-  await check('舰队中心驻扎与其他挂机入口各有唯一编辑位置', () => {
+  await check('盟战独占的双入口共享一个键，其余启停各有唯一位置', () => {
     const html = idlePanel(automationControls), rendered = [...html.matchAll(/data-auto-task="([^"]+)"/g)].map(match => match[1]);
     const idleKeys = idleAutomationControls.map(control => control.key), movedFields = idleAutomationControls.flatMap(control => control.fields);
     assert(idleKeys.includes('fleetStation.enabled'));
@@ -44,7 +44,7 @@ try {
     assert.equal(rendered.length, new Set(rendered).size, '每个入口只显示一次');
     assert.deepEqual(new Set(rendered), new Set(idleKeys));
     assert.deepEqual(new Set(settingsUiRules().controlFields), new Set(movedFields));
-    for (const field of movedFields) assert(!configKeys.has(field), field + ' 主控不重复出现在配置');
+    assert.deepEqual(movedFields.filter(field => configKeys.has(field)), ['cityWar.exclusiveDuringWar']);
     for (const control of idleAutomationControls) {
       assert(['基地', '世界', '英雄', '日常与活动'].includes(control.idleGroup), control.key);
       assert(configGroups.some(group => group.id === control.configTarget), control.key + ' 配置入口存在');
@@ -53,7 +53,7 @@ try {
     const fields = new Set([...staticGroups.flatMap(group => group.fields.map(field => field.key)), ...activityKeys]);
     for (const key of fields) {
       const locations = Number(movedFields.includes(key)) + Number(configKeys.has(key)) + Number(scheduledInIdle.has(key)) + Number(activityKeys.has(key));
-      assert.equal(locations, 1, key + ' 应有且仅有一个编辑位置');
+      assert.equal(locations, key === 'cityWar.exclusiveDuringWar' ? 2 : 1, key + ' 的编辑入口数量');
     }
     assert(html.includes('id="loop-rounds"') && html.includes('id="loop-every"'));
   });

@@ -106,7 +106,7 @@ export async function runLoop(client, protocol, {
   schedule = work => work(),
   onRound,
   onStep,
-  onMaintenance,
+  onMaintenance, onGuildLeaderCheckpoint,
 } = {}) {
   if (!allowMutate) throw new Error('循环会持续改变账号状态，需要 --yes');
   const rejected = { tasks: new Set(), world: new Set() };
@@ -136,9 +136,19 @@ export async function runLoop(client, protocol, {
   };
   let lastTreasureNotes = '';
   let radarAt=0;
-  let siliconAt = 0, siliconPreference = null, extendedAt = 0, extendedPreference = null;
-  const siliconNext = () => getSettings()?.silicon?.enabled ?
-    (siliconPreference === getSettings().silicon ? siliconAt : 0) : Infinity;
+  let siliconAt = 0, siliconPreference = null, siliconExclusive = false, extendedAt = 0, extendedPreference = null;
+  let cityWarState = null, cityWarPreference = null, forgePreference = null, antiquePreference = null, cityFuelCeiling = null;
+  const warExclusiveActive = () => {
+    const p = getSettings()?.cityWar;
+    if (!p?.enabled || !p.exclusiveDuringWar) return false;
+    const now = (Date.now() + (client.serverClockOffsetMs || 0)) / 1000;
+    return Boolean(cityWarState && !cityWarState.reason && cityWarState.startTime <= now && now < cityWarState.endTime);
+  };
+  const siliconNext = () => {
+    const exclusive = warExclusiveActive();
+    if (!exclusive && !getSettings()?.silicon?.enabled) return Infinity;
+    return siliconPreference === getSettings()?.silicon && siliconExclusive === exclusive ? siliconAt : 0;
+  };
   const extendedEnabled = () => getSettings()?.alliance?.enabled || getSettings()?.heroRaid?.enabled;
   const extendedNext = () => extendedEnabled() ? (extendedPreference === getSettings() ? extendedAt : 0) : Infinity;
   let homelandAt = 0, homelandPreference = null;
@@ -149,9 +159,8 @@ export async function runLoop(client, protocol, {
   const doubleRewardActive = () => Boolean(isEnabled && !stop.aborted && client.connected && getSettings()?.cityWar?.rewardDouble);
   const doubleRewardNext = () => doubleRewardActive() ? doubleRewardAt : Infinity;
   let fleetStationAt = 0, stationPreference = null;
-  const stationNext = () => fleetStationEnabled(getSettings()) ?
-    (stationPreference === getSettings().fleetStation ? fleetStationAt : 0) : Infinity;
-  let cityWarState = null, cityWarPreference = null, forgePreference = null, antiquePreference = null, cityFuelCeiling = null;
+  const stationNext = () => !fleetStationEnabled(getSettings()) || warExclusiveActive() ? Infinity
+    : stationPreference === getSettings()?.fleetStation ? fleetStationAt : 0;
   // rounds <= 0 表示一直跑，靠 stop.aborted（Ctrl-C 或网页停止按钮）退出。
   const total = rounds > 0 ? rounds : Infinity;
   const travel=watchTreasureTravel(client);
@@ -194,7 +203,7 @@ export async function runLoop(client, protocol, {
   let maintenanceAt=0,maintenanceVersion=0;
   let siliconVersion = 0, dispatchSettingsPending = false;
   scheduler.addCleanup(watchSiliconMining(client).subscribe(() => {
-    if (stop.aborted || !getSettings()?.silicon?.enabled) return;
+    if (stop.aborted || (!getSettings()?.silicon?.enabled && !warExclusiveActive())) return;
     siliconAt = 0; siliconVersion++; scheduler.wake();
   }));
   const settingsWake = () => { siliconAt = 0; extendedAt = 0; homelandAt = 0; siliconVersion++; dispatchSettingsPending = true;
@@ -321,6 +330,7 @@ export async function runLoop(client, protocol, {
     }
     // 主轮内已持有账号队列，直接调用；轮间由 schedule 调用。推送回调不执行协议。
     async function checkFactoryDue({ checkUpgrade = false, checkpoint = false } = {}) {
+      if (checkpoint && !stop.aborted && client.connected !== false) await onGuildLeaderCheckpoint?.();
       if (stop.aborted || client.connected === false || checkpoint && !factorySchedule.hasChecked()) return;
       const factoryDue = factorySchedule.due();
       if (!factoryDue && !checkUpgrade) return;
@@ -419,26 +429,31 @@ export async function runLoop(client, protocol, {
       if(usageLedger)await checkFleetSettlement(client,player,usageLedger);
       await checkMaintenance();
       // 城战时间窗先核实；其余任务按配置检查，空闲且无预留的舰队可共享。
-      if(getSettings()?.cityWar.reserveDuringWar)await checkCityWar();
-      for (const task of dispatchOrder(getSettings())) {
-        if (task === 'pirateHunt' && !pirateChecked) {
-          pirateChecked = true;
-          await runChallengeRound(client, config, { ...challengeOptions, mode: 'pirate', report: serviceReport('world', '海盗讨伐') });
+      if(getSettings()?.cityWar.reserveDuringWar||getSettings()?.cityWar.exclusiveDuringWar)await checkCityWar();
+      const exclusive = warExclusiveActive();
+      if (exclusive) {
+        await checkSilicon({ retreatOnly: true });
+      } else {
+        for (const task of dispatchOrder(getSettings())) {
+          if (task === 'pirateHunt' && !pirateChecked) {
+            pirateChecked = true;
+            await runChallengeRound(client, config, { ...challengeOptions, mode: 'pirate', report: serviceReport('world', '海盗讨伐') });
+          }
+          if (task === 'cityWar') await checkCityWar();
+          if (task === 'radar') await checkRadar();
+          if (task === (getSettings()?.treasure.follow?'follow':'treasure')) {
+            if (treasureAutomationEnabled(getSettings())) await checkTreasure();
+            else if (treasureNext() <= Date.now()) await checkLegacyTreasure();
+          }
+          if (task === 'worldBoss'&&getSettings()?.worldBoss.enabled) await checkBoss();
+          if (task === 'silicon') await checkSilicon();
         }
-        if (task === 'cityWar') await checkCityWar();
-        if (task === 'radar') await checkRadar();
-        if (task === (getSettings()?.treasure.follow?'follow':'treasure')) {
-          if (treasureAutomationEnabled(getSettings())) await checkTreasure();
-          else if (treasureNext() <= Date.now()) await checkLegacyTreasure();
-        }
-        if (task === 'worldBoss'&&getSettings()?.worldBoss.enabled) await checkBoss();
-        if (task === 'silicon') await checkSilicon();
       }
       if (!stop.aborted && stationNext() <= Date.now()) {
         stationPreference = getSettings().fleetStation;
         try {
           const plan = await runFleetStations(client, protocol, config, player, { getSettings, ledger: usageLedger,
-            enabled: () => !stop.aborted && client.connected && fleetStationEnabled(getSettings()),
+            enabled: () => !stop.aborted && client.connected && fleetStationEnabled(getSettings()) && !warExclusiveActive(),
             onStep(entry) { summary.world.planned++; summary.world.results.push(entry); stepLog('world')({ ...entry, title: entry.label, taskKey: 'fleetStation.enabled' }); },
           });
           rewards?.observe('fleetStation.enabled', plan.notes.join('，') || '已核对山景城附近驻点');
@@ -446,14 +461,21 @@ export async function runLoop(client, protocol, {
         finally { fleetStationAt = Date.now() + 60_000; }
       }
     }
-    async function checkSilicon() {
+    async function checkSilicon({ retreatOnly = false } = {}) {
       if (stop.aborted || siliconNext() > Date.now()) return;
-      siliconPreference = getSettings()?.silicon; const version = siliconVersion;
-      try { await runSiliconMining(client, protocol, config, player, { getSettings, ledger: usageLedger, guard,
-        enabled: () => !stop.aborted && client.connected !== false && getSettings()?.silicon?.enabled,
+      siliconPreference = getSettings()?.silicon; siliconExclusive = retreatOnly; const version = siliconVersion;
+      let plan = null;
+      try { plan = await runSiliconMining(client, protocol, config, player, { getSettings, ledger: usageLedger, guard,
+        retreatOnly, retreatReason: '盟战期间独占调度，撤回采矿舰队',
+        enabled: () => !stop.aborted && client.connected !== false && (retreatOnly ? warExclusiveActive() : getSettings()?.silicon?.enabled),
         report: entry => serviceReport('world', '硅矿')({ ...entry, taskKey: 'silicon.enabled' }) }); }
       catch (error) { phaseFailure('world', '硅矿检查', error); }
-      finally { siliconAt = version === siliconVersion ? Date.now() + siliconInterval(getSettings()) : 0; }
+      finally {
+        const retryMs = retreatOnly
+          ? (plan?.hasMiningFleets ? Math.max(15_000, (getSettings()?.cityWar?.checkEverySeconds ?? 15) * 1000) : 60_000)
+          : siliconInterval(getSettings());
+        siliconAt = version === siliconVersion ? Date.now() + retryMs : 0;
+      }
     }
     async function checkExtended() {
       if (stop.aborted || extendedNext() > Date.now()) return;
@@ -504,14 +526,15 @@ export async function runLoop(client, protocol, {
       if (stop.aborted || !treasureAutomationEnabled(getSettings()) || Date.now() < treasureNext()) return;
       const version = treasureVersion;
       scheduleTreasureRefresh();
-      if(getSettings()?.cityWar.reserveDuringWar)await checkCityWar();
+      if(getSettings()?.cityWar.reserveDuringWar||getSettings()?.cityWar.exclusiveDuringWar)await checkCityWar();
+      if(warExclusiveActive())return;
       try {
         await runTreasureLoot(client, protocol, config, player, { getSettings, ledger: usageLedger,
           reservedFleetIds: cityWarReservedFleets(cityWarState,getSettings(),(Date.now()+(client.serverClockOffsetMs||0))/1000), petrolCeiling: cityFuelCeiling,
           canUseFleet: id => {
             if (dispatchReservationReason(client,getSettings(),getSettings()?.treasure.follow?'follow':'treasure',id)) return false;
             const current = getSettings(), pref = current?.cityWar;
-            if (pref?.enabled && pref.reserveDuringWar && pref.fleetIds.includes(id) && cityWarPreference !== pref) return false;
+            if (pref?.enabled && (pref.reserveDuringWar || pref.exclusiveDuringWar) && pref.fleetIds.includes(id) && cityWarPreference !== pref) return false;
             return !cityWarReservedFleets(cityWarState, current, (Date.now() + (client.serverClockOffsetMs || 0)) / 1000).includes(id);
           },
           enabled: () => !stop.aborted && client.connected && treasureAutomationEnabled(getSettings()),
@@ -531,7 +554,7 @@ export async function runLoop(client, protocol, {
     }
 
     async function checkLegacyTreasure() {
-      if (!isEnabled || takeoverReason('treasureLoot')) return;
+      if (!isEnabled || takeoverReason('treasureLoot') || warExclusiveActive()) return;
       if (treasureNext() <= Date.now()) {
         scheduleTreasureRefresh();
         rewards.clearTask('treasureLoot');
@@ -546,7 +569,7 @@ export async function runLoop(client, protocol, {
       if (Date.now() < cityWarAt && cityWarPreference === getSettings().cityWar) return;
       cityWarPreference = getSettings().cityWar;
       try {
-        cityWarState = await runCityWar(client, protocol, config, player, { getSettings, ledger: usageLedger,canUseFleet:id=>!watchFleetMaintenance(client).held().includes(id)&&!legacyFleetReservationReason(client,id)&&(getSettings().cityWar.reserveDuringWar||!dispatchReservationReason(client,getSettings(),'cityWar',id)),
+        cityWarState = await runCityWar(client, protocol, config, player, { getSettings, ledger: usageLedger,canUseFleet:id=>!watchFleetMaintenance(client).held().includes(id)&&!legacyFleetReservationReason(client,id)&&(getSettings().cityWar.reserveDuringWar||getSettings().cityWar.exclusiveDuringWar||!dispatchReservationReason(client,getSettings(),'cityWar',id)),
           enabled: () => !stop.aborted && client.connected && cityWarEnabled(getSettings()),
           onStep(entry) { summary.world.planned++; summary.world.results.push(entry); stepLog('world')({ ...entry, category: '城战接续' }); },
         });
@@ -819,11 +842,12 @@ export async function runLoop(client, protocol, {
       await checkFactoryDue({ checkpoint: true });
       if (isEnabled && ['radarAuto', 'radarRepair'].some(legacyEnabled)) {
         try {
-          if (getSettings()?.cityWar.reserveDuringWar) await checkCityWar();
-          await serviceRadar(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '联盟情报') });
+          if (getSettings()?.cityWar.reserveDuringWar || getSettings()?.cityWar.exclusiveDuringWar) await checkCityWar();
+          if (!warExclusiveActive()) await serviceRadar(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '联盟情报') });
         }
         catch (error) { phaseFailure('dailies', '联盟情报检查', error); }
       }
+      if (getSettings()?.cityWar.exclusiveDuringWar) await checkCityWar();
       await checkLegacyTreasure();
       if (isEnabled && ['museumCollect', 'museumExplore'].some(legacyEnabled)) {
         try { await serviceMuseum(client, protocol, config, { player, enabled: legacyActive, scheduler: rewards, report: serviceReport('dailies', '博物馆') }); }

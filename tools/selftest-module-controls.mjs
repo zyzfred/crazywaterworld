@@ -24,6 +24,18 @@ const pairs = { museum: ['museumCollect', 'museumExplore'], radar: ['radarAuto',
 let passed = 0;
 const check = async (name, run) => { await run(); passed++; console.log('通过：' + name); };
 try {
+  await check('挂机世界页可切换盟战独占，沿用账号配置并保留城战总开关', () => {
+    const key = 'cityWar.exclusiveDuringWar', initial = defaultSettings();
+    assert(idlePanel(automationControls).includes('data-auto-task="' + key + '"'));
+    const control = idleAutomationControls.find(c => c.key === key);
+    assert.deepEqual([control.idleGroup, control.configTarget, control.gates], ['世界', 'cityWar', ['cityWar.enabled']]);
+    const on = setAutomationControl(initial, key, true);
+    assert.equal(on.cityWar.exclusiveDuringWar, true);
+    assert.equal(on.cityWar.enabled, initial.cityWar.enabled);
+    assert.equal(importAutomationSettings(exportAutomationSettings(on)).cityWar.exclusiveDuringWar, true);
+    assert.equal(setAutomationControl(on, key, false).cityWar.exclusiveDuringWar, false);
+  });
+
   await check('博物馆与情报各只显示一个挂机开关，配置入口和未配置提示保留', () => {
     const html = idlePanel(automationControls), rules = settingsUiRules();
     for (const [group, keys] of Object.entries(pairs)) {

@@ -54,6 +54,7 @@ export function planFleetStations(snapshot, settings, ledger, client) {
   const notes = [], actions = [];
   if (snapshot.reason) notes.push(snapshot.reason);
   if (!fleetStationEnabled(settings)) notes.push('舰队中心驻扎已关闭');
+  if (snapshot.inWar) notes.push('城战期间由系统就近返城，暂停中心驻扎');
   if (notes.length) return { actions, notes };
   if (!snapshot.stations.length) return { actions, notes: ['山景城附近等待可驻扎的本盟城市'] };
   const counts = new Map(snapshot.stations.map(station => [station.id, snapshot.fleets.filter(fleet =>
@@ -64,7 +65,7 @@ export function planFleetStations(snapshot, settings, ledger, client) {
     const building = snapshot.buildings.find(row => row.buildingId === id);
     if (!number || !(building?.level > 0) || !building.fleet?.formation?.heroPositions?.some(row => row.heroId) ||
       !fleetAtHome(fleet) || (fleet.owner && exactAutomationId(fleet.owner.playerId) !== snapshot.playerId) ||
-      (snapshot.inWar && fleet.autoFight?.isOn) || (fleet.cityId > 0 && !Object.hasOwn(snapshot.ownedGrids, fleet.cityId)) ||
+      (fleet.cityId > 0 && !Object.hasOwn(snapshot.ownedGrids, fleet.cityId)) ||
       fleetRecordReason(records, id, snapshot.worldId) || dispatchReservationReason(client, settings, 'fleetStation', id)) continue;
     const station = [...snapshot.stations].sort((a, b) => b.level - a.level || counts.get(a.id) - counts.get(b.id) || a.distance - b.distance || a.id - b.id)[0];
     if (snapshot.stations.some(row => row.id === fleet.cityId && row.level === station.level)) continue;

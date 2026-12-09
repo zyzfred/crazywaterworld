@@ -4,9 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createUsageLedger, defaultSettings, exportAutomationSettings, importAutomationSettings, validateSettings } from '../src/automation-settings.mjs';
 import { exactAutomationId } from '../src/automation-policy.mjs';
-import { cityDistance, readCityWar, planCityWar, runCityWar } from '../src/city-war.mjs';
-import { fleetRecordReason } from '../src/fleet-availability.mjs';
+import { cityDistance, cityWarReservedFleets, readCityWar, planCityWar, runCityWar } from '../src/city-war.mjs';
+import { fleetRecordReason, reserveDispatch } from '../src/fleet-availability.mjs';
 import { readFleetStations, planFleetStations, runFleetStations } from '../src/fleet-station.mjs';
+import { planSiliconMining, runSiliconMining } from '../src/silicon-mining.mjs';
 import { maintenancePolicies } from '../src/fleet-maintenance.mjs';
 import { runLoop } from '../src/loop.mjs';
 import { warForgeFixture, warForgeSettings } from './fixtures/war-forge.mjs';
@@ -90,7 +91,18 @@ try {
     assert.equal(plan.actions.length, 0);
   });
 
-  await check('功勋首选超过上限时优先选零队列交战城，双职责可以选择本盟防守', async () => {
+  await check('F1 唯一目标且多盟同攻时，两支空闲队在同一轮出征；不等队列降至旧上限', async () => {
+    const f = warForgeFixture(), s = warForgeSettings();
+    s.cityWar.queueLimit = 10;
+    f.state.cities[1].attackFleetNum = 24;
+    f.state.war.declarations.push({ attackGuildIdx: 9, defenceGuildIdx: 8, cityId: 2 });
+    const result = await run(f, s);
+    assert.deepEqual(result.results.map(r => [r.step.buildingId, r.step.cityId, r.status]),
+      [[one, 2, 'confirmed'], [two, 2, 'confirmed']]);
+    assert(!f.calls.some(call => call.name === 'CampaignReportsRequest'));
+  });
+
+  await check('攻守皆可时跨两侧选最短队列，同队列由实际驻点就近', async () => {
     const f = warForgeFixture(), s = warForgeSettings();
     s.cityWar.fleetIds = [one]; s.cityWar.fleetPreferences = [preference(one, { role: 'both' })];
     f.state.cities[1].attackFleetNum = 12;
@@ -98,17 +110,25 @@ try {
     f.config.tables['1_CityCfg'].data.push({ id: 4, name: '守城', guildIndex: 0 });
     f.map.cityInfo[4] = { gridIdx: 600 };
     f.state.war.declarations.push({ attackGuildIdx: 9, defenceGuildIdx: 7, cityId: 4 }, { attackGuildIdx: 7, defenceGuildIdx: 8, cityId: 3 });
-    const request = f.client.request;
-    f.client.request = async (name, ...args) => name !== 'CampaignReportsRequest' ? request(name, ...args) : { total: 3, reports: [
-      { uid: '51', type: f.protocol.CampaignType.CITY_WAR, scenarioId: 1, createTime: Math.floor(Date.now() / 1000) - 120, cityWar: { buildingId: one, isAttack: true, cityId: 2, feats: 6000 } },
-      { uid: '52', type: f.protocol.CampaignType.CITY_WAR, scenarioId: 1, createTime: Math.floor(Date.now() / 1000) - 120, cityWar: { buildingId: one, isAttack: false, cityId: 4, feats: 30 } },
-      { uid: '53', type: f.protocol.CampaignType.CITY_WAR, scenarioId: 1, createTime: Math.floor(Date.now() / 1000) - 120, cityWar: { buildingId: one, isAttack: true, cityId: 3, feats: 90 } },
-    ] };
-    const state = await read(f, s), step = planCityWar(state, s).actions[0];
-    assert.deepEqual([step.cityId, step.role, step.queueAhead, step.reportMerit], [4, 'defence', 0, 30]);
-    assert.match(step.selectionReason, /零队列交战城/);
-    f.state.cities.find(city => city.id === 4).battlePoints = [];
-    assert.equal(planCityWar(await read(f, s), s).actions[0]?.cityId, 3);
+    const step = planCityWar(await read(f, s), s).actions[0];
+    assert.deepEqual([step.cityId, step.role, step.queueAhead], [3, 'attack', 0]);
+    f.state.cities.find(city => city.id === 3).attackFleetNum = 1;
+    assert.deepEqual((await run(f, s)).results.map(r => [r.step.cityId, r.step.role]), [[4, 'defence']]);
+  });
+
+  await check('有合法防守时，唯一守城的未知队列或拥挤均不阻止出战', async () => {
+    const f = warForgeFixture(), s = warForgeSettings();
+    s.cityWar.fleetIds = [one]; s.cityWar.fleetPreferences = [preference(one, { role: 'both' })];
+    f.state.cities[2].guildIdx = 7;
+    f.state.cities[2].defenceFleetNum = 48;
+    f.state.war.declarations.push({ attackGuildIdx: 9, defenceGuildIdx: 7, cityId: 3 });
+    f.state.fuel = 0;
+    const snapshot = await read(f, s);
+    snapshot.targets.find(t => t.id === 3).queue = null;
+    const plan = planCityWar(snapshot, s);
+    assert.deepEqual(plan.actions.map(a => [a.role,a.cityId,a.cost,a.queueAhead]), [['defence',3,0,null]]);
+    assert.match(plan.actions[0].label, /队列未同步/);
+    assert.deepEqual((await run(f, s)).results.map(r => [r.step.cityId, r.status]), [[3,'confirmed']]);
   });
 
   await check('加速遵守逐队选项与全局预算，出征行军只按当前任务加速一次', async () => {
@@ -207,6 +227,7 @@ try {
   await check('派遣前目标归属变化时按最新己城名单重排', async () => {
     const f = centerFixture(), s = warForgeSettings(), ledger = usage();
     s.cityWar.enabled = false; s.fleetStation.enabled = true;
+    f.state.war.startTime -= 7200; f.state.war.endTime -= 7200;
     f.state.fleets[0].autoFight.isOn = false;
     f.state.fleets[1].state = f.state.fleets[2].state = 3;
     let reads = 0;
@@ -227,6 +248,125 @@ try {
       getSettings: () => s, usageLedger: ledger, isEnabled: () => false });
     assert.equal(f.client.writes.length, 0);
     assert(f.calls.some(call => call.name === 'WarDeclarationRequest'));
+  });
+
+  await check('盟战独占开关在城战时段保留全部舰队、持续尝试撤回采矿船且暂停中心驻扎，不派其他任务', async () => {
+    const f = centerFixture(), s = warForgeSettings(), ledger = usage();
+    // 旧导出迁移默认关闭 exclusiveDuringWar
+    const old = exportAutomationSettings(defaultSettings());
+    delete old.settings.cityWar.exclusiveDuringWar;
+    assert.equal(importAutomationSettings(old).cityWar.exclusiveDuringWar, false);
+
+    // 城战时段即使暂时没有宣战目标，独占开关也保留全部舰队；时段外自动释放
+    s.cityWar.enabled = true;
+    s.cityWar.exclusiveDuringWar = true;
+    s.cityWar.fleetIds = [one, two];
+    const nowSec = Math.floor(Date.now() / 1000);
+    const inWarSnap = { startTime: nowSec - 60, endTime: nowSec + 3600, targets: [], fleets: [{ buildingId: one }, { buildingId: two }, { buildingId: '3远征船' }], reason: '' };
+    assert.deepEqual(cityWarReservedFleets(inWarSnap, s, nowSec), [one, two, '3远征船']);
+    assert.deepEqual(cityWarReservedFleets(inWarSnap, s, nowSec + 4000), []);
+
+    // 独立驻扎开关关闭或开启都不可在战时抢派
+    s.fleetStation.enabled = false;
+    f.state.fleets[0].autoFight.isOn = false;
+    f.state.fleets[1].state = 5; f.state.fleets[1].curGridIdx = 700; f.state.fleets[1].chipWar = { rewardTs: nowSec + 600 };
+    f.state.fleets[2].state = 3;
+    reserveDispatch(f.client, 'cityWar', [one, two, '3远征船']);
+    const stationState = await readFleetStations(f.client, f.protocol, f.config, f.player, { mapLoader: f.mapLoader });
+    assert.equal(planFleetStations(stationState, s, ledger, f.client).actions.length, 0);
+    s.fleetStation.enabled = true;
+    assert.deepEqual(planFleetStations(stationState, s, ledger, f.client).actions, []);
+    await runFleetStations(f.client, f.protocol, f.config, f.player, { getSettings: () => s, ledger, enabled: () => true, mapLoader: f.mapLoader });
+    assert.deepEqual(f.client.writes, []);
+
+    // 硅矿撤回模式：未满首次15分钟时等待重试且不新派；满足后立刻撤回，即使 silicon.enabled=false
+    s.silicon.enabled = false;
+    s.silicon.fleets[0].enabled = true; s.silicon.fleets[1].enabled = false;
+    const mineSnap = {
+      checkedAt: nowSec, worldId: exactAutomationId(f.player.worldId), playerId: exactAutomationId(f.player.playerId),
+      guildIdx: 7, reason: '', notes: [], reward: { myRewardTimes: 0, rewardLimit: 10, rewardResetTime: nowSec + 86400 },
+      dailyRewards: 0, fuel: 50000, petrolCost: 100, pendingFuel: 0, repairs: {}, blacklist: [], fightTimes: 0, maxFightTimes: 10,
+      fleets: [
+        { buildingId: one, state: 1, curGridIdx: 0, targetGridIdx: 0, treasureLootUid: 0, durability: 1000, maxDura: 1000, power: 500000, autoFight: { isOn: false } },
+        { buildingId: two, state: 5, curGridIdx: 700, targetGridIdx: 0, treasureLootUid: 0, chipWar: { rewardTs: nowSec + 600 }, durability: 1000, maxDura: 1000, power: 500000, autoFight: { isOn: false } },
+      ],
+      buildings: [{ buildingId: one, level: 10, fleet: { formation: { heroPositions: [{ heroId: '1' }] } } }, { buildingId: two, level: 10, fleet: { formation: { heroPositions: [{ heroId: '2' }] } } }],
+      mines: [{ gridId: 700, tier: 'PURPLE', color: 3, name: '中等硅矿', positionNum: 2, positions: [{ index: 0, player: { fleetId: two, rewardTimes: 0 } }] }],
+    };
+    const waitingPlan = planSiliconMining(mineSnap, s, ledger, f.client, { retreatOnly: true });
+    assert.equal(waitingPlan.hasMiningFleets, true);
+    assert.equal(waitingPlan.actions.length, 0, '未满首次15分钟不能撤回，且不能新派空闲舰队');
+    assert.match(waitingPlan.rows.find(r => r.id === two).reason, /尚未完成首次15分钟采集/);
+
+    mineSnap.mines[0].positions[0].player.rewardTimes = 1;
+    const retreatPlan = planSiliconMining(mineSnap, s, ledger, f.client, { retreatOnly: true });
+    assert.deepEqual(retreatPlan.actions.map(a => [a.kind, a.buildingId, a.request]), [['siliconRetreat', two, 'ChipMineRetreatRequest']]);
+
+    // 端到端 runSiliconMining(retreatOnly: true) 真实发出撤回请求
+    const siliconLedger = usage();
+    f.config.tables.GameplayOpenCfg.data.push({ gameplay: '芯片', openDays: [1, 1, 1] });
+    f.config.tables.ChipMineCfg = { data: [{ quality: 'PURPLE', qualityIndex: 3, name: '中等硅矿' }] };
+    f.config.tables.WorldParamCfg.data.push({ paramName: '采集硅矿消耗汽油', paramValue: 100 });
+    Object.assign(f.protocol, {
+      ChipMineListRequest: {}, ChipMineListResponse: {}, ChipMineRewardRequest: {}, ChipMineRewardResponse: {},
+      ChipMineRequest: {}, ChipMineResponse: {}, ChipMineRetreatRequest: {}, ChipMineSendFleetRequest: {},
+      BlackListRequest: {}, BlackListResponse: {}, Color: { BLUE: 2, PURPLE: 3, ORANGE: 4 },
+    });
+    let mineOccupied = true;
+    const rewardInfo = { myRewardTimes: 1, maxRewardTimes: 10, rewardResetTime: nowSec + 86400 };
+    const baseReq = f.client.request;
+    f.client.request = async (name, body, ...rest) => {
+      if (name === 'ChipMineListRequest') return { chipMines: [{ gridId: 700, color: 3 }] };
+      if (name === 'ChipMineRewardRequest') return { rewardInfo };
+      if (name === 'ChipMineRequest') return {
+        positionNum: 2, occupiedNum: mineOccupied ? 1 : 0, fightTimes: 0, maxFightTimes: 10, rewardInfo,
+        occupiedPositions: mineOccupied ? [{ index: 0, player: { nickname: '我方', guildIdx: 7, power: 500000, rewardTimes: 1, fleetId: two } }] : [],
+      };
+      if (name === 'BlackListRequest') return { list: [] };
+      return baseReq(name, body, ...rest);
+    };
+    const retreatWrites = [];
+    f.client.sendWatch = async (name, body) => {
+      retreatWrites.push({ name, body });
+      if (name === 'ChipMineRetreatRequest') {
+        mineOccupied = false;
+        Object.assign(f.state.fleets[1], { state: 1, curGridIdx: 0, chipWar: { rewardTs: 0 } });
+      }
+    };
+    await runSiliconMining(f.client, f.protocol, f.config, f.player, {
+      getSettings: () => s, ledger: siliconLedger, retreatOnly: true, enabled: () => true,
+    });
+    assert.deepEqual(retreatWrites, [{ name: 'ChipMineRetreatRequest', body: { fleetId: two } }]);
+
+    // 端到端 runLoop：城战时段独占开关生效，跳过巨轮/硅矿新派，撤回采矿船，空闲船就地等宣战
+    const loopLedger = usage();
+    s.silicon.enabled = true; s.silicon.fleets[0].enabled = true;
+    s.treasure.enabled = true; s.treasure.autoJoin = true; s.treasure.fleetIds = [one, two];
+    s.fleetStation.enabled = false;
+    f.state.war.declarations = []; // 即使暂时没有宣战目标也必须独占不放行巨轮/硅矿
+    mineOccupied = true;
+    Object.assign(f.state.fleets[0], { state: 1, cityId: 1, curGridIdx: 0, targetCityId: 0, targetGridIdx: 0, autoFight: { isOn: false, todayTimes: 0 } });
+    Object.assign(f.state.fleets[1], { state: 5, cityId: 1, curGridIdx: 700, targetCityId: 0, targetGridIdx: 0, chipWar: { rewardTs: nowSec + 600 }, autoFight: { isOn: false, todayTimes: 0 } });
+    f.state.fleets[2].state = 3;
+    f.config.resources = null;
+    const loopWrites = [];
+    f.client.sendWatch = async (name, body) => {
+      loopWrites.push({ name, body });
+      if (name === 'ChipMineRetreatRequest') {
+        mineOccupied = false;
+        Object.assign(f.state.fleets[1], { state: 1, curGridIdx: 0, chipWar: { rewardTs: 0 } });
+      } else if (name === 'MoveFleetsToCityRequest') {
+        const fl = f.state.fleets.find(row => row.buildingId === body.buildingId[0]);
+        if (fl) Object.assign(fl, { state: 2, targetCityId: body.cityId, targetGridIdx: 55 });
+      }
+    };
+    await runLoop(f.client, f.protocol, {
+      config: f.config, player: f.player, rounds: 1, allowMutate: true,
+      getSettings: () => s, usageLedger: loopLedger, isEnabled: () => false,
+    });
+    assert(loopWrites.some(w => w.name === 'ChipMineRetreatRequest' && w.body.fleetId === two), '城战独占期间应自动撤回采矿船');
+    assert(!loopWrites.some(w => ['TreasureLootSendFleetsRequest', 'ChipMineSendFleetRequest','MoveFleetsToCityRequest'].includes(w.name)), '城战独占期间不得派遣巨轮或硅矿');
+    assert(!f.calls.some(c => c.name === 'TreasureLootListRequest'), '城战独占期间不应再触发巨轮查询');
   });
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });

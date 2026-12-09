@@ -205,9 +205,9 @@ function miningCandidates(snapshot, policy, settings, state, fleet, used, planne
   candidates.sort((a, b) => (policy.huntEnabled ? -1 : 1) * (Number(Boolean(a.opponent)) - Number(Boolean(b.opponent))) || (a.opponent && b.opponent ? (policy.opponentOrder === 'powerAsc' ? 1 : -1) * (a.opponent.power - b.opponent.power) : 0) || a.mine.gridId - b.mine.gridId || a.index - b.index);
   return candidates;
 }
-export function planSiliconMining(snapshot, settings, ledger, client) {
-  const p = settings.silicon, result = { checkedAt: snapshot.checkedAt, dailyRewards: snapshot.dailyRewards, reward: snapshot.reward, actions: [], rows: [], notes: [...snapshot.notes], reason: snapshot.reason };
-  if (!p.enabled) { result.reason = '硅矿总开关已关闭'; return result; }
+export function planSiliconMining(snapshot, settings, ledger, client, { retreatOnly = false, retreatReason = '盟战期间独占调度，撤回采矿舰队' } = {}) {
+  const p = settings.silicon, result = { checkedAt: snapshot.checkedAt, dailyRewards: snapshot.dailyRewards, reward: snapshot.reward, actions: [], rows: [], notes: [...snapshot.notes], reason: snapshot.reason, hasMiningFleets: false };
+  if (!retreatOnly && !p.enabled) { result.reason = '硅矿总开关已关闭'; return result; }
   if (snapshot.reason || !snapshot.reward) return result;
   const state = rewardDay(snapshot, ledger), cap = capReason(snapshot, p), inWindow = siliconInWindow(p.windows, snapshot.checkedAt);
   const keys = ledger.keyRecords(), used = ledger.snapshot().counters;
@@ -220,9 +220,13 @@ export function planSiliconMining(snapshot, settings, ledger, client) {
     || Object.values(keys).some(record => record.details?.worldId === snapshot.worldId && record.details.active !== false &&
       (record.details.kind === 'siliconDispatch' && record.details.gridId === gridId && record.details.index === index || record.details.kind === 'siliconRetreat' && record.details.huntTarget?.gridId === gridId && record.details.huntTarget?.index === index));
   if (cap) result.notes.push(cap);
-  for (const policy of p.fleets) {
-    const own = ownSlot(snapshot, policy.id), fleet = snapshot.fleets.find(row => row.buildingId === policy.id), row = { id: policy.id, enabled: policy.enabled, reason: '', target: null }; result.rows.push(row);
-    if (!policy.enabled) { row.reason = '舰队未启用'; continue; }
+  const policies = retreatOnly
+    ? [...p.fleets, ...snapshot.fleets.filter(fleet => fleetNumber(fleet.buildingId) && !p.fleets.some(row => row.id === fleet.buildingId)).map(fleet => ({ id: fleet.buildingId, enabled: true }))]
+    : p.fleets;
+  for (const policy of policies) {
+    const own = ownSlot(snapshot, policy.id), fleet = snapshot.fleets.find(row => row.buildingId === policy.id), row = { id: policy.id, enabled: retreatOnly ? Boolean(own) : policy.enabled, reason: '', target: null, mining: Boolean(own) }; result.rows.push(row);
+    if (own) result.hasMiningFleets = true;
+    if (!retreatOnly && !policy.enabled) { row.reason = '舰队未启用'; continue; }
     const retreat = (reason, target = null) => {
       row.reason = reason;
       if (!own || !fleet || fleet.ownerPlayerId && fleet.ownerPlayerId !== snapshot.playerId || fleet.state !== 5 || fleet.curGridIdx !== own.mine.gridId) { row.reason += '；采矿舰队状态未确认'; return; }
@@ -237,6 +241,11 @@ export function planSiliconMining(snapshot, settings, ledger, client) {
         availableFuel -= snapshot.petrolCost; used.siliconPetrol += snapshot.petrolCost; plannedAttacks++;
       }
     };
+    if (retreatOnly) {
+      row.reason = retreatReason;
+      if (own) retreat(retreatReason);
+      continue;
+    }
     if (cap || !inWindow) {
       row.reason = cap || '不在硅矿占领时段';
       if (own) retreat(row.reason);
@@ -338,9 +347,10 @@ async function sendAndCheck(client, protocol, player, options, snapshot, step, c
   catch (error) { report({ label: step.label, skipped: true, reason: error.message }); return false; }
   const allowed = () => {
     const policy = getSettings()?.silicon?.fleets?.find(fleet => fleet.id === step.buildingId);
-    return enabled() && client.connected !== false && identity(player) === who && getSettings() === settings && settings.silicon.enabled && day(now(client)) === today && policy?.enabled
-      && (step.kind !== 'siliconRepair' || policy.autoRepair)
-      && (step.kind !== 'siliconSpeed' || (step.repair ? policy.repairSpeedUp : policy.marchSpeedUp) && settings.resources.allowDiamonds);
+    const modeOk = options.retreatOnly ? step.kind === 'siliconRetreat' : settings.silicon.enabled && policy?.enabled;
+    return enabled() && client.connected !== false && identity(player) === who && getSettings() === settings && modeOk && day(now(client)) === today
+      && (step.kind !== 'siliconRepair' || policy?.autoRepair)
+      && (step.kind !== 'siliconSpeed' || (step.repair ? policy?.repairSpeedUp : policy?.marchSpeedUp) && settings.resources.allowDiamonds);
   };
   if (!allowed()) { ledger.cancel(ticket); return false; }
   let sent = false;
@@ -399,16 +409,17 @@ async function maintenance(client, protocol, config, player, options, snapshot) 
 }
 
 export async function runSiliconMining(client, protocol, config, player, options = {}) {
-  const { getSettings, ledger, enabled = () => true, report = () => {} } = options;
-  if (!enabled() || !getSettings?.()?.silicon?.enabled || active.has(client)) return null;
+  const { getSettings, ledger, enabled = () => true, report = () => {}, retreatOnly = false, retreatReason } = options;
+  if (!enabled() || (!retreatOnly && !getSettings?.()?.silicon?.enabled) || active.has(client)) return null;
   if (!ledger) throw Error('硅矿自动化缺少持久化账本');
   const who = identity(player); active.add(client); watchSiliconMining(client); installReservations(client, ledger, exactAutomationId(player.worldId));
+  const planOptions = { retreatOnly, ...(retreatReason ? { retreatReason } : {}) };
   try {
     let settings = getSettings(), snapshot = await readSiliconMining(client, protocol, config, player, { settings, ledger });
     if (who !== identity(player) || !enabled()) return null;
     await reconcile(client, protocol, snapshot, ledger);
-    if (snapshot.reason) { report({ label: '硅矿自动采集', skipped: true, reason: snapshot.reason }); return snapshot; }
-    const plan = planSiliconMining(snapshot, settings, ledger, client);
+    if (snapshot.reason) { if (!retreatOnly) report({ label: '硅矿自动采集', skipped: true, reason: snapshot.reason }); return snapshot; }
+    const plan = planSiliconMining(snapshot, settings, ledger, client, planOptions);
     for (const proposed of plan.actions) {
       if (!enabled() || who !== identity(player) || client.connected === false) break;
       settings = getSettings(); reserveDispatch(client, 'silicon', [proposed.buildingId]);
@@ -416,18 +427,20 @@ export async function runSiliconMining(client, protocol, config, player, options
         const fresh = await readSiliconMining(client, protocol, config, player, { settings, ledger });
         if (!enabled() || settings !== getSettings() || who !== identity(player) || day(fresh.checkedAt) !== day(now(client))) continue;
         await reconcile(client, protocol, fresh, ledger);
-        const reviewed = planSiliconMining(fresh, settings, ledger, client).actions.find(action => action.kind === proposed.kind && action.buildingId === proposed.buildingId && action.gridId === proposed.gridId && action.index === proposed.index && hash(action.opponent) === hash(proposed.opponent) && hash(action.huntTarget) === hash(proposed.huntTarget));
+        const reviewed = planSiliconMining(fresh, settings, ledger, client, planOptions).actions.find(action => action.kind === proposed.kind && action.buildingId === proposed.buildingId && action.gridId === proposed.gridId && action.index === proposed.index && hash(action.opponent) === hash(proposed.opponent) && hash(action.huntTarget) === hash(proposed.huntTarget));
         if (!reviewed) continue;
         const counters = reviewed.kind === 'siliconDispatch' ? { siliconPetrol: reviewed.cost, siliconDispatches: 1, ...(reviewed.opponent ? { ['siliconAttacks' + fleetNumber(reviewed.buildingId)]: 1 } : {}) } : {};
-        const policy = settings.silicon.fleets.find(fleet => fleet.id === reviewed.buildingId), limits = { ...(settings.silicon.dailyPetrolLimit > 0 ? { siliconPetrol: settings.silicon.dailyPetrolLimit } : {}), ...(reviewed.opponent && policy.dailyAttackLimit > 0 ? { ['siliconAttacks' + fleetNumber(reviewed.buildingId)]: policy.dailyAttackLimit } : {}) };
-        await sendAndCheck(client, protocol, player, { ...options, config, enabled, report }, fresh, reviewed, counters, limits);
+        const policy = settings.silicon.fleets.find(fleet => fleet.id === reviewed.buildingId), limits = { ...(settings.silicon.dailyPetrolLimit > 0 ? { siliconPetrol: settings.silicon.dailyPetrolLimit } : {}), ...(reviewed.opponent && policy?.dailyAttackLimit > 0 ? { ['siliconAttacks' + fleetNumber(reviewed.buildingId)]: policy.dailyAttackLimit } : {}) };
+        await sendAndCheck(client, protocol, player, { ...options, config, enabled, report, retreatOnly }, fresh, reviewed, counters, limits);
       } finally { reserveDispatch(client, 'silicon', []); }
     }
-    if (enabled() && who === identity(player)) {
+    if (!retreatOnly && enabled() && who === identity(player)) {
       settings = getSettings(); snapshot = await readSiliconMining(client, protocol, config, player, { settings, ledger });
       if (enabled() && settings === getSettings() && who === identity(player)) { await reconcile(client, protocol, snapshot, ledger); await maintenance(client, protocol, config, player, { ...options, enabled, report }, snapshot); }
     }
-    if (!plan.actions.length) report({ label: '硅矿自动采集', skipped: true, reason: plan.reason || plan.notes.join('；') || plan.rows.filter(row => row.enabled).map(row => row.id + '：' + row.reason).join('；') || '未启用舰队' });
+    if (!plan.actions.length && (!retreatOnly || plan.hasMiningFleets)) {
+      report({ label: retreatOnly ? '盟战期间硅矿撤回' : '硅矿自动采集', skipped: true, reason: plan.reason || plan.notes.join('；') || plan.rows.filter(row => row.enabled).map(row => row.id + '：' + row.reason).join('；') || '未启用舰队' });
+    }
     return plan;
   } finally { reserveDispatch(client, 'silicon', []); active.delete(client); }
 }

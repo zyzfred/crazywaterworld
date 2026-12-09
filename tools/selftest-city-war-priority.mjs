@@ -93,7 +93,7 @@ try {
     multilateral(f);
     const snapshot = await read(f, settings), plan = planCityWar(snapshot, settings);
     assert.equal(snapshot.targets[0].alliedCount, null);
-    assert.equal(plan.actions.length, 0);
+    assert.deepEqual(plan.actions.map(a => a.cityId), [2, 2]);
     assert.deepEqual(plan.reservedFleetIds, ['1远征船', '2远征船']);
     assert.deepEqual(plan.reservedFleetIds, cityWarReservedFleets(snapshot, settings));
   });
@@ -107,7 +107,7 @@ try {
     };
     const snapshot = await read(f, settings), plan = planCityWar(snapshot, settings);
     assert.equal(snapshot.targets[0].transitCount, null);
-    assert.equal(plan.actions.length, 0);
+    assert.deepEqual(plan.actions.map(a => a.cityId), [2, 2]);
     assert.deepEqual(plan.reservedFleetIds, ['1远征船', '2远征船']);
   });
 
@@ -121,7 +121,7 @@ try {
     f.state.war.declarations.push({ attackGuildIdx: 8, defenceGuildIdx: 7, cityId: 3 });
     const snapshot = await read(f, settings), plan = planCityWar(snapshot, settings);
     assert(snapshot.targets.every(target => target.alliedCount === null));
-    assert.equal(plan.actions.length, 0);
+    assert.deepEqual(plan.actions.map(a => a.cityId), [2]);
     assert.deepEqual(plan.reservedFleetIds, ['1远征船', '2远征船']);
   });
 
@@ -240,9 +240,9 @@ try {
     assert.equal(result.usage.counters.piratePetrol ?? 0, 0);
   });
 
-  await check('完整挂机遇多联盟人数未知时等待，不派首杀且不扣汽油', async () => {
+  await check('完整挂机遇多盟同攻时派城战，不派首杀', async () => {
     const result = await dispatchRound({ unknownCounts: true });
-    assert.deepEqual(result.writes, []);
+    assert.deepEqual(result.writes.map(w => [w.name, w.body.cityId]), [['MoveFleetsToCityRequest', 2]]);
     assert.equal(result.usage.counters.piratePetrol ?? 0, 0);
     assert.equal(result.usage.uncertain, 0);
   });
@@ -289,10 +289,10 @@ try {
     assert.equal(result.usage.counters.piratePetrol, 300);
   });
 
-  await check('用户关闭时段预留后，未知城战目标不拦其它合法派遣', async () => {
+  await check('仅关闭预留仍按配置优先级出战，多盟同攻可派', async () => {
     const result = await dispatchRound({ unknownCounts: true, reserve: false });
-    assert.equal(result.writes.filter(row => row.name === 'ChallengePirateRequest').length, 1);
-    assert.equal(result.usage.counters.piratePetrol, 300);
+    assert.deepEqual(result.writes.map(w => w.name), ['MoveFleetsToCityRequest']);
+    assert.equal(result.usage.counters.piratePetrol ?? 0, 0);
   });
 } finally {
   Date.now = realNow;

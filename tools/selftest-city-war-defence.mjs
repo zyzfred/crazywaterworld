@@ -207,7 +207,7 @@ await check('攻守独立按各自名单及排队选城，旧排序选项不抢�
   assert.deepEqual((await plan(f, settings)).actions.map(step => [step.role, step.cityId]), [['attack', 2], ['defence', 3]]);
 });
 
-await check('人数未知时等待并继续预留各自职责舰队，数据恢复后按对应方向出征', async () => {
+await check('多盟进攻照常派，守城交战方身份不一致时仅守队等待', async () => {
   const { f, settings } = defenceFixture();
   f.state.war.declarations.push({ attackGuildIdx: 9, defenceGuildIdx: 8, cityId: 2 });
   f.state.cities.find(city => city.id === 3).battlePoints = [
@@ -216,11 +216,11 @@ await check('人数未知时等待并继续预留各自职责舰队，数据恢�
   settings.cityWar.targetPriority = 'original';
   settings.cityWar.defenceTargetPriority = 'fewestAllied';
   let preview = await plan(f, settings);
-  assert.deepEqual(preview.actions, []);
+  assert.deepEqual(preview.actions.map(step => step.role), ['attack']);
   assert.deepEqual(preview.reservedFleetIds, ['1远征船', '2远征船']);
   f.state.cities.find(city => city.id === 3).battlePoints = [];
   preview = await plan(f, settings);
-  assert.deepEqual(preview.actions.map(step => step.role), ['defence']);
+  assert.deepEqual(preview.actions.map(step => step.role), ['attack', 'defence']);
   assert.deepEqual(preview.reservedFleetIds, ['1远征船', '2远征船']);
 });
 

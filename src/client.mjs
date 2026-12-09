@@ -9,7 +9,7 @@ const MEMBER_REQUESTS = new Set([
   'GuildInfoRequest', 'GotGuildWelfarePackRequest', 'GuildAidListRequest', 'GuildCityInfoRequest',
   'GuildTechInfoRequest', 'UpgradeGuildTechRequest', 'GuildOrderRequest', 'TradeGuildRadarRequest', 'TradeCityReportRequest',
   'GuildAidHelpRequest', 'GuildAidAskRequest', 'MyGuildAidRequest', 'GotMyGuildAidRequest', 'GotGuildTitleRewardRequest',
-  'GuildMemberRequest', 'ChangeGuildMemberTitleRequest',
+  'GuildMemberRequest', 'GuildR2PageRequest', 'ChangeGuildMemberTitleRequest',
 ]);
 
 export const TICK_INTERVAL_MS = 1000;
@@ -269,8 +269,9 @@ export class GameClient extends EventEmitter {
 
   // 有一部分请求服务端没有配套的 *Response，成功时静默，失败时只推一条 PromptResponse。
   // 这类请求用 sendWatch：发送后守着 prompt 一小段时间，守到了就是被拒，没守到就当作成功。
-  sendWatch(name, body, { window = 350 } = {}) {
-    if (this.heldByRead()) return this.readGate.then(() => this.sendWatch(name, body, { window }));
+  sendWatch(name, body, { window = 350, beforeSend } = {}) {
+    if (this.heldByRead()) return this.readGate.then(() => this.sendWatch(name, body, { window, beforeSend }));
+    if (beforeSend && !beforeSend()) throw Object.assign(new Error('发送前授权已变化'), { notSent: true, request: name });
     const order = this.sendOrder;
     this.sendOrder += 1;
     const seq = this.send(name, body);

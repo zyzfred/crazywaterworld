@@ -109,14 +109,14 @@ try {
   await check('多联盟共同进攻不能用总数冒充本盟人数，未知不当0', async () => {
     const f = warFixture(), s = warForgeSettings();
     f.state.war.declarations.push({ cityId: 3, attackGuildIdx: 9, defenceGuildIdx: 8 });
-    const p = await warPlan(f, s); assert.equal(p.targets.find(t => t.id === 3).alliedCount, null); assert.equal(p.actions[0].cityId, 2); assert.match(p.notes.join(' '), /多联盟/);
-    f.state.cities[1].attackFleetNum = -1; const q = await warPlan(f, s); assert.equal(q.actions.length, 0); assert.match(q.notes.join(' '), /未确认/);
+    const p = await warPlan(f, s); assert.equal(p.targets.find(t => t.id === 3).alliedCount, null); assert.equal(p.actions[0].cityId, 3); assert.match(p.notes.join(' '), /多联盟/);
+    f.state.cities[1].attackFleetNum = -1; const q = await warPlan(f, s); assert(q.actions.length && q.actions.every(step => step.cityId === 3)); assert.match(q.notes.join(' '), /未确认/);
   });
-  await check('超过排队上限时等待，同队列时就近，已计划和在途队伍参与分流', async () => {
+  await check('所有队列超旧上限时也去人少的城，同队列时就近，已计划和在途队伍参与分流', async () => {
     const f = warFixture(), s = warForgeSettings();
     Object.assign(f.state.cities[1], { attackFleetNum: 30, priorityAtkFleetNum: 0 });
     Object.assign(f.state.cities[2], { attackFleetNum: 31, priorityAtkFleetNum: 0 });
-    let p = await warPlan(f, s); assert.equal(p.actions.length, 0);
+    let p = await warPlan(f, s); assert.deepEqual(p.actions.map(step => step.cityId), [2, 3]);
     Object.assign(f.state.cities[1], { attackFleetNum: 0, priorityAtkFleetNum: 0 });
     Object.assign(f.state.cities[2], { attackFleetNum: 0, priorityAtkFleetNum: 0 });
     p = await warPlan(f, s); assert.deepEqual(p.actions.map(a => a.cityId), [3, 2], '首队就近，次队计入计划队列后分流');
@@ -139,7 +139,7 @@ try {
     const f = warFixture(), s = warForgeSettings(); s.cityWar.fleetIds = ['1远征船']; let reads = 0;
     f.beforeRead = name => { if (name === 'WorldInfoRequest' && ++reads >= 2) f.state.cities[2].attackFleetNum = 100; };
     await runCityWar(f.client, f.protocol, f.config, f.player, { getSettings: () => s, ledger: ledger(), mapLoader: f.mapLoader });
-    assert.equal(f.client.writes.length, 0); assert.ok(reads >= 2);
+    assert.deepEqual(f.client.writes.map(w => [w.name, w.body.cityId]), [['MoveFleetsToCityRequest', 2]]); assert.ok(reads >= 2);
   });
   await check('新优先策略不绕过原生委任次数、汽油和时段限制', async () => {
     const f = warFixture(), s = warForgeSettings(); f.state.fleets.forEach(fleet => { fleet.autoFight.todayTimes = 0; });

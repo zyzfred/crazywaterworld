@@ -29,6 +29,7 @@ add('radar.runEnabled','联盟情报总开关','世界与挑战',{help:'统一�
 add('radar.enabled','联盟情报自动处理','世界与挑战',{gates:['radar.runEnabled'],help:'逐条领取已完成奖励，并用所选空闲舰队处理新情报。不会开启游戏原生月卡自动功能；消耗遵守情报预算。'});
 add('treasure.enabled','万吨巨轮自动参与','世界与挑战');
 add('cityWar.enabled','城战自动接续','世界与挑战');
+add('cityWar.exclusiveDuringWar','盟战期间独占调度','世界与挑战',{gates:['cityWar.enabled'],help:'开战后暂停其他舰队派遣，撤回可撤的采矿船。各队从系统返回的己城直接接战。'});
 add('cityWar.rewardDouble','城战奖励加倍','世界与挑战');
 add('fleetStation.enabled','舰队中心驻扎','世界与挑战');
 add('progression.enabled','推关与试炼总开关','世界与挑战',{help:'按统一配置自动挑战主线（闯关）和所选试炼。每轮继续推进，达到失败停止次数后本次挂机不再挑战该关；暂停后重新开始挂机可重试。扫荡仍按独立开关执行。'});
@@ -68,6 +69,7 @@ const idleModules = {
  'worldBoss.enabled':['世界','worldBoss','世界Boss首战'], 'radar.runEnabled':['世界','radar','联盟情报'],
  'treasure.enabled':['世界','treasure','万吨巨轮'], 'cityWar.enabled':['世界','cityWar','城战接续'],
  'fleetStation.enabled':['世界','fleet-station','舰队中心驻扎'],
+ 'cityWar.exclusiveDuringWar':['世界','cityWar','盟战期间独占调度'],
  'cityWar.rewardDouble':['世界','cityWar','城战奖励加倍'],
  'schedule.pirate':['世界','pirate-sweep','海盗日常扫荡'],
  'progression.enabled':['世界','progression','推关与试炼'],

@@ -309,11 +309,22 @@ export function loginSettingsPage() {
 
 export function guildPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
+    <div className="log-filter guild-tabs" role="tablist" aria-label="联盟功能">
+      <button type="button" id="guild-general-tab" role="tab" aria-selected="true" aria-controls="guild-general-panel">联盟事务</button>
+      <button type="button" id="guild-leader-tab" role="tab" aria-selected="false" tabIndex={-1} aria-controls="guild-leader-panel">盟主</button>
+    </div>
+    <div id="guild-general-panel" role="tabpanel" aria-labelledby="guild-general-tab" className="grid gap-3">
     <Panel title="联盟福利">
       <div className="bar"><Button id="guild-refresh" variant="outline">刷新联盟</Button></div>
       <div id="guild-view" className="progression-view" aria-live="polite" />
     </Panel>
     <Panel title="联盟求助"><div id="guild-aid-view" className="progression-view" /></Panel>
     <Panel title="联盟科技" help="当前角色的科技等级与加成。升级只执行一级，扣除对应科技点；发送前重新核对等级、阶段、前置科技和费用。"><div className="bar"><Button id="guild-tech-refresh" variant="outline" size="sm">刷新科技</Button></div><div id="guild-tech-view" className="progression-view" aria-live="polite" /></Panel>
+    </div>
+    <div id="guild-leader-panel" role="tabpanel" aria-labelledby="guild-leader-tab" hidden>
+      <Panel title="副盟主席位"><div className="bar"><span id="leader-role" className="heading-status">等待核对身份</span><Button id="leader-refresh" variant="outline" size="sm">刷新名单</Button></div>
+        <div id="leader-feedback" role="status" /><div id="leader-view" />
+      </Panel>
+    </div>
   </div>)
 }

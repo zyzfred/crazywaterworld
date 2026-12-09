@@ -37,6 +37,7 @@ export const operationLabels = {
   '/api/activities': '读取活动', '/api/pirates': '查看海盗首杀',
   '/api/pirates/hunt': '海盗首杀出征', '/api/trials': '查看试炼进度',
   '/api/equipment': '查看英雄装备', '/api/equipment/wear': '为英雄补齐装备', '/api/equipment/enhance': '强化英雄装备',
+  '/api/guild/leader': '管理联盟席位',
   '/api/guild': '查看联盟', '/api/guild/welfare': '领取联盟福利礼包',
   '/api/guild/aid/claim': '领取我的求助物资', '/api/logs/clear': '清空运行日志',
   '/api/guild/mutual': '查看单次互助状态', '/api/guild/mutual/options': '读取互助盟友与材料',

@@ -45,6 +45,8 @@ import { readHeroEquipment, equipHeroEmptySlots, enhanceHeroEquipment, uidText }
 import { readEquipmentCrafting, startEquipmentCraft, collectEquipmentCraft } from './equipment-crafting.mjs';
 import { readLineups, applyLineup } from './lineups.mjs';
 import { pirateBoard } from './pirate-board.mjs';
+import { createLeaderService, leaderScope, newLeaderState, surveyLeader, leaderActions } from './guild-leader.mjs';
+import { atomicJson, readJson } from './json-store.mjs';
 import { readGuild, readGuildMembers, claimGuildWelfare, claimMyGuildAid } from './guild.mjs';
 import { createGuildMutualTask, readMutualOptions, mutualOptions, loadMutualPreset, saveMutualPreset } from './guild-mutual.mjs';
 import { readFleetFormations, initializeFleetFormation } from './fleet-formation.mjs';
@@ -562,6 +564,60 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     return path.join(DATA_DIR, 'factory-report-' + encodeURIComponent(id) + '.json');
   }
 
+  // Timers and pushes only schedule work. During a long automation round its own
+  // writer can service a due lease at the next checkpoint, ahead of queued work.
+  function leaderFor(session) {
+    const client=session.client, player=session.player, scope=leaderScope(player);
+    const existing=session.leader;
+    if(existing?.alive())return existing;
+    existing?.dispose();
+    if(!client?.connected || !scope || session.paused || session.productionSyncRequired || closing)return null;
+    const generation=session.generation;
+    const alive=()=>!closing && session.client===client && client.connected && !session.paused && !session.productionSyncRequired &&
+      session.generation===generation && session.player===player && leaderScope(player)===scope;
+    const file=path.join(DATA_DIR,'guild-leader-'+createHash('sha256').update(session.id+'/'+scope).digest('hex')+'.json');
+    const state=readJson(file,null) ?? newLeaderState(session.preferences?.cityWar?.rewardCode);
+    const now=()=>Date.now()+(client.serverClockOffsetMs||0);
+    let timer=null, queued=false, due=Infinity, lastError='';
+    const service=createLeaderService({scope,state,now,alive,save:value=>atomicJson(file,value),
+      survey:()=>surveyLeader(client,player,scope,alive),...leaderActions(client,protocol),
+      chatType:protocol.ChatChannelType?.CHAT_GUILD,textType:protocol.ChatContentType?.TEXT,wake:()=>arm(0),report:note=>emit(session,'info','盟主管理 · '+note)});
+    function arm(ms) {
+      if(!alive() || !service.active())return;
+      due=Math.min(due,now()+ms); clearTimeout(timer);
+      if(queued)return;
+      timer=setTimeout(()=>{
+        if(!alive() || !service.active())return;
+        queued=true;
+        enqueue(session,checkpoint).catch(()=>{}).finally(()=>{queued=false;if(alive()&&service.active())arm(15000);});
+      },Math.max(0,due-now()));
+      timer.unref?.();
+    }
+    async function checkpoint(){
+      if(!alive() || !service.active() || now()<due)return;
+      due=Infinity;
+      try {await service.step();lastError='';}
+      catch(error){if(alive()){if(lastError!==error.message)emit(session,'warn','盟主轮换 · '+error.message);lastError=error.message;}}
+      if(alive() && service.active()){
+        const remaining=Object.values(state.leases).map(t=>t-now()).filter(n=>n>0);
+        arm(lastError?4000:Math.min(state.queue.length||state.transfer||Object.keys(state.pending).length||Object.keys(state.leases).length?3000:15000,...remaining));
+      }
+    }
+    const receive=({name,body})=>{
+      if(!alive())return;
+      try{
+        if(name==='SCGuildMemberTitleChange')service.authorityChanged(body.title);
+        else if(name==='SCChatReceive'||name==='SCBatchChatReceive')service.chat(name,body);
+      }catch(error){lastError=error.message;emit(session,'warn','盟主管理 · '+error.message);}
+    };
+    const dispose=()=>{clearTimeout(timer);client.off('message',receive);client.off('close',dispose);if(session.leader===entry)session.leader=null;};
+    const entry={scope,alive,service,checkpoint,dispose,view:(message)=>{
+      const v=service.view(message);if(lastError)v.note=[v.note,lastError].filter(Boolean).join(' · ');return v;
+    }};
+    session.leader=entry;client.on('message',receive);client.once('close',dispose);if(service.active())arm(0);
+    return entry;
+  }
+
   function wire(session, instance) {
     watchBasePushes(instance);
     watchProductionTimings(instance, loadConfigSafe);
@@ -633,7 +689,13 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       }
       if (session.client === instance && session.player) {
         if (name === 'SCJoinGuild') session.player.guildId = body.guildId;
-        if (name === 'SCLeaveGuild') session.player.guildId = 0;
+        if (name === 'SCLeaveGuild') {
+          if(session.leader?.alive()){
+            try{session.leader.service.authorityChanged(0);}catch(error){emit(session,'warn','离盟后轮换状态未能保存 · '+error.message);}
+            session.leader.dispose();
+          }
+          session.player.guildId=0;
+        }
       }
       // The loop keeps a reference to this login's player object. Update it in place
       // so crossing an unlock level takes effect without restarting the console.
@@ -1080,6 +1142,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     if (session.client !== client || session.generation !== generation || session.paused || !client.connected) {
       throw new Error('连接初始化期间已断开或取消');
     }
+    try {leaderFor(session);} catch(error){emit(session,'warn','盟主轮换未恢复 · '+error.message);}
     persistIdentity(account, session.player);
     const role = describeRole(session.player);
     emit(session, 'info', `已进入游戏：${role?.nickname ?? '未知角色'}（${role?.level ?? '?'} 级）`);
@@ -2656,6 +2719,20 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             schedule:work=>enqueue(session,work)};
         },state=>{if(state.reason!==lastReason){emit(session,'info','海盗首杀 · '+state.reason+'（已首杀'+state.wins+'级，本次汽油'+state.spent+'）');lastReason=state.reason;}},payload.maxFailures??1));return;
       }
+      if(route==='GET /api/guild/leader' || route==='POST /api/guild/leader'){
+        const {session}=scoped_(parsed), leader=leaderFor(session);
+        if(!leader)throw Error('请连接已加入联盟的角色并恢复托管');
+        if(req.method==='GET'){
+          if(!leader.service.ready || parsed.searchParams.get('refresh')==='1')await readJob(session,()=>leader.service.refresh());
+          json(leader.view());return;
+        }
+        const payload=jsonBody();needConfirm(payload);
+        if(payload.scope!==leader.scope)throw Error('所选角色或联盟已变化，请刷新');
+        // Immediately revoke local permission, including while an earlier survey is awaiting I/O.
+        if(payload.action==='enable' && payload.value===false)leader.service.cancel();
+        const revision=leader.service.revision;
+        json(await enqueue(session,()=>leader.service.command(payload,revision),'盟主管理'));return;
+      }
       if (route === 'GET /api/guild/mutual') { json(mutualView(scoped_(parsed).session)); return; }
       if (route === 'POST /api/guild/mutual/preset') {
         const {account}=scoped_(parsed);
@@ -3127,6 +3204,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           isEnabled: key => loop.tasks[key] === true,
           getFishingGoldReserve: () => loop.fishingGoldReserve,
           getCompassSpinCount: () => loop.compassSpinCount,
+          onGuildLeaderCheckpoint: () => session.leader?.checkpoint(),
           isStageBusy: () => session.stages.view().running,
           isTrialBusy: id => session.trials.get(id)?.view().running === true,
           isPirateBusy: () => session.pirateAdvance.view().running,

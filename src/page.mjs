@@ -4,6 +4,7 @@ import { operationLabels } from './operation-labels.mjs';
 import { chrome, journal, dialogs, templates, giftCodesPage, overviewPage, manualPage, inventoryPage, heroesPage, dailiesPage, guildPage, activitiesPage, accountPage, loginSettingsPage, idlePanel, stagePanel, settingsPage } from './ui/dist/console.mjs';
 const componentCss = readFileSync(new URL('./ui/dist/theme.css', import.meta.url), 'utf8');
 const consoleCss = readFileSync(new URL('./console.css', import.meta.url), 'utf8');
+const guildLeaderScript = readFileSync(new URL('./ui/guild-leader.js', import.meta.url), 'utf8');
 const progressionScript = readFileSync(new URL('./ui/progression.js', import.meta.url), 'utf8');
 const settingsScript = readFileSync(new URL('./settings-ui.js', import.meta.url), 'utf8');
 const activitiesScript = readFileSync(new URL('./ui/activities.js', import.meta.url), 'utf8');
@@ -480,6 +481,7 @@ function renderAccountSelect() {
   $('account-pause').disabled = !current;
   $('account-pause').textContent = snapshot.paused || (snapshot.loginBlocked && !snapshot.reconnecting) ? '恢复托管' : '暂停托管';
   $('account-pause').title = snapshot.paused || (snapshot.loginBlocked && !snapshot.reconnecting) ? '允许控制台重新连接游戏' : '断开游戏连接，方便自行上号';
+  syncLeaderAccount();
   paintConnection();
   $('connect').disabled = snapshot.paused || snapshot.reconnecting || snapshot.connected || !accounts.length;
   $('disconnect').disabled = !snapshot.connected && !snapshot.reconnecting;
@@ -1797,6 +1799,7 @@ ${phoneLoginScript}
 
 // ---- 启动 ------------------------------------------------------------------
 ${progressionScript}
+${guildLeaderScript}
 ${helpTipsScript}
 ${mapMotionPosition.toString()}
 ${worldMapScript}

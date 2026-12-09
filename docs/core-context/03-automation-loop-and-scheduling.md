@@ -36,7 +36,7 @@ flowchart TD
 
   P11["11. 联盟扩展与超凡英雄 (checkExtended)\nrunAllianceAutomation(募兵/互助/福利/科技) · serviceGuildShips · serviceGuildForts\nrunHeroRaidAutomation(超凡英雄挑战/订单/转盘/领奖)"] --> P12
 
-  P12["12. 舰队统一调度 (checkDispatch)\n服务端核销 → 战后满修 → 城战预留 → 按优先级安排任务\n最后检查空闲舰队中心驻扎"] --> End(["主轮结束\nonRound(summary) -> 进入轮间多时钟睡眠"])
+  P12["12. 舰队统一调度 (checkDispatch)\n服务端核销 → 战后满修 → 城战预留 → 按优先级安排任务\n非城战时段再检查空闲舰队中心驻扎"] --> End(["主轮结束\nonRound(summary) -> 进入轮间多时钟睡眠"])
 ```
 
 ---
@@ -122,3 +122,8 @@ flowchart LR
 | `loop.heroes && heroes.enabled` | `heroGrowth` | 恢复原英雄成长 |
 | `alliance.enabled` | `guildOrders`, `guildAidHelp`, `guildWelfare`（开启 `alliance.mutual` 同时接管 `guildAidCollect`） | 恢复原独立联盟开关 |
 | `progression.enabled` + `progression.mainline` | 原 `schedule.stageAuto` 已版本迁移至 `progression.mainline` | 统一由 `challenge-automation.mjs` 管理 |
+
+
+## 盟主席位轮换
+
+盟主管理独立于挂机总开关。每个连接使用一个 `guild-leader.mjs` 消费者，按账号、区服、角色及联盟持久化候补队列、指挥、截止时间与待回读写操作。实时联盟聊天只入队并唤醒。后台定时器进入账号的 `enqueue`，长挂机轮次在持有同一写队列的检查点也能回收过期席位。每次任免前重新读取成员分组、R2 分页与本人联盟身份，满 60 秒仍在位的轮换副盟主直接降至 R2，指挥免计时。提交后用职级回读确认。断线不能写入，连接恢复后使用原截止时间优先处理逾期成员。
