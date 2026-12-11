@@ -1,6 +1,6 @@
 {
   "name": "crazywaterworld",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "微信小游戏《疯狂水世界》协议侧挂机工具：直连游戏网关完成日常/任务/英雄/海面循环，附本地网页控制台",
   "type": "module",
   "main": "src/app.mjs",

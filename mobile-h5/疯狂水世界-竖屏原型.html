@@ -1,0 +1,5183 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#4e8dc5" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>疯狂水世界 · 游戏管家</title>
+    <link rel="icon" href="data:image/png;base64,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" />
+    <style>
+:root {
+  --ocean: #4e8dc5;
+  --deep: #275b8c;
+  --ink: #211b58;
+  --ink2: #403965;
+  --paper: #f5efda;
+  --cream: #fffbef;
+  --white: #fffdf5;
+  --bluewash: #dce8eb;
+  --signal: #ffd743;
+  --pink: #f75375;
+  --mint: #63cfb3;
+  --muted: #5c5a70;
+  --line: #d7cfb7;
+  --softline: #e1dac4;
+  --error: #903348;
+  --green: #256653;
+  --r: 12px;
+  --side: clamp(16px, 5.25vw, 25px);
+  --shell: 460px;
+  color-scheme: light;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+  color: var(--ink);
+  background: #dce7e8;
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  min-height: 100%;
+  scroll-padding-bottom: 96px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: #dce7e8;
+  background-image: radial-gradient(#9dafbb70 0.85px, transparent 0.85px);
+  background-size: 10px 10px;
+  font-size: 15px;
+  line-height: 1.48;
+  font-variant-numeric: tabular-nums;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+[hidden] {
+  display: none !important;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  appearance: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+a,
+button,
+input,
+label,
+summary {
+  touch-action: manipulation;
+}
+:where(button, a, input, summary, select):focus-visible {
+  outline: 3px solid var(--deep);
+  outline-offset: 3px;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.53;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ol,
+ul,
+dl,
+dt,
+dd {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+  line-height: 1.25;
+}
+h2 {
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+h3 {
+  font-size: 17px;
+}
+p {
+  overflow-wrap: anywhere;
+}
+svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+.sr-only,
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.skip:focus {
+  position: fixed;
+  left: 8px;
+  top: 8px;
+  z-index: 20;
+  background: var(--cream);
+  padding: 10px;
+}
+.shell {
+  max-width: var(--shell);
+  margin: 0 auto;
+  min-height: 100dvh;
+  background: var(--paper);
+  position: relative;
+}
+@media (min-width: 520px) {
+  .shell {
+    border-inline: 2px solid var(--ink);
+    box-shadow:
+      0 0 0 6px #e7f0ef80,
+      0 12px 40px #25375430;
+  }
+}
+#mast {
+  background: var(--ocean);
+  color: var(--ink);
+  border-bottom: 3px solid var(--ink);
+  position: relative;
+  padding-top: env(safe-area-inset-top);
+}
+#mast.light {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.topline {
+  min-height: 65px;
+  padding: 8px var(--side);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.topline .top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.brand,
+.role-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 44px;
+  font-weight: 790;
+  letter-spacing: -0.03em;
+}
+.brand img,
+.role-switch img {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.role-switch {
+  text-align: left;
+}
+.role-switch .role-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+.role-switch svg {
+  width: 16px;
+  height: 16px;
+}
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 10px;
+}
+.icon-button:hover,
+.back:hover,
+.role-switch:hover {
+  background: #ffffff2b;
+}
+.icon-button:active,
+.back:active {
+  background: #211b5814;
+}
+.topline .account-ico {
+  border: 2px solid var(--ink);
+  background: #d4e7ee;
+  box-shadow: 0 2px 0 var(--ink);
+  border-radius: 11px;
+  width: 40px;
+  height: 38px;
+  position: relative;
+}
+.topline .account-ico:after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.back {
+  min-width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  margin-left: -8px;
+}
+.top-title {
+  font-weight: 750;
+  font-size: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mast-body {
+  padding: 2px var(--side) 20px;
+  position: relative;
+  isolation: isolate;
+}
+.mast-body:after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: 44%;
+  height: 14px;
+  opacity: 0.21;
+  background: repeating-linear-gradient(125deg, transparent 0 9px, #204f78 9px 12px);
+  clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%);
+}
+.mast-body h1 {
+  font-size: clamp(31px, 8vw, 40px);
+  letter-spacing: -0.065em;
+  font-weight: 860;
+  color: var(--cream);
+  text-shadow: 0 2px 0 var(--ink);
+}
+.mast-row {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--deep);
+  color: var(--white);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.stamp svg {
+  width: 13px;
+  height: 13px;
+}
+.mast-note {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #172c51;
+  font-weight: 600;
+}
+#mast:not(.light) :is(.brand, .role-switch, .mast-note, .demo-label, .login-hero p) {
+  color: #16163a;
+}
+.demo-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: #19314e;
+  border: 1px solid #29487170;
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+#content {
+  outline: none;
+  padding: 20px var(--side) calc(33px + env(safe-area-inset-bottom));
+  min-height: 48vh;
+}
+.shell.with-nav #content {
+  padding-bottom: calc(99px + env(safe-area-inset-bottom));
+}
+#dock {
+  position: fixed;
+  z-index: 5;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, var(--shell));
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
+  background: var(--cream);
+  border-top: 2px solid var(--ink);
+}
+@media (min-width: 520px) {
+  #dock {
+    border-inline: 2px solid var(--ink);
+  }
+}
+#dock a {
+  min-height: 49px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 14px;
+  border-radius: 8px;
+  font-weight: 680;
+}
+#dock a[aria-current='page'] {
+  background: var(--bluewash);
+  color: var(--ink);
+}
+#dock a[aria-current='page'] svg {
+  stroke-width: 2.3;
+}
+.section + .section {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 11px;
+  min-height: 25px;
+}
+.section-head h2,
+.section-head h3 {
+  font-size: 18px;
+  font-weight: 800;
+}
+.section-head .count,
+.count {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.help,
+.sub,
+.meta,
+.fine {
+  color: var(--muted);
+}
+.sub {
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.meta {
+  font-size: 13px;
+}
+.fine {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.issue {
+  border-left: 4px solid var(--ocean);
+  padding: 2px 0 5px 14px;
+  margin: 13px 0 0;
+}
+.issue + .issue {
+  margin-top: 20px;
+}
+.issue h3 {
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  margin: 4px 0 12px;
+}
+.issue .sub {
+  margin: -6px 0 12px;
+}
+.eyeline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.eyeline svg {
+  width: 16px;
+  height: 16px;
+}
+.primary,
+.secondary,
+.danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 45px;
+  max-width: 100%;
+  padding: 9px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--signal);
+  box-shadow: 0 3px 0 var(--ink);
+  color: var(--ink);
+  font-weight: 740;
+  text-align: center;
+  line-height: 1.35;
+}
+.primary:hover {
+  background: #ffe266;
+}
+.secondary {
+  background: var(--cream);
+  box-shadow: 0 2px 0 var(--ink);
+}
+.danger {
+  background: #ffe2dd;
+  color: var(--error);
+  border-color: var(--error);
+  box-shadow: 0 2px 0 var(--error);
+}
+.primary:active,
+.secondary:active,
+.danger:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 currentColor;
+}
+.primary svg,
+.secondary svg,
+.danger svg {
+  width: 17px;
+  height: 17px;
+}
+.full {
+  width: 100%;
+}
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 3px 1px;
+  color: var(--deep);
+  font-size: 14px;
+  font-weight: 680;
+}
+.text-button svg {
+  width: 16px;
+  height: 16px;
+}
+.stack {
+  display: grid;
+  gap: 14px;
+}
+.stack.tight {
+  gap: 9px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 17px;
+}
+.actions .full {
+  flex-basis: 100%;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  min-height: 57px;
+  padding: 10px 0;
+  line-height: 1.38;
+  text-align: left;
+}
+.row + .row,
+.rows > div + div {
+  border-top: 1px solid var(--softline);
+}
+a.row:hover,
+button.row:hover {
+  color: var(--deep);
+}
+.row-main {
+  min-width: 0;
+  flex: 1;
+}
+.row-main strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.row-main small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.row .suffix {
+  text-align: right;
+  max-width: 44%;
+  font-size: 13px;
+  color: var(--muted);
+}
+.row .chev {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.tile {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--bluewash);
+  color: var(--ink);
+}
+.tile svg {
+  width: 19px;
+  height: 19px;
+}
+.tile.sun {
+  background: #f5e3a2;
+}
+.tile.green {
+  background: #c7e6db;
+}
+.empty {
+  display: flex;
+  gap: 12px;
+  align-items: start;
+  padding: 8px 0 11px;
+}
+.empty strong {
+  font-size: 16px;
+  display: block;
+}
+.empty p {
+  margin-top: 3px;
+}
+.notice {
+  padding: 12px 14px;
+  background: var(--bluewash);
+  border-left: 3px solid var(--deep);
+  border-radius: 0 7px 7px 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.notice.warn {
+  background: #f7e9c3;
+  border-color: #8d661b;
+}
+.notice.ok {
+  background: #deeadb;
+  border-color: var(--green);
+}
+.notice.error,
+.error {
+  color: var(--error);
+}
+.error {
+  font-size: 13px;
+  margin: 5px 0;
+  min-height: 0;
+}
+.error:empty,
+.live:empty {
+  display: none;
+}
+.record {
+  display: grid;
+  grid-template-columns: 45px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 9px 0;
+  font-size: 14px;
+}
+.record time {
+  font-size: 12px;
+  color: var(--muted);
+}
+.record + .record {
+  border-top: 1px solid var(--softline);
+}
+.field {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 670;
+}
+input[type='email'],
+input[type='text'],
+input[type='number'],
+input[type='search'],
+select {
+  width: 100%;
+  min-width: 0;
+  min-height: 47px;
+  border: 1.5px solid var(--ink);
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 16px;
+}
+input::placeholder {
+  color: #777286;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--deep);
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.form {
+  display: grid;
+  gap: 17px;
+  margin-top: 20px;
+}
+.page-title {
+  font-size: 27px;
+  letter-spacing: -0.055em;
+  font-weight: 820;
+}
+.card {
+  background: var(--cream);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r);
+  padding: 15px;
+}
+.card + .card {
+  margin-top: 12px;
+}
+.choice {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 11px;
+  min-height: 61px;
+  width: 100%;
+  background: var(--cream);
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.choice + .choice {
+  margin-top: 8px;
+}
+.choice:has(input:checked) {
+  border-color: var(--ink);
+  background: #f1ebd0;
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+.choice:has(input:disabled) {
+  opacity: 0.62;
+}
+.choice input {
+  margin: 0;
+}
+.choice .row-main strong {
+  font-size: 15px;
+}
+.steps {
+  display: flex;
+  list-style: none;
+  gap: 0;
+  padding: 0;
+  margin: 0 0 17px;
+}
+.steps li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.steps li:not(:last-child):after {
+  content: '';
+  height: 1px;
+  background: var(--line);
+  margin: 0 6px;
+  flex: 1;
+}
+.steps b {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  background: #e3dcc8;
+  border-radius: 50%;
+  font-size: 11px;
+}
+.steps [aria-current='step'] {
+  color: var(--ink);
+  font-weight: 730;
+}
+.steps [aria-current='step'] b {
+  background: var(--ocean);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+.login-hero {
+  background: var(--ocean);
+  padding: 15px var(--side) 25px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.login-hero h1 {
+  position: relative;
+  font-size: clamp(34px, 9vw, 43px);
+  letter-spacing: -0.07em;
+  color: var(--cream);
+  font-weight: 850;
+  text-shadow: 0 2px 0 var(--ink);
+}
+.login-hero p {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e3650;
+}
+.login-hero:after {
+  content: '';
+  position: absolute;
+  right: -28px;
+  bottom: -42px;
+  z-index: -1;
+  width: 146px;
+  height: 146px;
+  opacity: 0.19;
+  background: url(data:image/png;base64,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) center/contain no-repeat;
+  transform: rotate(-14deg);
+}
+.login-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sample-link {
+  margin: 24px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+}
+.sample-link a {
+  justify-content: space-between;
+  width: 100%;
+}
+.code-info {
+  font-size: 13px;
+  color: var(--deep);
+  background: var(--bluewash);
+  padding: 9px 12px;
+  border-radius: 8px;
+}
+.code-info b {
+  letter-spacing: 0.12em;
+  font-size: 15px;
+}
+.inline-fields {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+}
+.inline-fields .field {
+  flex: 1;
+}
+.group-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.group-link {
+  min-height: 66px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+}
+.group-link strong {
+  font-size: 14px;
+  display: block;
+}
+.group-link small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.group-link:hover {
+  border-color: var(--deep);
+}
+.searchbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--cream);
+  border: 1px solid var(--ink);
+  border-radius: 9px;
+  padding: 0 10px;
+}
+.searchbox svg {
+  width: 17px;
+}
+.searchbox input[type='search'] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding-inline: 2px;
+}
+details {
+  margin: 7px 0;
+}
+summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 46px;
+  font-weight: 700;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary:after {
+  content: '';
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  display: inline-block;
+  padding: 3px;
+  transform: rotate(45deg);
+  margin: 0 4px 4px 10px;
+}
+details[open] > summary:after {
+  transform: rotate(225deg);
+  margin: 4px 4px 0 10px;
+}
+.details-row {
+  border-block-end: 1px solid var(--line);
+  padding-bottom: 3px;
+}
+.subset {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.subset li {
+  padding: 8px 0;
+  border-top: 1px solid var(--softline);
+  font-size: 14px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--bluewash);
+}
+.data-list {
+  margin: 8px 0 2px;
+}
+.data-list > div {
+  min-height: 41px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--softline);
+}
+.data-list dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+.data-list dd {
+  text-align: right;
+  font-weight: 650;
+}
+.numeric {
+  font-size: 36px;
+  letter-spacing: -0.065em;
+  font-weight: 840;
+  line-height: 1.15;
+}
+.numeric small {
+  font-size: 14px;
+  letter-spacing: 0;
+  margin-left: 4px;
+  font-weight: 650;
+}
+.bill-top {
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--ink);
+  padding: 17px;
+  display: grid;
+  gap: 9px;
+}
+.bill-top .eyeline {
+  color: var(--deep);
+}
+.pct {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 7px;
+  align-items: center;
+}
+.pct button {
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--cream);
+  width: 44px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+}
+.pct input {
+  text-align: center;
+  font-weight: 750;
+}
+.inline-setting {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 51px;
+  cursor: pointer;
+}
+.inline-setting + .inline-setting {
+  border-top: 1px solid var(--softline);
+}
+.inline-setting span {
+  font-size: 14px;
+}
+#sheet {
+  max-width: min(calc(100% - 12px), 448px);
+  width: 100%;
+  max-height: 82dvh;
+  margin: auto auto 4px;
+  padding: 0 18px calc(18px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border: 2px solid var(--ink);
+  border-radius: 18px 18px 12px 12px;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+#sheet::backdrop {
+  background: #14143469;
+}
+.sheet-grip {
+  width: 38px;
+  height: 4px;
+  margin: 8px auto 4px;
+  border-radius: 9px;
+  background: var(--line);
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.sheet-head h2 {
+  font-size: 20px;
+}
+#toast {
+  position: fixed;
+  z-index: 9;
+  bottom: calc(79px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(90vw, 407px);
+  padding: 9px 14px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--cream);
+  font-size: 14px;
+  text-align: center;
+  box-shadow: 0 3px 10px #211b5830;
+}
+.tick-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mint);
+  border: 1px solid var(--ink);
+}
+@media (max-width: 350px) {
+  .topline {
+    gap: 6px;
+  }
+  .role-switch .role-text {
+    max-width: 162px;
+  }
+  .group-grid {
+    gap: 6px;
+  }
+  .group-link {
+    gap: 6px;
+    padding: 8px;
+  }
+  .group-link .tile {
+    width: 28px;
+    height: 28px;
+  }
+  .row {
+    gap: 8px;
+  }
+  .row .suffix {
+    max-width: 38%;
+  }
+  .stamp {
+    padding-inline: 5px;
+  }
+}
+@media (pointer: coarse) {
+  .chip {
+    min-height: 44px;
+  }
+  .choice {
+    min-height: 60px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .primary,
+  .secondary,
+  .danger {
+    transition:
+      transform 0.13s ease,
+      box-shadow 0.13s ease;
+  }
+  .sheet-grip {
+    transition: opacity 0.15s;
+  }
+}
+@media print {
+  #dock,
+  .skip,
+  #toast,
+  dialog {
+    display: none !important;
+  }
+  .shell {
+    max-width: 100%;
+    box-shadow: none;
+    border: 0;
+  }
+}
+
+</style>
+
+  </head>
+  <body>
+    <a class="skip" href="#content">跳到正文</a>
+    <div class="shell">
+      <header id="mast"></header>
+      <main id="content" tabindex="-1"></main>
+      <nav id="dock" aria-label="主导航" hidden></nav>
+    </div>
+    <dialog id="sheet" aria-labelledby="sheet-title">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="sheet-title"></h2>
+        <button
+          class="icon-button"
+          type="button"
+          data-act="close-sheet"
+          aria-label="关闭弹层"
+        ></button>
+      </div>
+      <div id="sheet-body"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+    <noscript>请开启 JavaScript 以使用此离线交互原型。</noscript>
+  <script>
+/* Lucide icons.
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+window.HarborIcons = {
+  swords:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-swords" aria-hidden="true" focusable="false"><path d="m13 19 6-6"></path><path d="M14.5 17.5 3.586 6.586A2 2 0 013 5.172V3h2.172a2 2 0 011.414.586L17.5 14.5"></path><path d="m14.828 6.172 2.586-2.586A2 2 0 0118.828 3H21v2.172a2 2 0 01-.586 1.414l-2.586 2.586"></path><path d="m16 16 4 4"></path><path d="m19 21 2-2"></path><path d="m5 14 4 4"></path><path d="m5 21-2-2"></path><path d="M7.5 16.5 4 20"></path></svg>',
+  factory:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-factory" aria-hidden="true" focusable="false"><path d="M12 16h.01"></path><path d="M16 16h.01"></path><path d="M3 19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a.5.5 0 0 0-.769-.422l-4.462 2.844A.5.5 0 0 1 15 10.5v-2a.5.5 0 0 0-.769-.422L9.77 10.922A.5.5 0 0 1 9 10.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"></path><path d="M8 16h.01"></path></svg>',
+  ship: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ship" aria-hidden="true" focusable="false"><path d="M12 2v2"></path><path d="M12 9.189V13"></path><path d="M19 12V6a2 2 0 00-2-2H7a2 2 0 00-2 2v6"></path><path d="M19.38 19A11.6 11.6 0 0021 13l-8.188-3.639a2 2 0 00-1.624 0L3 13.001a11.6 11.6 0 002.81 7.76"></path><path d="M2 20c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path></svg>',
+  shield:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path></svg>',
+  flag: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-flag" aria-hidden="true" focusable="false"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"></path></svg>',
+  calendar:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar" aria-hidden="true" focusable="false"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path></svg>',
+  package:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-package" aria-hidden="true" focusable="false"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"></path><path d="M12 22V12"></path><polyline points="3.29 7 12 12 20.71 7"></polyline><path d="m7.5 4.27 9 5.15"></path></svg>',
+  settings:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true" focusable="false"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+  trophy:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trophy" aria-hidden="true" focusable="false"><path d="M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2"></path><path d="M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2"></path><path d="M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3"></path><path d="M4 22h16"></path><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"></path><path d="M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3"></path></svg>',
+  compass:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-compass" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"></path></svg>',
+  'ship-wheel':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ship-wheel" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"></circle><path d="M12 2v7.5"></path><path d="m19 5-5.23 5.23"></path><path d="M22 12h-7.5"></path><path d="m19 19-5.23-5.23"></path><path d="M12 14.5V22"></path><path d="M10.23 13.77 5 19"></path><path d="M9.5 12H2"></path><path d="M10.23 10.23 5 5"></path><circle cx="12" cy="12" r="2.5"></circle></svg>',
+  workflow:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-workflow" aria-hidden="true" focusable="false"><rect width="8" height="8" x="3" y="3" rx="2"></rect><path d="M7 11v4a2 2 0 0 0 2 2h4"></path><rect width="8" height="8" x="13" y="13" rx="2"></rect></svg>',
+  map: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-map" aria-hidden="true" focusable="false"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"></path><path d="M15 5.764v15"></path><path d="M9 3.236v15"></path></svg>',
+  'chart-no-axes-column-increasing':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-no-axes-column-increasing lucide-bar-chart" aria-hidden="true" focusable="false"><path d="M5 21v-6"></path><path d="M12 21V9"></path><path d="M19 21V3"></path></svg>',
+  backpack:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-backpack" aria-hidden="true" focusable="false"><path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"></path><path d="M8 10h8"></path><path d="M8 18h8"></path><path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6"></path><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path></svg>',
+  crown:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-crown" aria-hidden="true" focusable="false"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"></path><path d="M5 21h14"></path></svg>',
+  fish: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-fish" aria-hidden="true" focusable="false"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"></path><path d="M18 12v.5"></path><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"></path><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"></path><path d="M10.46 7.26C10.2 5.88 9.17 4.24 8 3h5.8a2 2 0 0 1 1.98 1.67l.23 1.4"></path><path d="m16.01 17.93-.23 1.4A2 2 0 0 1 13.8 21H9.5a5.96 5.96 0 0 0 1.49-3.98"></path></svg>',
+  archive:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-archive" aria-hidden="true" focusable="false"><rect width="20" height="5" x="2" y="3" rx="1"></rect><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg>',
+  'list-checks':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-checks" aria-hidden="true" focusable="false"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></svg>',
+  'rotate-cw':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-cw" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>',
+  'scroll-text':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-scroll-text" aria-hidden="true" focusable="false"><path d="M15 12h-5"></path><path d="M15 8h-5"></path><path d="M19 17V5a2 2 0 0 0-2-2H4"></path><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"></path></svg>',
+  sprout:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sprout" aria-hidden="true" focusable="false"><path d="M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3"></path><path d="M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4"></path><path d="M5 21h14"></path></svg>',
+  gem: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-gem" aria-hidden="true" focusable="false"><path d="M10.5 3 8 9l4 13 4-13-2.5-6"></path><path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z"></path><path d="M2 9h20"></path></svg>',
+  house:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house lucide-home" aria-hidden="true" focusable="false"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>',
+  'circle-user-round':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-user-round lucide-user-circle-2" aria-hidden="true" focusable="false"><path d="M17.925 20.056a6 6 0 0 0-11.851.001"></path><circle cx="12" cy="11" r="4"></circle><circle cx="12" cy="12" r="10"></circle></svg>',
+  wallet:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wallet" aria-hidden="true" focusable="false"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg>',
+  'chevron-down':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"></path></svg>',
+  'chevron-right':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"></path></svg>',
+  'arrow-right':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true" focusable="false"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>',
+  'arrow-left':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>',
+  'circle-check':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check lucide-check-circle-2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="m16 9-5.5 5.5L8 12"></path></svg>',
+  check:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"></path></svg>',
+  plus: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true" focusable="false"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>',
+  play: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play" aria-hidden="true" focusable="false"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></svg>',
+  pause:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pause" aria-hidden="true" focusable="false"><rect x="14" y="3" width="5" height="18" rx="1"></rect><rect x="5" y="3" width="5" height="18" rx="1"></rect></svg>',
+  mail: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-mail" aria-hidden="true" focusable="false"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"></path><rect x="2" y="4" width="20" height="16" rx="2"></rect></svg>',
+  'clock-3':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clock-3" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6h4"></path></svg>',
+  'refresh-ccw':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-ccw" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>',
+  'log-out':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-log-out" aria-hidden="true" focusable="false"><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path></svg>',
+  'chevrons-up-down':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevrons-up-down" aria-hidden="true" focusable="false"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></svg>',
+  search:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true" focusable="false"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>',
+  'sliders-horizontal':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sliders-horizontal" aria-hidden="true" focusable="false"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>',
+  radio:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-radio" aria-hidden="true" focusable="false"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"></path><path d="M19.075 4.933a10 10 0 0 1 0 14.134"></path><path d="M4.925 19.067a10 10 0 0 1 0-14.134"></path><path d="M7.753 16.239a6 6 0 0 1 0-8.478"></path><circle cx="12" cy="12" r="2"></circle></svg>',
+  x: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true" focusable="false"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>',
+  receipt:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-receipt" aria-hidden="true" focusable="false"><path d="M12 17V7"></path><path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8"></path><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"></path></svg>',
+  ticket:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ticket" aria-hidden="true" focusable="false"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"></path><path d="M13 5v2"></path><path d="M13 17v2"></path><path d="M13 11v2"></path></svg>',
+  info: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>',
+  'wifi-off':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wifi-off" aria-hidden="true" focusable="false"><path d="M12 20h.01"></path><path d="M8.5 16.429a5 5 0 0 1 7 0"></path><path d="M5 12.859a10 10 0 0 1 5.17-2.69"></path><path d="M19 12.859a10 10 0 0 0-2.007-1.523"></path><path d="M2 8.82a15 15 0 0 1 4.177-2.643"></path><path d="M22 8.82a15 15 0 0 0-11.288-3.764"></path><path d="m2 2 20 20"></path></svg>',
+  timer:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-timer" aria-hidden="true" focusable="false"><line x1="10" x2="14" y1="2" y2="2"></line><line x1="12" x2="15" y1="14" y2="11"></line><circle cx="12" cy="14" r="8"></circle></svg>',
+  plug: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plug" aria-hidden="true" focusable="false"><path d="M12 22v-5"></path><path d="M15 8V2"></path><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"></path><path d="M9 8V2"></path></svg>',
+  smartphone:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone" aria-hidden="true" focusable="false"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path></svg>',
+  'message-circle':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-message-circle" aria-hidden="true" focusable="false"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"></path></svg>',
+  'music-2':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eighth-note lucide-music-2" aria-hidden="true" focusable="false"><path d="m19 6-5.2-3.9a.5.5 0 0 0-.8.4V18"></path><circle cx="9" cy="18" r="4"></circle></svg>',
+  'badge-check':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-badge-check lucide-verified" aria-hidden="true" focusable="false"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m16 9-5.5 5.5L8 12"></path></svg>',
+  'square-pen':
+    '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-pen lucide-pen-box lucide-edit lucide-pen-square" aria-hidden="true" focusable="false"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></svg>',
+};
+
+</script>
+<script>
+// v0.0.3 (9b4da97) 的页面、静态配置和已声明任务。只含界面目录。
+window.HarborCatalog = {
+  groups: {
+    challenge: {
+      title: '挑战赛场',
+      icon: 'swords',
+    },
+    base: {
+      title: '基地经营',
+      icon: 'factory',
+    },
+    world: {
+      title: '世界与舰队',
+      icon: 'ship',
+    },
+    growth: {
+      title: '英雄与装备',
+      icon: 'shield',
+    },
+    guild: {
+      title: '联盟事务',
+      icon: 'flag',
+    },
+    event: {
+      title: '活动与日常',
+      icon: 'calendar',
+    },
+    storage: {
+      title: '仓库与福利',
+      icon: 'package',
+    },
+    system: {
+      title: '账号与工具',
+      icon: 'settings',
+    },
+  },
+  entries: [
+    {
+      id: 'status',
+      group: 'system',
+      title: '运行概览',
+      blurb: '按功能查找当前角色的托管状态、条件和待处理事项。',
+      origins: ['总览／运行概览'],
+      refs: ['src/ui/pages.tsx:34'],
+      actions: ['查找运行状态', '已开启、异常与全部项目', '当前进度与条件', '战后舰队维修'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'settings',
+    },
+    {
+      id: 'arena',
+      group: 'challenge',
+      title: '竞技场',
+      blurb: '查看冲榜安排，在赛况旁调整对手战力上限。',
+      origins: ['挑战／竞技场', '游戏配置／竞技场'],
+      refs: ['src/ui/console.tsx:68', 'src/settings-ui.js:417'],
+      actions: [
+        '日常挑战',
+        '结算冲榜',
+        '对手战力上限',
+        '冲榜前名次与耗券',
+        '购买一张挑战券',
+        '核对购券结果',
+      ],
+      fields: ['对手战力上限', '竞技场挑战', '竞技场结算冲榜', '日常挑战', '23:40 结算冲榜'],
+      aliases: [],
+      managed: true,
+      selectable: true,
+      icon: 'trophy',
+    },
+    {
+      id: 'league',
+      group: 'challenge',
+      title: '跨服积分赛',
+      blurb: '看赛果、查对位，管理多队阵容和周日目标。',
+      origins: ['挑战／跨服积分赛'],
+      refs: ['src/ui/league.tsx:13'],
+      actions: [
+        '比赛状态与挑战券',
+        '阵容与出战顺序',
+        'SVG 站位与移位换位',
+        '海兽跨队转移',
+        '读取对手与对位预览',
+        '消耗一张券挑战',
+        '单张购券与购券核对',
+        '常规冲榜与周日升保降',
+        '核对上一场',
+        '挑战战报',
+      ],
+      fields: [
+        '积分赛累计收集',
+        '积分赛战令奖励',
+        '常规自动冲榜',
+        '周日升段、保段与降段',
+        '周日开始时间',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: true,
+      icon: 'swords',
+    },
+    {
+      id: 'expedition',
+      group: 'challenge',
+      title: '远征',
+      blurb: '按关查看人员、换装预案和增益选择。',
+      origins: ['挑战／远征'],
+      refs: ['src/ui/console.tsx:92'],
+      actions: ['选择出征英雄', '换装预案', '单关推进', '选择增益', '核对上次结果'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'compass',
+    },
+    {
+      id: 'mainline',
+      group: 'challenge',
+      title: '主线闯关',
+      blurb: '查看关卡进度及连续推进的停止条件。',
+      origins: ['挑战／主线 / 闯关'],
+      refs: ['src/ui/console.tsx:99'],
+      actions: ['当前进度', '手动失败停止次数', '开始连续挑战', '停止挑战'],
+      fields: ['主线自动推图'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'swords',
+    },
+    {
+      id: 'trial',
+      group: 'challenge',
+      title: '试炼副本',
+      blurb: '查看关卡、剩余次数和不同扫荡方式。',
+      origins: ['挑战／试炼副本'],
+      refs: ['src/ui/progression.js:110'],
+      actions: ['刷新试炼进度', '选择副本', '单次挑战', '连续挑战与停止', '免费、免广告与钻石扫荡'],
+      fields: ['试炼每日首轮免费扫荡', '试炼钻石扫荡', '试炼免广告扫荡'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'swords',
+    },
+    {
+      id: 'pirate-hunt',
+      group: 'challenge',
+      title: '海盗首杀',
+      blurb: '查看可用舰队、目标等级和连续推进条件。',
+      origins: ['挑战／海盗首杀手动推进', '游戏配置／海盗讨伐', '挂机／海盗讨伐'],
+      refs: ['src/ui/console.tsx:117', 'src/settings-ui.js:344'],
+      actions: ['舰队与目标', '派遣预算', '连续首杀', '失败停止次数'],
+      fields: [
+        '海盗自动讨伐',
+        '失败停止次数',
+        '首杀参与舰队',
+        '海盗类型',
+        '推进等级上限',
+        '最低舰队耐久',
+        '出征后保留汽油',
+        '本次推进汽油预算',
+        '手动推进战果检查间隔',
+        '海盗讨伐自动推进',
+      ],
+      aliases: ['海盗讨伐'],
+      managed: true,
+      selectable: true,
+      icon: 'swords',
+    },
+    {
+      id: 'boss-preset',
+      group: 'world',
+      title: '世界 Boss 专用阵容',
+      blurb: '配置专用舰队、英雄站位与穿戴，查看战后还原规则。',
+      origins: ['游戏配置／世界／世界 Boss 专用阵容'],
+      refs: ['src/settings-ui.js:425'],
+      actions: ['动态选舰', 'SVG 阵图', '英雄穿戴编辑', '定向撤回占用舰队', '快照还原与装备保护'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'ship-wheel',
+    },
+    {
+      id: 'sea',
+      group: 'base',
+      title: '海面经营',
+      blurb: '查看设施和订单，本轮集中收取、交付或排产。',
+      origins: ['建筑一览／海面'],
+      refs: ['src/ui/pages.tsx:84'],
+      actions: [
+        '海面状态',
+        '刷新数据',
+        '收取成品',
+        '建筑竣工',
+        '居民订单提交与换单',
+        '工厂安排与产物详情',
+        '本轮允许加速器或拒单',
+        '执行一轮',
+      ],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'factory',
+    },
+    {
+      id: 'production',
+      group: 'base',
+      title: '需求联合排产',
+      blurb: '按材料缺口查看齐套时间与工厂投料顺序。',
+      origins: ['建筑一览／需求联合排产'],
+      refs: ['src/ui/pages.tsx:96'],
+      actions: ['计算联合排产', '需求优先级', '分层工期', '逐批投料', '阻塞原因'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'workflow',
+    },
+    {
+      id: 'fields',
+      group: 'base',
+      title: '资源田',
+      blurb: '查看资源田的种植、成熟与收取状态。',
+      origins: ['建筑一览／资源田'],
+      refs: ['src/ui/pages.tsx:100'],
+      actions: ['田块状态', '收成与种植进度'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'factory',
+    },
+    {
+      id: 'map',
+      group: 'world',
+      title: '世界地图与舰队',
+      blurb: '定位自己的舰队，查看城战、货轮与汽油用量。',
+      origins: ['总览／世界概览'],
+      refs: ['src/ui/pages.tsx:51'],
+      actions: [
+        '世界地图与舰队定位',
+        '拖动、缩放与全图',
+        '地图图层、行军路线与地点详情',
+        '自动刷新间隔',
+        '城战与货轮详情',
+        '汽油用量',
+      ],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'map',
+    },
+    {
+      id: 'stats',
+      group: 'event',
+      title: '活动统计',
+      blurb: '核对当前活动档位、福利与达标领奖记录。',
+      origins: ['总览／活动统计'],
+      refs: ['src/ui/pages.tsx:41'],
+      actions: ['刷新统计', '档位', '达成与领取状态'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'rankings',
+      group: 'event',
+      title: '活动排行榜',
+      blurb: '按活动分类、翻页查看排名及本人的位置。',
+      origins: ['总览／活动排行榜'],
+      refs: ['src/ui/pages.tsx:45'],
+      actions: ['活动分类', '我的排名', '排行榜分页'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'chart-no-axes-column-increasing',
+    },
+    {
+      id: 'inventory',
+      group: 'storage',
+      title: '仓库',
+      blurb: '按分类、名称查询角色的材料与装备库存。',
+      origins: ['资源与玩法／仓库'],
+      refs: ['src/ui/pages.tsx:104'],
+      actions: ['刷新库存', '分类库存', '搜索物品'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'backpack',
+    },
+    {
+      id: 'heroes',
+      group: 'growth',
+      title: '英雄养成',
+      blurb: '查看主力英雄与升级、升星、技能计划。',
+      origins: [
+        '资源与玩法／英雄与装备／主力英雄、英雄养成',
+        '游戏配置／英雄养成',
+        '挂机／英雄养成',
+      ],
+      refs: ['src/ui/pages.tsx:114', 'src/settings-ui.js:383'],
+      actions: ['主力英雄', '计算养成计划', '执行养成'],
+      fields: [
+        '养成总开关',
+        '加入自动挂机',
+        '允许升级',
+        '允许升星',
+        '允许提升技能',
+        '培养英雄',
+        '允许使用万能碎片',
+        '保留英雄经验',
+        '目标等级',
+        '目标星级',
+        '主线英雄自动养成',
+        '英雄自动养成',
+      ],
+      aliases: ['英雄养成'],
+      managed: true,
+      selectable: true,
+      icon: 'shield',
+    },
+    {
+      id: 'appoint',
+      group: 'growth',
+      title: '英雄任命',
+      blurb: '查看职位及可用英雄，预览一键任命。',
+      origins: ['资源与玩法／英雄与装备／英雄任命'],
+      refs: ['src/ui/pages.tsx:124'],
+      actions: ['查看职位', '一键任命'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'shield',
+    },
+    {
+      id: 'gear',
+      group: 'growth',
+      title: '英雄装备',
+      blurb: '查看穿戴、强化条件和装备列表。',
+      origins: ['资源与玩法／英雄与装备／英雄装备'],
+      refs: ['src/ui/pages.tsx:130'],
+      actions: ['刷新装备', '装备穿戴', '装备强化'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'shield',
+    },
+    {
+      id: 'equipment-legacy',
+      group: 'growth',
+      title: '装备制造',
+      blurb: '查看装备厂的队列、制造与成品领取。',
+      origins: [
+        '资源与玩法／英雄与装备／装备制造',
+        '游戏配置／装备制造原有规则',
+        '挂机／装备制造领取',
+        '挂机／装备制造续产',
+      ],
+      refs: ['src/ui/pages.tsx:134', 'src/settings-ui.js:383'],
+      actions: ['刷新装备厂', '制造计划', '领取成品', '续产'],
+      fields: ['领取完工装备', '空闲装备厂续产', '装备制造自动领取', '装备制造自动续产'],
+      aliases: ['装备制造原有规则', '装备制造领取', '装备制造续产'],
+      managed: true,
+      selectable: true,
+      icon: 'shield',
+    },
+    {
+      id: 'lineup',
+      group: 'growth',
+      title: '推荐阵容',
+      blurb: '查看推荐组合与战力，选择适用的编队方案。',
+      origins: ['资源与玩法／英雄与装备／推荐阵容'],
+      refs: ['src/ui/pages.tsx:135'],
+      actions: ['刷新推荐', '阵容详情', '应用推荐'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'shield',
+    },
+    {
+      id: 'formation',
+      group: 'growth',
+      title: '远征舰队编队',
+      blurb: '查看舰队配置，为空编队安排初始站位。',
+      origins: ['资源与玩法／英雄与装备／远征舰队编队'],
+      refs: ['src/ui/pages.tsx:136'],
+      actions: ['舰队状态', '初始化空编队'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'shield',
+    },
+    {
+      id: 'daily-actions',
+      group: 'event',
+      title: '每日任务',
+      blurb: '查看今日可执行的项目及尚未满足的条件。',
+      origins: ['资源与玩法／日常／每日任务', '挂机／日常行动'],
+      refs: ['src/ui/pages.tsx:142'],
+      actions: ['探测进度', '单项完成', '一键完成', '游戏钻石授权'],
+      fields: ['折扣店购买', '日常行动与点金总开关'],
+      aliases: ['日常行动'],
+      managed: true,
+      selectable: true,
+      icon: 'calendar',
+    },
+    {
+      id: 'guild-welfare',
+      group: 'guild',
+      title: '联盟福利',
+      blurb: '查看并领取已开放的联盟福利。',
+      origins: ['资源与玩法／联盟／联盟福利'],
+      refs: ['src/ui/pages.tsx:317'],
+      actions: ['刷新联盟', '福利与补给', '领取福利'],
+      fields: ['领取联盟福利礼包', '联盟每日职级礼包'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'flag',
+    },
+    {
+      id: 'alliance',
+      group: 'guild',
+      title: '联盟求助与互助',
+      blurb: '管理材料求助、赠送与互助安排。',
+      origins: [
+        '资源与玩法／联盟／联盟求助',
+        '游戏配置／联盟 · 募兵与互助',
+        '挂机／联盟募兵与互助',
+      ],
+      refs: ['src/ui/pages.tsx:321', 'src/settings-ui.js:72'],
+      actions: ['领取援助', '赠送材料', '请求援助', '开始与停止单次互助'],
+      fields: [
+        '联盟自动化总开关',
+        '自动在联盟城市募兵',
+        '每日募兵上限',
+        '募兵缺料自动备料',
+        '联盟互助总开关',
+        '互助模式',
+        '自动赠送盟友',
+        '自动请求援助',
+        '允许赠送物料',
+        '禁止赠送物料',
+        '主动求助物料',
+        '盟友昵称筛选',
+        '赠送后物料保留',
+        '每日赠送上限',
+        '自动领取联盟福利',
+        '自动升级联盟科技',
+        '允许升级科技',
+        '每日科技升级上限',
+        '世界在线奖励',
+        '联盟互助收取',
+        '响应联盟互助',
+        '联盟自动化',
+      ],
+      aliases: ['联盟 · 募兵与互助', '联盟募兵与互助'],
+      managed: true,
+      selectable: true,
+      icon: 'flag',
+    },
+    {
+      id: 'guild-tech',
+      group: 'guild',
+      title: '联盟科技',
+      blurb: '核对科技等级、效果与下一级成本。',
+      origins: ['资源与玩法／联盟／联盟科技'],
+      refs: ['src/ui/pages.tsx:322'],
+      actions: ['刷新科技', '科技升级'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'flag',
+    },
+    {
+      id: 'leader',
+      group: 'guild',
+      title: '盟主管理',
+      blurb: '查看盟主、副盟主和候补的席位与轮换安排。',
+      origins: ['资源与玩法／联盟／盟主'],
+      refs: ['src/ui/pages.tsx:314'],
+      actions: [
+        '副盟主席位',
+        '刷新名单与断线同步',
+        '候补轮换',
+        '批量任命与提名',
+        '批量降 R2',
+        '申请盟主',
+        '转让盟主',
+      ],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'crown',
+    },
+    {
+      id: 'gifts',
+      group: 'storage',
+      title: '礼包兑换',
+      blurb: '选择角色和礼包码，查询每次兑换结果。',
+      origins: ['资源与玩法／礼包兑换'],
+      refs: ['src/ui/pages.tsx:18'],
+      actions: ['载入初始码', '选择游戏账号', '批量兑换', '兑换记录与翻页'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'package',
+    },
+    {
+      id: 'events-list',
+      group: 'event',
+      title: '活动日历',
+      blurb: '按开放状态查看当前、待开放和已结束的活动。',
+      origins: ['资源与玩法／活动'],
+      refs: ['src/ui/activities.js:72'],
+      actions: ['常驻、周期、限时活动', '未开放与已结束归档', '活动详情与手动单步', '刷新活动'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'rich-merchant',
+      group: 'event',
+      title: '不差钱商人',
+      blurb: '核对订单、材料缺口与本期达成奖励。',
+      origins: ['资源与玩法／活动／不差钱商人'],
+      refs: ['src/ui/activities.js:472'],
+      actions: ['订单进度', '自动提交', '买料授权与预算', '单步提交与购买', '最终奖励'],
+      fields: ['不差钱商人最终奖励', '不差钱商人自动完成订单', '不差钱商人备料工厂建设'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'hero-raid',
+      group: 'event',
+      title: '超凡英雄活动',
+      blurb: '安排挑战重试、订单与活动抽奖。',
+      origins: ['资源与玩法／活动／超凡英雄'],
+      refs: ['src/ui/activities.js:554'],
+      actions: ['自动挑战', '战败重试', '活动订单', '转盘抽奖', '达标奖励'],
+      fields: ['超凡英雄活动'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'merchant',
+      group: 'event',
+      title: '海商王',
+      blurb: '查看贸易行程、港口情报、收益和活动设置。',
+      origins: ['资源与玩法／活动／海商王'],
+      refs: ['src/ui/activities.js:661'],
+      actions: ['行情与交易记录', '走商设置', '商会任务', '单步操作'],
+      fields: [
+        '开启自动挂机',
+        '按整船收益自动走商',
+        '到港自动共享情报',
+        '领取海商王联盟任务奖励',
+        '领取战令、利润和联盟奖励',
+        '报价最长参考时间',
+        '港口监控间隔',
+        '估算卖价风险折扣',
+        '最低预期整船利润',
+        '刷新前最多等待',
+        '活动结束前清仓窗口',
+        '清仓最大亏损率',
+        '允许使用商会指针',
+        '跑船与加速策略',
+        '刷新后加速窗口',
+        '每日指针使用上限',
+        '自动购买缺少的商会指针',
+        '每日购买指针钻石上限',
+        '本期累计利润上限',
+        '每日首趟出发',
+        '首趟最早出发时间',
+        '首趟无盈利商情最多等待',
+        '每程最多使用指针',
+        '每根指针最低估算收益增量',
+        '保留指针数量',
+        '允许回本评估后升级商船',
+        '每钻石要求的商会币价值',
+        '升级最低预期回本比例',
+        '自动升级最高船级',
+        '商船升级每日钻石上限',
+        '海商王自动买入、走商与卖出',
+        '海商王战令、联盟任务与利润礼包',
+        '海商王联盟任务',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'pirate-board',
+      group: 'world',
+      title: '海盗讨伐看板',
+      blurb: '查看海盗目标、舰队和阶段进展。',
+      origins: ['资源与玩法／活动／海盗讨伐'],
+      refs: ['src/ui/progression.js:610'],
+      actions: ['讨伐进度', '舰队列表', '目标看板'],
+      fields: ['剿匪榜达标奖励'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'ship',
+    },
+    {
+      id: 'fish-book',
+      group: 'storage',
+      title: '钓鱼图鉴',
+      blurb: '核对鱼类收藏和可领进度奖励。',
+      origins: ['资源与玩法／活动／钓鱼图鉴'],
+      refs: ['src/ui/activities.js:88'],
+      actions: ['鱼类图鉴', '领取收集奖励'],
+      fields: ['钓鱼图鉴奖励'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'fish',
+    },
+    {
+      id: 'vip',
+      group: 'storage',
+      title: 'VIP 福利',
+      blurb: '按角色资格查看每日奖励。',
+      origins: ['资源与玩法／活动／VIP 每日奖励'],
+      refs: ['src/ui/activities.js:89'],
+      actions: ['每日福利', 'VIP 礼包'],
+      fields: ['VIP 每日免费奖励', 'VIP每日免费礼包'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'package',
+    },
+    {
+      id: 'imports',
+      group: 'system',
+      title: '配置导入与导出',
+      blurb: '管理当前角色配置的导入、导出和重新载入。',
+      origins: ['游戏配置／配置工具'],
+      refs: ['src/ui/settings.tsx:11'],
+      actions: ['导入配置', '导出配置', '重试保存', '重新载入'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'archive',
+    },
+    {
+      id: 'preview',
+      group: 'system',
+      title: '执行预览',
+      blurb: '只读核对各模块预计动作、消耗和限制原因。',
+      origins: ['游戏配置／执行预览'],
+      refs: ['src/ui/settings.tsx:31'],
+      actions: ['按分类或模块预览', '资源用量', '预计动作与阻塞原因'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'list-checks',
+    },
+    {
+      id: 'backup',
+      group: 'system',
+      title: '游戏账号备份与资料',
+      blurb: '查角色概况、账号备注、凭证状态和备份入口。',
+      origins: ['账号／账号管理'],
+      refs: ['src/ui/pages.tsx:157'],
+      actions: [
+        '角色资源概况',
+        '账号备注与移除',
+        '单个或全部账号备份导出',
+        '凭证状态与显示',
+        '区服列表与切换',
+      ],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'settings',
+    },
+    {
+      id: 'access',
+      group: 'system',
+      title: '渠道接入工具',
+      blurb: '查看三个渠道的接入选项与接入状态。',
+      origins: ['账号／APP 登录及电脑渠道'],
+      refs: ['src/ui/pages.tsx:180'],
+      actions: [
+        '益世界账号密码或短信方式',
+        '选服、保存角色与重读',
+        '设备档案与检查',
+        '微信、抖音电脑接入',
+        '停止接入与恢复残留',
+      ],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'settings',
+    },
+    {
+      id: 'reconnect',
+      group: 'system',
+      title: '自动重连设置',
+      blurb: '查看连接失效时的重试和深夜等待策略。',
+      origins: ['登录设置／自动重连'],
+      refs: ['src/ui/pages.tsx:252'],
+      actions: ['自动重连开关', '基础间隔与抖动', '深夜空窗', '重试上限', '保存与恢复设置'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'rotate-cw',
+    },
+    {
+      id: 'journal',
+      group: 'system',
+      title: '运行日志',
+      blurb: '按当前游戏角色和类别查看记录。',
+      origins: ['顶部／日志'],
+      refs: ['src/ui/layout.tsx:41'],
+      actions: ['查看全部记录', '功能分类', '警告与错误', '清空记录', '问题反馈'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'scroll-text',
+    },
+    {
+      id: 'connection',
+      group: 'system',
+      title: '游戏连接与托管交接',
+      blurb: '查看角色连接状态，区分停止运行、断开和交接托管。',
+      origins: ['顶部／当前账号'],
+      refs: ['src/ui/layout.tsx:24'],
+      actions: ['当前账号切换', '连接与断开', '暂停或恢复托管', '当前状态与角色信息'],
+      fields: [],
+      aliases: [],
+      managed: false,
+      selectable: false,
+      icon: 'settings',
+    },
+    {
+      id: 'guildShip',
+      group: 'guild',
+      title: '联盟商船',
+      blurb: '自动成为船员、自动成为船长、上船策略',
+      origins: ['游戏配置／世界／联盟 · 商船', '游戏配置／联盟 · 商船', '挂机／联盟商船'],
+      refs: ['src/settings-ui.js:92'],
+      actions: [],
+      fields: [
+        '联盟商船总开关',
+        '自动成为船员',
+        '自动成为船长',
+        '上船策略',
+        '按水姆币奖励筛选',
+        '小船最低水姆币',
+        '中船最低水姆币',
+        '红船最低水姆币',
+        '按奖励物品筛选',
+        '期望奖励物品',
+        '禁止消耗物料',
+        '红船缺料自动备料',
+        '指定红船申请船长时间',
+        '红船申请船长时间',
+        '联盟商船',
+      ],
+      aliases: ['联盟 · 商船', '联盟商船'],
+      managed: true,
+      selectable: true,
+      icon: 'flag',
+    },
+    {
+      id: 'guildFort',
+      group: 'guild',
+      title: '联盟工事捐赠',
+      blurb: '自动捐赠工事、捐赠物料、捐赠后库存保留',
+      origins: ['游戏配置／世界／联盟 · 工事捐赠', '游戏配置／联盟 · 工事捐赠', '挂机／联盟工事'],
+      refs: ['src/settings-ui.js:106'],
+      actions: [],
+      fields: ['自动捐赠工事', '捐赠物料', '捐赠后库存保留', '每日捐赠上限', '联盟工事捐赠'],
+      aliases: ['联盟 · 工事捐赠', '联盟工事'],
+      managed: true,
+      selectable: true,
+      icon: 'flag',
+    },
+    {
+      id: 'silicon',
+      group: 'world',
+      title: '硅矿',
+      blurb: '每日奖励结算次数上限、占矿时段、汽油保留量',
+      origins: ['游戏配置／世界／硅矿', '游戏配置／硅矿', '挂机／硅矿'],
+      refs: ['src/settings-ui.js:111'],
+      actions: [],
+      fields: [
+        '硅矿自动化总开关',
+        '每日奖励结算次数上限',
+        '占矿时段',
+        '汽油保留量',
+        '每日汽油预算',
+        '每日加速钻石预算',
+        '三日奖励周期重置后追击窗口',
+        '舰队1 · 启用',
+        '舰队1 · 远征舰队',
+        '舰队1 · 硅矿等级',
+        '舰队1 · 只占空位',
+        '舰队1 · 对手战力排序',
+        '舰队1 · 敌我最高战力比例',
+        '舰队1 · 同一对手每日失败上限',
+        '舰队1 · 每日进攻上限',
+        '舰队1 · 追击已击败对手',
+        '舰队1 · 追杀指定玩家',
+        '舰队1 · 追杀名单',
+        '舰队1 · 追杀撤退策略',
+        '舰队1 · 安全玩家',
+        '舰队1 · 安全联盟编号',
+        '舰队1 · 最低耐久',
+        '舰队1 · 自动维修',
+        '舰队1 · 单次维修汽油上限',
+        '舰队1 · 允许加速维修',
+        '舰队1 · 允许行军加速',
+        '舰队1 · 行军剩余目标',
+        '舰队2 · 启用',
+        '舰队2 · 远征舰队',
+        '舰队2 · 硅矿等级',
+        '舰队2 · 只占空位',
+        '舰队2 · 对手战力排序',
+        '舰队2 · 敌我最高战力比例',
+        '舰队2 · 同一对手每日失败上限',
+        '舰队2 · 每日进攻上限',
+        '舰队2 · 追击已击败对手',
+        '舰队2 · 追杀指定玩家',
+        '舰队2 · 追杀名单',
+        '舰队2 · 追杀撤退策略',
+        '舰队2 · 安全玩家',
+        '舰队2 · 安全联盟编号',
+        '舰队2 · 最低耐久',
+        '舰队2 · 自动维修',
+        '舰队2 · 单次维修汽油上限',
+        '舰队2 · 允许加速维修',
+        '舰队2 · 允许行军加速',
+        '舰队2 · 行军剩余目标',
+        '舰队3 · 启用',
+        '舰队3 · 远征舰队',
+        '舰队3 · 硅矿等级',
+        '舰队3 · 只占空位',
+        '舰队3 · 对手战力排序',
+        '舰队3 · 敌我最高战力比例',
+        '舰队3 · 同一对手每日失败上限',
+        '舰队3 · 每日进攻上限',
+        '舰队3 · 追击已击败对手',
+        '舰队3 · 追杀指定玩家',
+        '舰队3 · 追杀名单',
+        '舰队3 · 追杀撤退策略',
+        '舰队3 · 安全玩家',
+        '舰队3 · 安全联盟编号',
+        '舰队3 · 最低耐久',
+        '舰队3 · 自动维修',
+        '舰队3 · 单次维修汽油上限',
+        '舰队3 · 允许加速维修',
+        '舰队3 · 允许行军加速',
+        '舰队3 · 行军剩余目标',
+        '硅矿自动化',
+      ],
+      aliases: ['硅矿'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'ad-rewards',
+      group: 'event',
+      title: '广告奖励',
+      blurb: '广告申请后等待、闯关挂机广告收益、广告商店资源',
+      origins: ['游戏配置／日常与活动／广告奖励', '游戏配置／广告奖励'],
+      refs: ['src/settings-ui.js:136'],
+      actions: [],
+      fields: [
+        '广告申请后等待',
+        '闯关挂机广告收益',
+        '广告商店资源',
+        '英雄广告招募',
+        '藏品广告招募',
+        '龙王罗盘每日广告礼包',
+        '工厂生产广告加速',
+        '建筑升级广告加速',
+        '博物馆展柜广告加速',
+        '英雄免广告招募（按今日剩余次数）',
+        '藏品免广告招募（按今日剩余次数）',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'military-week',
+      group: 'event',
+      title: '周期 · 军备竞赛',
+      blurb: '军备竞赛达标奖励与免费补给',
+      origins: ['游戏配置／日常与活动／周期 · 军备竞赛', '游戏配置／周期 · 军备竞赛'],
+      refs: ['src/settings-ui.js:147'],
+      actions: [],
+      fields: ['军备竞赛达标奖励与免费补给'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'river-series',
+      group: 'event',
+      title: '限时 · 联动系列',
+      blurb: '走江踏浪 · 积分奖励、走江踏浪 · 走江战令、走江助力 · 免费和广告礼包',
+      origins: ['游戏配置／日常与活动／限时 · 联动系列', '游戏配置／限时 · 联动系列'],
+      refs: ['src/settings-ui.js:150'],
+      actions: [],
+      fields: [
+        '走江踏浪 · 积分奖励',
+        '走江踏浪 · 走江战令',
+        '走江助力 · 免费和广告礼包',
+        '酆都诡事 · 每日签到',
+        '酆都诡事 · 免费特惠',
+        '酆都诡事 · 活跃奖励',
+        '酆都法旨 · 解符',
+        '驱邪除祟 · 累计奖励',
+        '酆都法旨 · 法旨战令',
+        '龙王罗盘 · 每日免费礼包',
+        '龙王罗盘 · 积分奖励',
+        '龙王罗盘 · 自动抽取',
+        '铜钱达到多少开始抽取',
+        '每批最多抽取',
+        '走江踏浪积分奖励',
+        '走江战令已达成奖励',
+        '走江助力免费及免广告礼包',
+        '酆都法旨战令已达成奖励',
+        '龙王罗盘每日免费礼包',
+        '龙王罗盘自动抽取',
+        '酆都诡事每日签到（不补签）',
+        '酆都诡事每日免费特惠',
+        '酆都诡事签到活跃奖励',
+        '驱邪除祟与累计奖励',
+        '酆都法旨自动解符（每轮最多使用 1 份贡品）',
+        '龙王罗盘已达标积分奖励',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'side-rewards',
+      group: 'event',
+      title: '漫剧 · 擂台赛 · 赛季宝箱',
+      blurb: '漫剧观看与每日奖励、擂台赛每日礼包、赛季宝箱用钥匙开启',
+      origins: [
+        '游戏配置／日常与活动／漫剧 · 擂台赛 · 赛季宝箱',
+        '游戏配置／漫剧 · 擂台赛 · 赛季宝箱',
+      ],
+      refs: ['src/settings-ui.js:161'],
+      actions: [],
+      fields: [
+        '漫剧观看与每日奖励',
+        '擂台赛每日礼包',
+        '赛季宝箱用钥匙开启',
+        '赛季宝箱用钥匙开启（每轮最多 5 箱）',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'beauty-contest',
+      group: 'event',
+      title: '限时 · 海上风采大赛',
+      blurb: '每天投给当前最高票选手、领取每日投票礼包、风采大赛每日投给最高票选手',
+      origins: ['游戏配置／日常与活动／限时 · 海上风采大赛', '游戏配置／限时 · 海上风采大赛'],
+      refs: ['src/settings-ui.js:166'],
+      actions: [],
+      fields: [
+        '每天投给当前最高票选手',
+        '领取每日投票礼包',
+        '风采大赛每日投给最高票选手',
+        '风采大赛每日投票礼包',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'building',
+      group: 'base',
+      title: '建筑',
+      blurb: '集中处理竣工、升级和建造条件。',
+      origins: ['游戏配置／基地／建筑', '游戏配置／建筑', '挂机／基地运行', '挂机／建筑'],
+      refs: ['src/settings-ui.js:170'],
+      actions: [],
+      fields: [
+        '总开关',
+        '自动领取产出',
+        '自动建造',
+        '自动升级',
+        '自动完工',
+        '缺料时为建筑备料',
+        '禁止建筑',
+        '自动加速',
+        '保留建筑蓝图数量',
+        '每轮最多建造',
+        '每轮最多升级',
+        '收取产物',
+        '建筑竣工',
+        '空位建造',
+        '为待建建筑补产材料',
+        '余料升级建筑',
+        '使用加速器',
+        '建筑升级广告加速',
+        '基地执行总开关',
+        '建筑总开关',
+        '收取建筑产出',
+        '自动升级建筑',
+        '建筑自动加速',
+      ],
+      aliases: ['基地运行', '建筑'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'homeland',
+      group: 'base',
+      title: '家园',
+      blurb: '领取每日免费体力、合成满级体力药水和家园币后领取、按订单生产、合成并交货',
+      origins: ['游戏配置／基地／家园', '游戏配置／家园', '挂机／家园'],
+      refs: ['src/settings-ui.js:180'],
+      actions: [],
+      fields: [
+        '家园挂机总开关',
+        '领取每日免费体力',
+        '合成满级体力药水和家园币后领取',
+        '按订单生产、合成并交货',
+        '按顺序升级家园科技',
+        '从低价到高价购买并摆放家具',
+        '升级家园并完成基础装修',
+        '家园币保留量',
+        '家园挂机',
+      ],
+      aliases: ['家园'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'factory',
+      group: 'base',
+      title: '工厂生产',
+      blurb: '领取工厂产品，安排下一批生产。',
+      origins: ['游戏配置／基地／工厂', '游戏配置／工厂', '挂机／工厂'],
+      refs: ['src/settings-ui.js:190'],
+      actions: [],
+      fields: [
+        '总开关',
+        '自动领取产品',
+        '自动生产',
+        '按需求调整游戏自动生产目标',
+        '禁用工厂',
+        '备货水位',
+        '兜底检查间隔',
+        '按需优先生产',
+        '需求优先级',
+        '自动加速生产',
+        '加速物品',
+        '工厂排产',
+        '工厂生产广告加速',
+        '工厂总开关',
+        '领取工厂产品',
+        '工厂自动生产',
+        '按需调整原生自动生产',
+        '工厂自动加速',
+      ],
+      aliases: ['工厂'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'farm',
+      group: 'base',
+      title: '农田',
+      blurb: '管理播种、作物优先级与收成。',
+      origins: ['游戏配置／基地／农田', '游戏配置／农田', '挂机／农田'],
+      refs: ['src/settings-ui.js:201'],
+      actions: [],
+      fields: [
+        '总开关',
+        '自动收割',
+        '自动种植',
+        '自定义种植',
+        '种植优先级与备货水位',
+        '自动加速',
+        '农田种植与收获',
+        '农田总开关',
+      ],
+      aliases: ['农田'],
+      managed: true,
+      selectable: true,
+      icon: 'sprout',
+    },
+    {
+      id: 'gather',
+      group: 'base',
+      title: '海面采集',
+      blurb: '安排钓鱼、拾荒和潜水任务。',
+      origins: ['游戏配置／基地／采集', '游戏配置／采集', '挂机／采集'],
+      refs: ['src/settings-ui.js:208'],
+      actions: [],
+      fields: [
+        '采集总开关',
+        '自动钓鱼',
+        '满仓继续开拓大鱼图鉴',
+        '自动打捞',
+        '打捞藏品宝箱',
+        '满仓继续打捞',
+        '自动潜水',
+        '钥匙开箱',
+        '自动拾荒',
+        '钓鱼升级',
+        '潜水升级',
+        '拾荒升级',
+        '目标等级',
+        '钓具强化后保留金币',
+        '潜水船坞强化与升级',
+        '潜水打捞原料',
+        '拾荒船强化与升级',
+        '拾荒船自动拾荒',
+        '海面原料漂浮物拾取',
+        '海面藏品宝箱打捞',
+        '自动钓鱼（钓具 2 级，每轮一竿）',
+        '钓具强化与升级（每轮一次）',
+        '拾取海面原料漂浮物',
+        '打捞海面藏品宝箱',
+        '钓具强化与升级',
+      ],
+      aliases: ['采集'],
+      managed: true,
+      selectable: true,
+      icon: 'fish',
+    },
+    {
+      id: 'resident',
+      group: 'base',
+      title: '居民需求',
+      blurb: '自动满足、跳过农作物订单、跳过需生产的订单',
+      origins: ['游戏配置／基地／居民需求', '游戏配置／居民需求', '挂机／居民需求'],
+      refs: ['src/settings-ui.js:221'],
+      actions: [],
+      fields: [
+        '自动满足',
+        '跳过农作物订单',
+        '跳过需生产的订单',
+        '不准消耗',
+        '最低经验',
+        '最低金币',
+        '不达最低经验或金币时自动换单',
+        '每日满足上限',
+        '自动领取进度奖励',
+        '交居民订单',
+        '拒单重刷',
+        '自动交居民订单',
+        '刷新不符合条件的订单',
+        '领取居民订单进度奖励',
+      ],
+      aliases: ['居民需求'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'cargo',
+      group: 'base',
+      title: '贸易港口',
+      blurb: '自动贸易、每日装货上限、贸易港交货与收货',
+      origins: ['游戏配置／基地／贸易港口', '游戏配置／贸易港口', '挂机／贸易港口'],
+      refs: ['src/settings-ui.js:230'],
+      actions: [],
+      fields: ['自动贸易', '每日装货上限', '贸易港交货与收货', '贸易港自动交货与收货'],
+      aliases: ['贸易港口'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'events',
+      group: 'base',
+      title: '随机事件',
+      blurb: '其他随机事件默认选项、自动处理、处理已支持的随机事件',
+      origins: ['游戏配置／基地／随机事件', '游戏配置／随机事件', '挂机／随机事件'],
+      refs: ['src/settings-ui.js:233'],
+      actions: [],
+      fields: ['其他随机事件默认选项', '自动处理', '处理已支持的随机事件'],
+      aliases: ['随机事件'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'pet',
+      group: 'base',
+      title: '海兽培育室',
+      blurb: '沿用原规则领取成熟海兽、沿用原规则培育海兽、自动领取',
+      origins: [
+        '游戏配置／基地／海兽培育室',
+        '游戏配置／海兽培育室',
+        '挂机／海兽培育室',
+        '挂机／海兽成熟领取',
+        '挂机／海兽培育',
+      ],
+      refs: ['src/settings-ui.js:237'],
+      actions: [],
+      fields: [
+        '沿用原规则领取成熟海兽',
+        '沿用原规则培育海兽',
+        '总开关',
+        '自动领取',
+        '自动培育',
+        '培育种类',
+        '自动放生',
+        '处理品质',
+        '培育品质上限',
+        '允许消耗万能基因',
+        '自动喂养',
+        '自动进阶',
+        '海兽成熟自动领取',
+        '海兽自动培育',
+        '海兽培育总开关',
+      ],
+      aliases: ['海兽培育室', '海兽成熟领取', '海兽培育'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'forge',
+      group: 'base',
+      title: '装备自动锻造',
+      blurb: '锻造工厂、自动分解、处理品质',
+      origins: ['游戏配置／基地／装备自动锻造', '游戏配置／装备自动锻造', '挂机／装备锻造'],
+      refs: ['src/settings-ui.js:249'],
+      actions: [],
+      fields: [
+        '自动锻造总开关',
+        '锻造工厂',
+        '自动分解',
+        '处理品质',
+        '配方优先顺序',
+        '允许万能材料补足',
+        '普通材料保留量',
+        '万能材料保留量',
+        '锻造后保留金币',
+        '每日锻造次数上限',
+        '每日锻造金币预算',
+        '锻造检查间隔',
+        '装备自动锻造',
+      ],
+      aliases: ['装备锻造'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'museum',
+      group: 'base',
+      title: '博物馆探宝',
+      blurb: '沿用原规则领取探险奖励、沿用原规则派遣探险、自动探宝',
+      origins: ['游戏配置／基地／博物馆探宝', '游戏配置／博物馆探宝', '挂机／博物馆探宝'],
+      refs: ['src/settings-ui.js:263'],
+      actions: [],
+      fields: [
+        '博物馆探宝总开关',
+        '沿用原规则领取探险奖励',
+        '沿用原规则派遣探险',
+        '自动探宝',
+        '自动升级技能与展区',
+        '常规探宝倍数',
+        '根据材料调整倍数',
+        '命中材料名单',
+        '库存阈值',
+        '命中时倍数',
+        '探宝地图',
+        '使用探险指南',
+        '每日指南上限',
+        '博物馆营收',
+        '博物馆人气成就',
+        '博物馆探险自动领取',
+        '博物馆自动派遣',
+        '博物馆展柜广告加速',
+        '升级博物馆技能与展区',
+      ],
+      aliases: ['博物馆探宝'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'resources',
+      group: 'storage',
+      title: '加速与钻石',
+      blurb: '保留加速器数量、允许自动消耗钻石、钻石保留阈值',
+      origins: ['游戏配置／基地／加速与钻石', '游戏配置／加速与钻石'],
+      refs: ['src/settings-ui.js:277'],
+      actions: [],
+      fields: ['保留加速器数量', '允许自动消耗钻石', '钻石保留阈值', '每日钻石使用量'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'gem',
+    },
+    {
+      id: 'gold',
+      group: 'base',
+      title: '每日点金',
+      blurb: '每日付费点金、点金次数、免费点金',
+      origins: ['游戏配置／基地／每日点金', '游戏配置／每日点金', '挂机／每日付费点金'],
+      refs: ['src/settings-ui.js:283'],
+      actions: [],
+      fields: ['每日付费点金', '点金次数', '免费点金', '钻石点金', '每日钻石点金'],
+      aliases: ['每日付费点金'],
+      managed: true,
+      selectable: true,
+      icon: 'factory',
+    },
+    {
+      id: 'treasure',
+      group: 'world',
+      title: '万吨巨轮',
+      blurb: '只抢万吨货轮、限定万吨刷新时段、刷新时段开始',
+      origins: ['游戏配置／世界／万吨巨轮', '游戏配置／万吨巨轮', '挂机／万吨巨轮'],
+      refs: ['src/settings-ui.js:286'],
+      actions: [],
+      fields: [
+        '巨轮自动化总开关',
+        '只抢万吨货轮',
+        '限定万吨刷新时段',
+        '刷新时段开始',
+        '刷新时段结束',
+        '常规自动参加',
+        '参与模式',
+        '反复攻占',
+        '跟随指定玩家',
+        '参与舰队',
+        '跟随名单',
+        '补充跟随昵称（可选）',
+        '目标奖励',
+        '中小货轮兜底',
+        '兜底开始时间',
+        '兜底领奖目标',
+        '兜底货轮优先级',
+        '中型货轮奖励优先级',
+        '小型货轮奖励优先级',
+        '避战玩家名称',
+        '已有避战角色 ID',
+        '允许争夺其他联盟货轮',
+        '最低舰队耐久',
+        '耐久不足自动维修',
+        '单次维修汽油上限',
+        '每日维修汽油上限',
+        '出征后保留汽油',
+        '巨轮整体进度阈值',
+        '个人进度上限',
+        '每日舰队出征上限',
+        '检查间隔',
+        '万吨巨轮派遣',
+        '万吨巨轮自动参与',
+      ],
+      aliases: ['万吨巨轮'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'radar',
+      group: 'world',
+      title: '联盟情报',
+      blurb: '沿用原规则领奖与派遣、沿用原规则维修空闲舰队、按配置自动处理情报',
+      origins: ['游戏配置／世界／联盟情报', '游戏配置／联盟情报', '挂机／联盟情报'],
+      refs: ['src/settings-ui.js:319'],
+      actions: [],
+      fields: [
+        '联盟情报总开关',
+        '沿用原规则领奖与派遣',
+        '沿用原规则维修空闲舰队',
+        '按配置自动处理情报',
+        '情报参与舰队',
+        '情报类型',
+        '允许交付难民情报材料',
+        '最低舰队耐久',
+        '出征后保留汽油',
+        '每日情报汽油预算',
+        '情报检查间隔',
+        '联盟情报自动派遣',
+        '联盟情报舰队维修',
+        '联盟情报自动处理',
+      ],
+      aliases: ['联盟情报'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'pirate-sweep',
+      group: 'world',
+      title: '海盗日常扫荡',
+      blurb: '海盗日常扫荡、扫荡海盗种类',
+      origins: ['游戏配置／世界／海盗日常扫荡', '游戏配置／海盗日常扫荡', '挂机／海盗日常扫荡'],
+      refs: ['src/settings-ui.js:332'],
+      actions: [],
+      fields: ['海盗日常扫荡', '扫荡海盗种类'],
+      aliases: ['海盗日常扫荡'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'progression',
+      group: 'challenge',
+      title: '推关与试炼',
+      blurb: '主线 / 闯关自动挑战、试炼自动推关、自动推关副本',
+      origins: ['游戏配置／世界／推关与试炼', '游戏配置／推关与试炼', '挂机／推关与试炼'],
+      refs: ['src/settings-ui.js:336'],
+      actions: [],
+      fields: [
+        '推关与试炼总开关',
+        '主线 / 闯关自动挑战',
+        '试炼自动推关',
+        '自动推关副本',
+        '失败停止次数',
+        '试炼首轮免费扫荡',
+        '试炼钻石扫荡',
+        '试炼免广告扫荡',
+        '自动额外扫荡副本',
+        '每副本每日钻石扫荡上限',
+        '单次钻石费用上限',
+        '试炼每日钻石预算',
+      ],
+      aliases: ['推关与试炼'],
+      managed: true,
+      selectable: true,
+      icon: 'swords',
+    },
+    {
+      id: 'cityWar',
+      group: 'world',
+      title: '联盟/城战',
+      blurb: '领取联盟福利礼包、联盟每日职级礼包、领取城战在线奖励',
+      origins: [
+        '游戏配置／世界／联盟/城战',
+        '游戏配置／联盟/城战',
+        '挂机／城战接续',
+        '挂机／盟战期间独占调度',
+        '挂机／城战奖励加倍',
+      ],
+      refs: ['src/settings-ui.js:355'],
+      actions: [],
+      fields: [
+        '领取联盟福利礼包',
+        '联盟每日职级礼包',
+        '领取城战在线奖励',
+        '城战奖励加倍',
+        '联盟暗号',
+        '城战接续总开关',
+        '盟战期间独占调度',
+        '城战参与舰队',
+        '逐队职责与补给偏好',
+        '原生委任次数',
+        '进攻目标来源',
+        '指定进攻城市',
+        '防守目标来源',
+        '指定防守城市',
+        '耐久不足时维修',
+        '低于此耐久比例先维修',
+        '单次维修汽油上限',
+        '出战或维修后保留汽油',
+        '每日城战汽油预算',
+        '每日城战加速钻石预算',
+        '每日工具接续出战上限',
+        '城战期间为所选舰队保留任务',
+        '城战检查间隔',
+        '城战自动接续',
+      ],
+      aliases: ['城战接续', '盟战期间独占调度', '城战奖励加倍'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'guild-orders',
+      group: 'guild',
+      title: '联盟订单',
+      blurb: '自动提交联盟订单、联盟订单自动执行',
+      origins: ['游戏配置／世界／联盟订单', '游戏配置／联盟订单', '挂机／联盟订单'],
+      refs: ['src/settings-ui.js:380'],
+      actions: [],
+      fields: ['自动提交联盟订单', '联盟订单自动执行'],
+      aliases: ['联盟订单'],
+      managed: true,
+      selectable: true,
+      icon: 'flag',
+    },
+    {
+      id: 'antique',
+      group: 'growth',
+      title: '藏品养成',
+      blurb: '自动激活藏品、激活品质、自动升星',
+      origins: ['游戏配置／英雄／藏品养成', '游戏配置／藏品养成', '挂机／藏品养成'],
+      refs: ['src/settings-ui.js:395'],
+      actions: [],
+      fields: [
+        '藏品养成总开关',
+        '自动激活藏品',
+        '激活品质',
+        '自动升星',
+        '升星品质',
+        '升星目标星级',
+        '允许万能碎片补足升星',
+        '自动提升藏品大师等级',
+        '大师目标等级',
+        '自动激活/升级套装',
+        '套装品质',
+        '套装升级后保留金币',
+        '每日套装金币预算',
+        '每轮最多执行动作',
+        '藏品检查间隔',
+        '藏品自动养成',
+      ],
+      aliases: ['藏品养成'],
+      managed: true,
+      selectable: true,
+      icon: 'shield',
+    },
+    {
+      id: 'rewards',
+      group: 'event',
+      title: '任务与领奖',
+      blurb: '领取主线奖励、领取支线奖励、领取成就奖励',
+      origins: [
+        '游戏配置／日常与活动／任务与奖励',
+        '游戏配置／任务与奖励',
+        '挂机／主线、支线与成就',
+        '挂机／每日任务与奖励',
+      ],
+      refs: ['src/settings-ui.js:412'],
+      actions: [],
+      fields: [
+        '领取主线奖励',
+        '领取支线奖励',
+        '领取成就奖励',
+        '日常总开关',
+        '领取每日任务奖励',
+        '领取每日活跃宝箱',
+        '领取每周活跃宝箱',
+        '领取每日免费赠礼',
+        '闯关基金奖励',
+        '战报奖励（海盗战斗等）',
+        '开服冲榜积分奖励',
+        '邮件战报一键领取',
+        '商城限购免费礼包',
+        '任务与成就奖励',
+        '每日任务奖励',
+        '活跃宝箱',
+        '每日免费赠礼',
+        '邮件附件',
+        '闯关挂机收益（满额领取）',
+        '主线、支线与成就总开关',
+        '每日任务与奖励总开关',
+      ],
+      aliases: ['任务与奖励', '主线、支线与成就', '每日任务与奖励'],
+      managed: true,
+      selectable: true,
+      icon: 'calendar',
+    },
+    {
+      id: 'worldBoss',
+      group: 'world',
+      title: '世界 Boss 首战',
+      blurb: '安排首战并复用专用阵容。',
+      origins: ['游戏配置／世界／世界Boss', '游戏配置／世界Boss', '挂机／世界Boss首战'],
+      refs: ['src/settings-ui.js:420'],
+      actions: [],
+      fields: [
+        '每日首战自动派遣',
+        '使用专用阵容',
+        '开始备战（北京时间）',
+        '停止新出征（北京时间）',
+        'Boss 专用阵容',
+        '普通首战可用舰队',
+        '最低耐久',
+        '汽油保留量',
+        '世界 Boss 伤害奖励',
+        '世界Boss伤害达标奖励',
+        '世界Boss每日首战派遣',
+      ],
+      aliases: ['世界Boss', '世界Boss首战'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'fleet-station',
+      group: 'world',
+      title: '舰队中心驻扎',
+      blurb: '舰队中心驻扎',
+      origins: ['游戏配置／世界／舰队中心驻扎', '游戏配置／舰队中心驻扎', '挂机／舰队中心驻扎'],
+      refs: ['src/settings-ui.js:430'],
+      actions: [],
+      fields: ['舰队中心驻扎'],
+      aliases: ['舰队中心驻扎'],
+      managed: true,
+      selectable: true,
+      icon: 'ship',
+    },
+    {
+      id: 'fleet-dispatch',
+      group: 'world',
+      title: '舰队调度',
+      blurb: '任务优先顺序',
+      origins: ['游戏配置／世界／舰队调度', '游戏配置／舰队调度'],
+      refs: ['src/settings-ui.js:433'],
+      actions: [],
+      fields: ['任务优先顺序'],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'ship',
+    },
+    {
+      id: 'runtime',
+      group: 'system',
+      title: '运行安排',
+      blurb: '查看运行轮数和轮间间隔。',
+      origins: ['游戏配置／运行安排／运行安排', '游戏配置／运行安排'],
+      refs: ['src/settings-ui.js:434'],
+      actions: [],
+      fields: [
+        '运行轮数',
+        '每轮间隔',
+        '领取主线、支线与成就',
+        '日常行动与钻石点金',
+        '基地生产与收取',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'settings',
+    },
+    {
+      id: 'daily-collections',
+      group: 'growth',
+      title: '日常招募',
+      blurb: '藏品和英雄的免费、券与广告招募。',
+      origins: ['游戏配置／日常与活动／日常招募'],
+      refs: ['src/settings-ui.js:679'],
+      actions: [],
+      fields: [
+        '藏品免费招募',
+        '藏品累计招募档位领奖',
+        '英雄免费招募',
+        '英雄累计招募档位领奖',
+        '英雄招募券单抽',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'shield',
+    },
+    {
+      id: 'daily-weekly',
+      group: 'event',
+      title: '周期活动',
+      blurb: '按活动周期查看达标奖励和免费补给。',
+      origins: ['游戏配置／日常与活动／周期活动'],
+      refs: ['src/settings-ui.js:679'],
+      actions: [],
+      fields: [
+        '赛季任务奖励',
+        '跨服排行每日奖励',
+        '升星达标奖励',
+        '周抽奖使用周转盘币（每轮最多 10 次）',
+        '累计充值已达标奖励',
+        '芯片活动免费礼包',
+        '周翻牌免费礼包',
+        '周活动补给免费礼包',
+        '周抽奖次数奖励',
+        '勇士战令任务与档位奖励',
+        '幸运转盘免费好运券礼包',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'daily-events',
+      group: 'event',
+      title: '限时活动',
+      blurb: '按当期开放状态查看活动任务。',
+      origins: ['游戏配置／日常与活动／限时活动'],
+      refs: ['src/settings-ui.js:679'],
+      actions: [],
+      fields: [
+        '联动活动活跃档位奖励',
+        '联动活动每日免费礼包',
+        '走江踏浪免费礼包与通行证奖励',
+        '杀敌榜达标奖励',
+        '新手七日登录奖励',
+      ],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'calendar',
+    },
+    {
+      id: 'daily-challenges',
+      group: 'challenge',
+      title: '挑战与扫荡',
+      blurb: '查看适用副本、次数和扫荡限制。',
+      origins: ['游戏配置／日常与活动／挑战与扫荡'],
+      refs: ['src/settings-ui.js:679'],
+      actions: [],
+      fields: [],
+      aliases: [],
+      managed: true,
+      selectable: false,
+      icon: 'swords',
+    },
+  ],
+};
+
+</script>
+<script>
+(function harborState() {
+  'use strict';
+  const PREFIX = 'cw.mobile.harbor.v1.';
+  const SAMPLE = 'captain@example.test';
+  const PACK = 43200;
+  const memory = new Map();
+  let volatile = false;
+  const clock = () => Math.floor(Date.now() / 1000);
+  const channels = [
+    { id: 'app', name: '益世界 APP', hint: 'APP 游戏账号', icon: 'smartphone' },
+    { id: 'wechat', name: '微信小游戏', hint: '需在电脑端完成接入', icon: 'message-circle' },
+    { id: 'douyin', name: '抖音小游戏', hint: '需在电脑端完成接入', icon: 'music-2' },
+  ];
+  const candidates = {
+    app: [
+      ['a27', '海星号', '27 服'],
+      ['a35', '白鲸号', '35 服'],
+    ],
+    wechat: [
+      ['w53', '灯塔号', '53 服'],
+      ['w62', '海盐号', '62 服'],
+    ],
+    douyin: [
+      ['d18', '潮汐号', '18 服'],
+      ['d79', '飞鱼号', '79 服'],
+    ],
+  };
+  const stateNames = {
+    ready: '准备就绪',
+    online: '托管中',
+    starting: '启动中',
+    paused: '已暂停',
+    reconnecting: '正在重连',
+    exhausted: '配额已用完',
+    offline: '已断开',
+  };
+  function rawGet(key) {
+    if (!volatile) {
+      try {
+        return localStorage.getItem(PREFIX + key);
+      } catch {
+        volatile = true;
+      }
+    }
+    return memory.get(key) ?? null;
+  }
+  function rawSet(key, value) {
+    memory.set(key, value);
+    if (!volatile) {
+      try {
+        localStorage.setItem(PREFIX + key, value);
+      } catch {
+        volatile = true;
+      }
+    }
+  }
+  const normalize = (email) =>
+    String(email || '')
+      .trim()
+      .toLowerCase();
+  function keyFor(email) {
+    return 'user.' + normalize(email);
+  }
+  function entryId() {
+    return (
+      globalThis.crypto?.randomUUID?.() ||
+      clock().toString(36) + Math.random().toString(36).slice(2)
+    );
+  }
+  function channel(id) {
+    return channels.find((item) => item.id === id);
+  }
+  function gameRole(a, id = a.currentId) {
+    return a.roles.find((role) => role.id === id);
+  }
+  function log(r, text, kind = 'info', at = clock()) {
+    r.events.unshift({ id: entryId(), at, kind, text });
+    if (r.events.length > 100) r.events.length = 100;
+  }
+  function buildRole(ch, tuple, now) {
+    return {
+      id: tuple[0],
+      name: tuple[1],
+      server: tuple[2],
+      channel: ch,
+      status: 'ready',
+      startAt: null,
+      tasks: [],
+      planSaved: false,
+      arena: { limit: 100, daily: true, rush: false, version: 0 },
+      planVersion: 0,
+      used: 0,
+      tail: 0,
+      updatedAt: now,
+      events: [],
+      league: { pending: null, checks: 0, last: null, coupons: 3, points: 1420 },
+    };
+  }
+  function createAccount(email, now = clock()) {
+    return {
+      v: 1,
+      email: normalize(email),
+      balance: 0,
+      currentId: null,
+      roles: [],
+      orders: [],
+      lastTick: now,
+    };
+  }
+  function addRole(a, ch, id, now) {
+    const tuple = candidates[ch]?.find((x) => x[0] === id);
+    if (!tuple) throw Error('请选择一个可接入的演示角色。');
+    if (gameRole(a, id)) throw Error('这个角色已经接入，可以在角色列表中选择。');
+    const r = buildRole(ch, tuple, now);
+    log(r, '已接入' + channel(ch).name + '角色。', 'info', now);
+    a.roles.push(r);
+    a.currentId = id;
+    return r;
+  }
+  function addPending(r, now) {
+    if (r.league.pending) return;
+    r.league.pending = entryId();
+    r.league.checks = 0;
+    log(r, '跨服积分赛上场结果待核对。', 'attention', now);
+  }
+  function sample(now = clock()) {
+    const a = createAccount(SAMPLE, now);
+    const primary = addRole(a, 'app', 'a27', now - 3600),
+      other = addRole(a, 'wechat', 'w53', now - 4000);
+    primary.tasks = ['arena', 'factory', 'league'];
+    primary.planSaved = true;
+    primary.arena.rush = true;
+    primary.status = 'online';
+    primary.used = 1320;
+    primary.updatedAt = now;
+    other.tasks = ['farm', 'arena'];
+    other.planSaved = true;
+    other.used = 240;
+    other.status = 'paused';
+    log(primary, '工厂成品已收取，继续下一批生产。', 'info', now - 240);
+    addPending(primary, now - 60);
+    log(other, '玩家暂停了本账号托管。', 'info', now - 600);
+    a.currentId = primary.id;
+    a.balance = PACK - primary.used - other.used;
+    a.orders.push({
+      id: 'seed',
+      created: now - 86400,
+      paidAt: now - 86400,
+      targets: [],
+      originRole: null,
+      source: 'wallet',
+    });
+    return a;
+  }
+  function load(email, now) {
+    const saved = rawGet(keyFor(email));
+    if (saved) {
+      let a;
+      try {
+        a = JSON.parse(saved);
+      } catch {
+        throw Error('本机演示记录无法读取，请使用其他演示邮箱。');
+      }
+      if (a.v !== 1 || a.email !== normalize(email) || !Array.isArray(a.roles))
+        throw Error('本机演示记录版本不兼容。');
+      return a;
+    }
+    return email === SAMPLE ? sample(now) : createAccount(email, now);
+  }
+  function haltForBalance(a, at) {
+    for (const r of a.roles) {
+      if (!['online', 'starting', 'reconnecting'].includes(r.status)) continue;
+      r.status = 'exhausted';
+      r.startAt = null;
+      r.updatedAt = at;
+      log(r, '共享分钟已用完，托管暂停。', 'attention', at);
+    }
+  }
+  function accrue(a, end) {
+    const from = a.lastTick;
+    if (end <= from) return;
+    a.lastTick = end;
+    const active = a.roles
+      .filter((r) => r.status === 'online')
+      .sort((x, y) => x.id.localeCompare(y.id));
+    if (!active.length) return;
+    if (a.balance <= 0) {
+      haltForBalance(a, from);
+      return;
+    }
+    let seconds = end - from;
+    const due = (t) => active.reduce((total, r) => total + Math.floor((r.tail + t) / 60), 0);
+    const depletes = due(seconds) >= a.balance;
+    if (depletes) {
+      let low = 0,
+        high = seconds;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (due(mid) >= a.balance) high = mid;
+        else low = mid + 1;
+      }
+      seconds = low;
+    }
+    // Settle earlier minute boundaries before any simultaneous final boundaries.
+    for (const r of active) {
+      const total = r.tail + seconds;
+      const earlier = Math.min(a.balance, Math.floor(Math.max(0, total - (depletes ? 1 : 0)) / 60));
+      r.used += earlier;
+      a.balance -= earlier;
+      r.tail = total - earlier * 60;
+    }
+    for (const r of active) {
+      const minutes = Math.min(a.balance, Math.floor(r.tail / 60));
+      r.used += minutes;
+      a.balance -= minutes;
+      r.tail -= minutes * 60;
+    }
+    if (depletes) haltForBalance(a, from + seconds);
+  }
+  function advance(a, now = clock()) {
+    now = Math.max(now, a.lastTick);
+    const starts = [
+      ...new Set(
+        a.roles
+          .filter((r) => r.status === 'starting' && r.startAt <= now)
+          .map((r) => Math.max(r.startAt, a.lastTick)),
+      ),
+    ].sort((x, y) => x - y);
+    for (const at of starts) {
+      accrue(a, at);
+      for (const r of a.roles.filter((r) => r.status === 'starting' && r.startAt <= at)) {
+        r.startAt = null;
+        r.status =
+          a.balance > 0 && r.tasks.length ? 'online' : a.balance > 0 ? 'ready' : 'exhausted';
+        r.updatedAt = at;
+        log(
+          r,
+          r.status === 'online' ? '已确认托管启动，开始累计在线时间。' : '启动条件尚未满足。',
+          r.status === 'online' ? 'info' : 'attention',
+          at,
+        );
+      }
+    }
+    accrue(a, now);
+    return a;
+  }
+  function snapshot(email) {
+    const now = clock();
+    return advance(load(normalize(email), now), now);
+  }
+  async function transact(email, edit) {
+    email = normalize(email);
+    if (!email) throw Error('请先进入管家。');
+    const work = () => {
+      const now = clock(),
+        a = advance(load(email, now), now);
+      const result = edit(a, now);
+      rawSet(keyFor(email), JSON.stringify(a));
+      return result;
+    };
+    if (navigator.locks?.request) return navigator.locks.request(PREFIX + keyFor(email), work);
+    return work();
+  }
+  function start(r, a, now) {
+    if (r.status === 'online' || r.status === 'starting') return;
+    if (!r.planSaved || !r.tasks.length) throw Error('请先保存至少一项托管任务。');
+    if (a.balance <= 0) throw Error('邮箱共享余额已用完。');
+    r.status = 'starting';
+    r.startAt = now + 1;
+    r.updatedAt = now;
+    log(r, '已提交启动请求，等待运行确认。', 'info', now);
+  }
+  function setStatus(r, status, now) {
+    r.status = status;
+    r.startAt = null;
+    r.updatedAt = now;
+    const words = {
+      paused: '已暂停托管，停止计时。',
+      reconnecting: '游戏连接中断，重连等待暂停计费。',
+      offline: '游戏连接已断开，停止计时。',
+      ready: '游戏连接就绪，等待手动启动。',
+    };
+    log(
+      r,
+      words[status] || stateNames[status],
+      status === 'reconnecting' ? 'attention' : 'info',
+      now,
+    );
+  }
+  function eligible(r) {
+    return r.planSaved && r.tasks.length > 0 && !['online', 'starting'].includes(r.status);
+  }
+  function order(a, originRole, now) {
+    const r = gameRole(a, originRole);
+    const o = {
+      id: entryId(),
+      source: originRole ? 'start' : 'wallet',
+      originRole: originRole || null,
+      targets: r && eligible(r) ? [r.id] : [],
+      created: now,
+      paidAt: null,
+    };
+    a.orders = a.orders.filter((x) => x.paidAt !== null || x.created >= now - 86400);
+    a.orders.push(o);
+    return o.id;
+  }
+  function pay(a, id, now) {
+    const o = a.orders.find((x) => x.id === id);
+    if (!o) throw Error('这笔演示订单已失效，请重新进入充值。');
+    if (o.paidAt !== null) return o;
+    o.paidAt = now;
+    a.balance += PACK;
+    for (const rid of new Set(o.targets)) {
+      const r = gameRole(a, rid);
+      if (r && eligible(r)) start(r, a, now);
+    }
+    return o;
+  }
+  function reconcile(r, battleId, now) {
+    const game = r.league;
+    if (!battleId || game.pending !== battleId) return game.pending ? 'changed' : 'confirmed';
+    game.checks++;
+    r.updatedAt = now;
+    if (game.checks === 1) {
+      log(r, '已核对上一场，战报仍待同步。本次用券 0 张。', 'attention', now);
+      return 'waiting';
+    }
+    game.last = {
+      id: battleId,
+      at: now,
+      scoreBefore: game.points,
+      scoreAfter: game.points + 18,
+      outcome: '胜利',
+    };
+    game.points += 18;
+    game.pending = null;
+    log(r, '上场胜利已核对，积分 +18。本次用券 0 张。', 'info', now);
+    return 'confirmed';
+  }
+  window.HarborState = {
+    SAMPLE,
+    PACK,
+    clock,
+    normalize,
+    channel,
+    channels,
+    candidates,
+    stateNames,
+    gameRole,
+    log,
+    addRole,
+    addPending,
+    createAccount,
+    sample,
+    advance,
+    snapshot,
+    transact,
+    start,
+    setStatus,
+    eligible,
+    order,
+    pay,
+    reconcile,
+    entryId,
+    session: () => rawGet('session') || '',
+    setSession: (email) => rawSet('session', normalize(email)),
+    isVolatile: () => volatile,
+  };
+})();
+
+</script>
+<script>
+(function harborViews() {
+  'use strict';
+  const S = window.HarborState,
+    C = window.HarborCatalog;
+  const entries = new Map(C.entries.map((e) => [e.id, e]));
+  const esc = (value) =>
+    String(value ?? '').replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const num = (n) => Number(n || 0).toLocaleString('zh-CN');
+  const clockTime = (sec) =>
+    new Date(sec * 1000).toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Shanghai',
+    });
+  const dateTime = (sec) =>
+    new Date(sec * 1000).toLocaleDateString('zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
+      timeZone: 'Asia/Shanghai',
+    }) +
+    ' ' +
+    clockTime(sec);
+  const icon = (name, extra = '') =>
+    (window.HarborIcons[name] || '').replace(
+      '<svg ',
+      `<svg ${extra ? 'class="' + extra + '" ' : ''}`,
+    );
+  const tile = (name, tone = '') =>
+    `<span class="tile ${tone}" aria-hidden="true">${icon(name)}</span>`;
+  const title = (id) => entries.get(id)?.title || id;
+  const shownState = (a, r) =>
+    r.status === 'exhausted' && a.balance > 0 ? '待手动恢复' : S.stateNames[r.status];
+  const roleLabel = (r) => (r ? `${r.name} · ${r.server}` : '尚未接入角色');
+  const nav = (label, path, klass = 'text-button', symbol = '') =>
+    `<a href="#/${esc(path)}" data-nav="${esc(path)}" class="${klass}">${esc(label)}${symbol ? icon(symbol) : ''}</a>`;
+  const button = (label, act, klass = 'secondary', symbol = '', key = '', disabled = false) =>
+    `<button type="button" class="${klass}" data-act="${esc(act)}"${key ? ` data-key="${esc(key)}"` : ''}${disabled ? ' disabled' : ''}>${esc(label)}${symbol ? icon(symbol) : ''}</button>`;
+  const row = (name, sub, path, symbol, suffix = '', tone = '') =>
+    `<a class="row" href="#/${esc(path)}" data-nav="${esc(path)}">${tile(symbol, tone)}<span class="row-main"><strong>${esc(name)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${suffix ? `<span class="suffix">${esc(suffix)}</span>` : ''}${icon('chevron-right', 'chev')}</a>`;
+  const sect = (name, trailing, inner) =>
+    `<section class="section"><div class="section-head"><h2>${esc(name)}</h2>${trailing || ''}</div>${inner}</section>`;
+  const count = (n) => `<span class="count">${n} 项</span>`;
+  const notice = (msg, tone = '') => `<p class="notice ${tone}">${esc(msg)}</p>`;
+  const fine = (msg) => `<p class="fine">${esc(msg)}</p>`;
+  const dataList = (pairs) =>
+    `<dl class="data-list">${pairs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+  const actions = (html) => `<div class="actions">${html}</div>`;
+  const empty = (name, sub, symbol = 'circle-check') =>
+    `<div class="empty">${tile(symbol, 'green')}<div><strong>${esc(name)}</strong><p class="meta">${esc(sub)}</p></div></div>`;
+  const roleStamp = (r) => `<div class="eyeline">${icon('flag')}${esc(roleLabel(r))}</div>`;
+  const err = '<p class="error" data-error role="alert"></p>';
+  const search = (mode) =>
+    `<label class="searchbox">${icon('search')}<input type="search" data-search="${mode}" aria-label="查找${mode === 'manage' ? '托管任务' : '玩法和功能'}" placeholder="${mode === 'manage' ? '查找任务、设置或参数' : '查找玩法、资源或工具'}"></label><div data-results aria-live="polite"></div>`;
+  const localFlag = '<span class="demo-label">离线演示</span>';
+
+  function head(c, titleText, mode = 'sub', note = '') {
+    const r = c.r;
+    if (mode === 'login')
+      return `<div class="topline"><span class="brand"><img src="data:image/png;base64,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" alt="">疯狂水世界</span>${localFlag}</div><div class="login-hero"><h1>游戏管家</h1><p>管理游戏角色，查看托管进度。</p></div>`;
+    const accountBtn = `<button type="button" class="icon-button account-ico" data-nav="account" aria-label="我的账户与额度">${icon('circle-user-round')}</button>`;
+    if (mode === 'root') {
+      const switcher = r
+        ? `<button class="role-switch" type="button" data-act="roles" aria-label="切换游戏角色，当前${esc(roleLabel(r))}"><img src="data:image/png;base64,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" alt=""><span class="role-text">${esc(roleLabel(r))}</span>${icon('chevron-down')}</button>`
+        : `<span class="brand"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8CAYAAAA6/NlyAAAACXBIWXMAAA7EAAAOxAGVKw4bAAANP0lEQVRoge1be1BTVxr/nZtECG8JwZAgCYgI1CfY+ioVra6vai1dBGwr6trHbIfutrN9udvpuDPrtu7O2C3tTrt1t9J2BKSyLVartfWx1tZapdpiBERIlAASEDBAgJB79o+Qy03ITXKR2pnd/v6655zvfOf75dx7zvd95wT4Gf/bID+1AQkTc+60szTETmhtY2NZEwD6Y473ExJ+mUlQ13xICR7gVXaA4D8U9JgE7IErjWV1Yz3qmBGOjc2WS1nmFyASo87UVHUcxwe9yevUuTmEoMSH2m9Asb2hqaRirOy8ZcJTotaE2gLlT1JKngYQDQAUKFeownLPnfuHzVOfTGRKjRrVRQBJfgzRS0Bn1ZtKa2/VVgCQ3EJfolPn5rBS2X6APAAgmGsAUvq6BybPsER9bICBde/IqOduBMFmAJAFybH6nZ2YlpeFiXfPQfhEDQZ6e2Ftu+EUlwGMsdNS9fUt2MpBOppOSTF5UTaG7gawSkiGguYaNSobTNmbUpWQ90tlU+zEPpmAxFKCvzjlkteugCxIDgAIVasQqlYhYelCnHl9F65+eXpIF+yjsdMTRBPWqnNnDRK6H4DGWRcQHorktaswaVkmLrxXiiuHjjmbHonXSB6xAizAMsTtCwqMCMOk5fd6HGdcSNBwgdARb8loIZqwhJDnKChHNnbebKQ/ns/N0syN60EHWdR/foLfjRmhiBBMzc2CNDDA4ziUtzsR9ickTEFnOp8nr1yCGRtzXdoJQzBry8NgWRaGoyeHKgnGBQdBmZoESUAAghSRiEmbDkVyovA4LG87Jsz9AN7EGOzRogkTkMMUNNlhlOcfnjAEs5/IR/LaFehuuQ5FUiL3BviLcSEhvBJdEq/JrZDY7ZvrWsrMYm3mQ/QqHR4+tY8AGwHA2tGJpFVLAeJ5dxsXEowQ1QRIZDLRhoXHaWA8/hXs/QPOqiTKMA+Fh037ustS1ZiJTCli594TGTrttxFhU3dGhk27Ozxs+pVOyw8t3vSK3oeH9tDrACIBYMkrLyEiQSuakD/ot/Tgwu5iXD152r2pHQ7bI93qG2UsmVXbXNwmpHPkYuID7h5UU+UFsSr8RkBoMO4q2IIFzxe4NykwkiwAxA5tl4ITKZqwVpM3jz9YQHiYWBWiEZM+A8tf346QaKVLvVwxHonLFyNxhcvWtipek5ctpEvUK52oylbaJZLzANQAEBKtxKI/bUVAeKgYNaNGf5cFjWfOob/rJtRpMxARH8etH6d3voXGr886RZvG9fcm17RVWNx1iFmliV0i+ReGyAJAxkvP+E2WshRdhquwtLTC2t4BwDFDoapohOviQBjfv31AeCgmLc302Jb+eD7M+hr0d1kAQG0LlD8J4JURJDx1TtDkJFEwqwkoyxLKEjAsKL0fAPfu3P3CU1ClTfdpZK+5HbX7D8P0TSWsHZ0eZeTjI6CZk4ak1csQpFT41CmEyweO4EJRqbPYaiN2XWNjmZUvM4JwvDp3DRxhm+DGGZcxF3cVbPE6uN1mw6W9Fag98DnYQY9B0wgwUhmSVi1Byro1o9rK2MFBlK9/YriC4n730HLkK02wFV7IBoSFYuamPK8D93V24asdb+BGXYNLvS4+CqkpaiijHU6FubUb+ktNMDS0DRlsQ/XHn6L1Yg3mP/ckAiPCvTPkgbIUF94rda0k1Ogu5zLDk2KzE1kquewsa++ZB1lwEEApKGUhCw7B5JX3IiBM+Lvt6+zCFy/+CdZ2R3gnkTL4ZVY6NuTPh1br+XU1GttRVHQK+8orYR90eG9BUQos3r7VL9KUpfhu1wdu/jvdpzVdz3XfRl0I62JzfkMoeQ0AFMmJWPTHF3wOxofdZsOJl3dwMxsTE4HCwvVITlb51b+6ugUFBXvQ3Oz41iMTE7Bw27PeX29Kcfbt94b9dgAEpCTO1PyIp6yLyz5MQBY5n7UZ8/wyko9LeytcyBaXPOo3WQBITlahuORRxMREAABu1NVDX7bfa5/uFrMLWQDvC5EFXAkTUNzjLCjvmOK3ocDQanzgcwCO17iwcD2iFOL35yhFKAoL10MidZh2+ZMj6G1rF5Tvvn7dpdxgsm/ylk/jCMfGZqsBjHeWQ2MmiDK0dv9hbjV+MCtN1My6IzlZhQez0gA4FrLaisOCsoqkRH7wwqYqhRdcgEdYQolLQs1m7fPbQMpSmL6p5Mr5+Qv87isEvg7Tme9c42MeZEFyjAvmsiNMj5TxmhgcJsyQbn7DwV8/h+qPDmKwr9+ncV2Gq5xToYuPElyNxUCrVUCnc+ix3uhAl+GqoGxUyjBHQrxnQjnC9ddKv6VAubNs67Wiak85Dj31ovuiMAKWllbuOTVF7UVSHFJTuUwSuq8Lx/3SgOE0ESGMRlAQbqu0wTQlGyA5ALgccF/nTZx9qwht1cKHAE7fGADnVIwFlMphXc593RPkUfxIkf41QZ27OROZHuMEt/BwG9tgKt6rNbXcQSjdzG9pqfxevMW3CTFuPj0l+KdRo7oYr8lbB7zswtFjPHwcxwfrm0rfBcWzzrreNi+/sIJb3GFu7RaUEwuzeViXXOEp3ncgKjkRs5/Id4/ckgBaqtPUlPErvSYAKGij89k+MCAoF6qK5p71l5q8qRQFvd7EPYdMUHqRBHSLM7Ci8BVMW5/lkjAkQFbCxJw7nWWvhCU8v9qsrxGUC9fFQT7e4R0ZGtpgNAo7Cv7CaGyHweDQI48cj3BdnM8+0sAATFm7Eiv/vsOlnqWEOwbySjhg0FYDgAWAgZ5e2HqtHuUIQ6CZk8aVi4pO+TTOF/g6NHfN8itB4IRMHuhStpPhRdgrYb0ZVk6GUrTXCq/USauXgZE6nPx95ZWorvaaLfWK6uoW7Ct3ODKMVIakNctE9bc0ubibHdeulTQ7C4KEM5EpjVdLi/h1ISphdzNIqUDSqiUAAPsgi4KCPWhrH5FS8om2dgsKCvZwYeLk+5YiKEqcI9Oqr+aeCaEnwDux8Eg4Pf0xmVGj+gCEPuSs0y3OQAhvcfKElHVrEJmYAABobu5EXu47oma6uroFebnvcOGhYvIkpGav9ru/E/w8NgtyjN824sPIRKbUoFGVEiDLWTdpaSZm/uohv76jvs4uHN26nYtwJFIGD2alIT9/gdcEwO7dp1D+b3EJgP6bFlw++AUGurtBGAICgoHuXu6YFQAkDE2su1Z6RZCwTrN+JgH7nbOcuHyxI6UjcJwiRPqrHW/iRl29q26dAqmpGs6DMpu7odebuNXYicjEBJ8pnn5LDz57+g/ov+n1szndYCpxCexHul/UruWTm75hnSiyABAYEY6F256Fvmw/Ln9yhAsbDYb2EeT4YKQyTL5vKVKzV/tM4l14t9gX2V5Qst29cgST2NhsuYxKDBi6rzEjPxeThxaj0eDHSNM2n7uAU68W8quOgNIKyhAGlDAEkBCw+z3dC/Gcl47NeYFS8mfAkfxe/rftoo873eFMxHdfN3OBgFwRiZAJSr8T8QDQ3dKKQ09t5Vd90mAqWQM/z449jpKqzA6xjpPUYOiUIXbebMx9eijfSyk6GoxorvwegWFh0MxJv61HLcd+vx3drVyo2CSx22eKOTMW/Fnd71ElLl8MCoqmM+dhvTEcDoZEK5Hx0jMI9uHrjgXqPzuOyl0fcGUWZL7RVCzqdo+394jEa3L3w8tNHT4WPF+AmPQZYsYWDf2HFdDv5Q4S2hpMJaJ/ZW+uJZWxZCMBTB7a2gG4HDqferUQZ17fhX5Lj1gb/IZb3EuEgnxv8OpL1zYXt7Fg7qMExQAuEdDXKCGZWlOLqsFUomRB5gPg4sGrX572Z28cNcbHayGP5GJvhSE2RnS20Ocdj07LDy2dN6v2dVqq3uywXDzcebPK6Lxd12WpaowKTnmfMkwKhq4R2vsHwEhliJ6aLMoQW68V5ovVACWOO1qe9n5C0NNqRkedAQDAgHZ2WC4K53A9YFQ38fgYWiHXxGvyPgPoEgCw9XjPerRV16G58ntY227APtAPs74WAz29AHXsLLrFGUh/bIPHrYp/uY2CiAujMAaEh8dGBSiWAAAhwl+K4ehJnH2rSLDdKcNIGKRteZibaVuvFefeLuKf8oMSnBdr6FgRBuVfLRRwRQf7+vFDcbnHNjgSDcNp4yMnwEgkmL5hHa4cPobqjw46T/edaARldozQ4gNjRpihhHG6OgPdnlfqukNfuBlNfkcpa6IUtcGDbK3eDGu8RrIbwMMO+aOoO3TUk6oDMpZsrG3eI3g9SQhjOMOEcXp3V0+eRo+5DXEZcxGdmoxQ9QQM9FpR89GnnDyhdHN9U8m77nq0psxNRo1KBiDHvY0AJgryTIOpuAyjvIY4ZjfiHfdCyHl4uT3AG7ZGa2qeKnTKl57+mKy95WYJLyZvJYTuDOxn39Cby24pDzym/3kYuh/yIoC5PobNaTAV7/Um4bjxN+EOUKK1MfYj7pdTRosf5U8ek2KzE+2QrGRAF1FKFoJ3DEuBcseRzrYxuxIsBrfjXy1k4sTcGAlFEkNoT/210m9vw5g/4/8W/wUVzOM2voE6tQAAAABJRU5ErkJggg==" alt="">疯狂水世界</span>`;
+      const time =
+        r && c.page === 'home'
+          ? `<span class="stamp">${icon('clock-3')}${clockTime(r.updatedAt)} 同步</span>`
+          : '';
+      return `<div class="topline">${switcher}${accountBtn}</div><div class="mast-body"><div class="mast-row"><h1>${esc(titleText)}</h1>${time}</div>${note ? `<p class="mast-note">${esc(note)}</p>` : ''}</div>`;
+    }
+    return `<div class="topline"><div class="top-left"><button type="button" data-act="back" class="back" aria-label="返回上一页">${icon('arrow-left')}</button><h1 class="top-title">${esc(titleText)}</h1></div>${r ? `<button class="text-button" data-act="roles" aria-label="切换游戏角色">${esc(r.name)}${icon('chevron-down')}</button>` : localFlag}</div>`;
+  }
+  function dock(tab) {
+    return [
+      ['home', '首页', 'house'],
+      ['manage', '托管', 'list-checks'],
+      ['play', '玩法', 'compass'],
+    ]
+      .map(
+        ([path, label, symbol]) =>
+          `<a href="#/${path}" data-nav="${path}" ${path === tab ? 'aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`,
+      )
+      .join('');
+  }
+  function entryRow(e, sub = '') {
+    return row(e.title, sub || e.blurb, 'feature/' + e.id, e.icon);
+  }
+  function taskState(id, r) {
+    if (r.status === 'reconnecting') return '等待游戏重连';
+    if (r.status === 'starting') return '等待启动确认';
+    if (r.status !== 'online') return '启动后生效';
+    if (id === 'arena' && r.arena.rush) return '23:40 开始冲榜';
+    if (id === 'arena') return `对手上限 ${r.arena.limit}%`;
+    if (id === 'factory') return '按生产队列运行';
+    if (id === 'league' && r.league.last) return '上场结果已确认';
+    return '按计划检查';
+  }
+  function issue(name, headline, description, control, symbol) {
+    return `<div class="issue"><span class="eyeline">${icon(symbol)}${esc(name)}</span><h3>${esc(headline)}</h3>${description ? `<p class="sub">${esc(description)}</p>` : ''}${control}</div>`;
+  }
+  function login(c) {
+    const l = c.ui.login;
+    return `<div class="login-intro"><h2>邮箱登录</h2>${icon('mail')}</div><p class="sub">首次验证邮箱后即可创建管家账号。</p>
+      <form class="form" id="login-form" novalidate>
+        <label class="field" for="login-email">管家邮箱<input id="login-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" value="${esc(l.email)}" placeholder="sailor@example.test" required></label>
+        ${l.sent ? `<div class="code-info">本地演示验证码 <b>${esc(l.code)}</b><span> · 5 分钟有效</span></div><label class="field" for="login-code">邮箱验证码<input id="login-code" name="code" inputmode="numeric" type="text" maxlength="6" autocomplete="one-time-code" placeholder="输入六位验证码" required></label>` : fine('此原型在本页显示验证码，可使用示例邮箱。')}
+        ${err}<button class="primary full" type="submit">${l.sent ? '进入管家' : '获取验证码'}${icon('arrow-right')}</button>
+        ${l.sent ? button('重新获取验证码', 'send-code', 'text-button') : ''}
+      </form>
+      <div class="sample-link">${nav('快速查看示例角色', 'sample', 'text-button', 'arrow-right')}</div>`;
+  }
+  function home(c) {
+    const { a, r } = c;
+    if (!r)
+      return `<div class="stack"><h2 class="page-title">添加第一个游戏账号</h2><p class="sub">先选游戏渠道，确认区服和角色后就能安排任务。</p>${nav('添加游戏账号', 'add/1', 'primary', 'plus')}${fine('首次开始托管时检查共享分钟余额。')}</div>`;
+    const needs = [];
+    if (r.league.pending)
+      needs.push(
+        issue(
+          '跨服积分赛',
+          r.league.checks ? '上场战报仍待同步' : '上场结果待核对',
+          '',
+          button('核对赛果', 'read-league', 'primary', 'arrow-right'),
+          'swords',
+        ),
+      );
+    if (r.status === 'exhausted')
+      needs.push(
+        issue(
+          '共享额度',
+          a.balance ? '余额已到账，可恢复托管' : '托管已因额度耗尽暂停',
+          a.balance ? '邮箱已有可用分钟。请明确选择要恢复的角色。' : '已保存此角色的任务和设置。',
+          button(
+            a.balance ? '恢复此角色' : '充值并恢复此角色',
+            'start',
+            needs.length ? 'secondary' : 'primary',
+            'play',
+          ),
+          'wallet',
+        ),
+      );
+    if (!r.tasks.length)
+      needs.push(
+        issue(
+          '首次安排',
+          '选择要托管的任务',
+          '保存配置后即可准备启动。',
+          nav('配置托管任务', 'plan', 'primary', 'arrow-right'),
+          'list-checks',
+        ),
+      );
+    if (r.tasks.length && r.status === 'ready' && !needs.length)
+      needs.push(
+        issue(
+          '托管安排',
+          '任务已准备好',
+          '已保存 ' + r.tasks.length + ' 项任务。',
+          button('开始托管', 'start', 'primary', 'play'),
+          'play',
+        ),
+      );
+    const stopped = ['paused', 'offline'].includes(r.status);
+    const normal = r.tasks.filter((id) => id !== 'league' || !r.league.pending);
+    const nlist = normal
+      .slice(0, 5)
+      .map((id) =>
+        row(title(id), '', 'feature/' + id, entries.get(id)?.icon || 'check', taskState(id, r)),
+      )
+      .join('');
+    const pendingSection = needs.length
+      ? needs.join('')
+      : empty(
+          r.status === 'starting'
+            ? '正在确认启动'
+            : r.status === 'reconnecting'
+              ? '管家正在等待重连'
+              : '暂无需要处理的事项',
+          r.status === 'reconnecting'
+            ? '游戏连接恢复后继续累计在线时间。'
+            : r.status === 'starting'
+              ? '运行回执到达后更新托管状态。'
+              : stopped
+                ? '当前角色已停止计时，保存的任务可继续使用。'
+                : '当前角色按已保存的安排运行。',
+        );
+    const logs = r.events.slice(0, 2).map(record).join('') || fine('此角色尚无运行记录。');
+    return (
+      sect(
+        '需要你处理',
+        count(needs.length),
+        pendingSection +
+          (stopped && r.tasks.length
+            ? button('恢复此角色托管', 'start', 'text-button', 'play')
+            : ''),
+      ) +
+      sect(
+        r.status === 'online' ? '正常托管' : '托管任务',
+        normal.length > 5
+          ? nav(`全部 ${normal.length} 项`, 'manage', 'text-button', 'chevron-right')
+          : count(normal.length),
+        nlist || fine(r.tasks.length ? '当前任务见上方待处理事项。' : '选好的任务会出现在这里。'),
+      ) +
+      sect('最近记录', nav('全部记录', 'records', 'text-button', 'chevron-right'), logs)
+    );
+  }
+  function record(event) {
+    return `<div class="record"><time>${clockTime(event.at)}</time><span>${esc(event.text)}</span></div>`;
+  }
+  function library(c, managed = false) {
+    const groups = Object.entries(C.groups)
+      .map(([id, g]) => [id, g, C.entries.filter((e) => e.group === id && (!managed || e.managed))])
+      .filter(([, g, items]) => items.length);
+    return `<div class="stack">${search(managed ? 'manage' : 'play')}<div data-browse>
+      ${!managed ? sect('挑战与赛况', '', entryRow(entries.get('arena'), '日常挑战与结算冲榜') + entryRow(entries.get('league'), '对位、赛果与周日排名目标')) : ''}
+      ${sect(managed ? '全部托管设置' : '全部玩法入口', '', `<div class="group-grid">${groups.map(([id, g, items]) => `<a class="group-link" data-nav="${managed ? 'tasks' : 'group'}/${id}" href="#/${managed ? 'tasks' : 'group'}/${id}">${tile(g.icon)}<span><strong>${esc(g.title)}</strong><small>${items.length} 个入口</small></span></a>`).join('')}</div>`)}
+      </div></div>`;
+  }
+  function searchResults(query, mode) {
+    const term = query.trim().toLowerCase();
+    if (!term) return '';
+    const rows = C.entries
+      .filter((e) => mode !== 'manage' || e.managed)
+      .map((e) => {
+        const sources = [e.title, ...e.aliases, ...e.actions, ...e.fields, ...e.origins, e.blurb];
+        return { e, match: sources.find((s) => s.toLowerCase().includes(term)) };
+      })
+      .filter((x) => x.match);
+    return `<p class="fine">找到 ${rows.length} 个入口</p>${rows.map(({ e, match }) => entryRow(e, match === e.title ? e.blurb : match)).join('') || empty('没有匹配的入口', '可以搜索玩法名，也可以输入设置名，例如「战力上限」。', 'search')}`;
+  }
+  function manage(c) {
+    const { r } = c;
+    if (!r) return home(c);
+    return (
+      sect(
+        '当前安排',
+        count(r.tasks.length),
+        `<p class="meta">${r.tasks.length ? esc(r.tasks.map(title).join('、')) : '先选择希望管家执行的任务。'}</p>
+      ${actions(nav('修改托管安排', 'plan', 'secondary', 'square-pen') + (['online', 'reconnecting', 'starting'].includes(r.status) ? button('暂停托管', 'pause', 'text-button') : r.tasks.length ? button('开始托管', 'start', 'primary', 'play') : ''))}
+      ${r.tasks.includes('arena') ? row('竞技场设置', '查看已保存的对手战力上限', 'feature/arena', 'trophy', `${r.arena.limit}%`) : ''}`,
+      ) +
+      sect('查找设置', '', library(c, true)) +
+      sect(
+        '配置工具',
+        '',
+        row('运行概览', '查找进度与受限条件', 'feature/status', 'radio') +
+          row('执行预览', '', 'feature/preview', 'list-checks') +
+          row('配置导入与导出', '', 'feature/imports', 'archive') +
+          row('运行安排', '', 'feature/runtime', 'timer'),
+      )
+    );
+  }
+  function statusRows(c, query, mode) {
+    const r = c.r;
+    return (
+      C.entries
+        .filter((e) => (e.managed || e.id === 'league') && e.id !== 'runtime')
+        .filter((e) => {
+          const pending = e.id === 'league' && r.league.pending;
+          const selected = r.tasks.includes(e.id);
+          return (
+            (mode === 'all' ||
+              (mode === 'issues' ? pending || (selected && r.status === 'exhausted') : selected)) &&
+            [e.title, ...e.aliases, ...e.fields].join(' ').includes(query)
+          );
+        })
+        .map((e) => {
+          const value =
+            e.id === 'league' && r.league.pending
+              ? '上场待核对'
+              : r.tasks.includes(e.id)
+                ? r.status === 'exhausted'
+                  ? shownState(c.a, r)
+                  : taskState(e.id, r)
+                : '未加入托管';
+          return row(e.title, '', 'feature/' + e.id, e.icon, value);
+        })
+        .join('') || empty('没有符合条件的项目', '尝试其他名称或显示范围。', 'search')
+    );
+  }
+  function overview(c) {
+    return (
+      sect(
+        '功能状态',
+        roleStamp(c.r),
+        `<div class="stack"><label class="field">显示范围<select data-status-mode><option value="enabled">已开启</option><option value="issues">异常或受限</option><option value="all">全部项目</option></select></label><label class="field">查找任务<input type="search" data-status-search placeholder="输入功能名称"></label></div><div data-status-rows>${statusRows(c, '', 'enabled')}</div>`,
+      ) + otherFunctions(entries.get('status'), true)
+    );
+  }
+  function groupPage(c, managed) {
+    const items = C.entries.filter((e) => e.group === c.arg && (!managed || e.managed));
+    return `<p class="fine">${items.length} 个${managed ? '托管设置' : '功能入口'}</p>${items.map((e) => entryRow(e)).join('')}`;
+  }
+  function plan(c) {
+    const selected = new Set(c.ui.plan?.values ?? c.r.tasks);
+    const arr = C.entries.filter((e) => e.selectable);
+    function option(e) {
+      return `<label class="choice"><input type="checkbox" name="task" value="${esc(e.id)}" ${selected.has(e.id) ? 'checked' : ''}><span class="row-main"><strong>${esc(e.title)}</strong><small>${esc(e.blurb)}</small></span>${icon(e.icon)}</label>`;
+    }
+    const common = ['arena', 'factory', 'league'];
+    return `${roleStamp(c.r)}<h2 class="page-title">安排托管任务</h2><p class="sub">选好任务并保存，准备就绪后再启动。</p>
+      <form id="plan-form" class="form"><section><h3>常用任务</h3><div class="stack tight" style="margin-top:10px">${common.map((id) => option(entries.get(id))).join('')}</div></section>
+      <div><h3>更多任务</h3>${Object.entries(C.groups)
+        .map(([key, g]) => {
+          const rest = arr.filter((e) => e.group === key && !common.includes(e.id));
+          return rest.length
+            ? `<details class="details-row"><summary>${esc(g.title)}<span class="fine">${rest.length} 项</span></summary>${rest.map(option).join('')}</details>`
+            : '';
+        })
+        .join('')}</div>
+      <p class="meta" id="plan-count" role="status">已选 ${selected.size} 项</p>${err}<button class="primary full" type="submit">保存托管安排${icon('check')}</button></form>`;
+  }
+  function bind(c) {
+    const step = Number(c.arg) || 1,
+      d = c.ui.bind;
+    const steps = `<ol class="steps" aria-label="接入进度">${['选渠道', '登录游戏', '确认角色'].map((s, i) => `<li ${step === i + 1 ? 'aria-current="step"' : ''}><b>${i + 1}</b>${s}</li>`).join('')}</ol>`;
+    if (step === 1)
+      return `${steps}<h2 class="page-title">选择游戏渠道</h2><p class="sub">请选择游戏角色实际所在的渠道。</p><form class="form" id="channel-form"><div>${S.channels.map((ch) => `<label class="choice"><input type="radio" name="channel" value="${ch.id}" ${d.channel === ch.id ? 'checked' : ''}>${tile(ch.icon)}<span class="row-main"><strong>${ch.name}</strong><small>${ch.hint}</small></span></label>`).join('')}</div>${err}<button class="primary full">下一步${icon('arrow-right')}</button></form>`;
+    const channel = S.channel(d.channel);
+    if (step === 2)
+      return `${steps}<h2 class="page-title">${esc(channel.name)}接入</h2><p class="sub">${d.channel === 'app' ? '使用本地示例游戏身份，读取其区服与角色。' : '此渠道在 v0.0.3 需要电脑完成接入。这里可演示接入完成后的角色选择。'}</p><div class="stack" style="margin-top:20px">${notice(d.channel === 'app' ? '此原型使用示例游戏账号，不需要输入游戏密码。' : '在电脑端完成该渠道的游戏账号接入后，回手机确认区服和角色。')}${button(d.channel === 'app' ? '使用演示账号读取角色' : '模拟电脑接入已完成', 'verify-channel', 'primary full', 'arrow-right')}${nav('重新选择渠道', 'add/1', 'text-button')}</div>`;
+    return `${steps}<h2 class="page-title">确认区服和角色</h2><p class="sub">${esc(channel.name)} · 演示角色列表</p><form id="bind-form" class="form"><div>${S.candidates[
+      d.channel
+    ]
+      .map(([id, name, server]) => {
+        const exists = !!S.gameRole(c.a, id);
+        return `<label class="choice"><input type="radio" name="candidate" value="${id}" ${exists ? 'disabled' : ''} ${d.candidate === id && !exists ? 'checked' : ''}><span class="row-main"><strong>${name}</strong><small>${server} · ${channel.name}${exists ? ' · 已接入' : ''}</small></span></label>`;
+      })
+      .join(
+        '',
+      )}</div>${err}<button class="primary full">确认接入角色${icon('check')}</button>${nav('更换游戏渠道', 'add/1', 'text-button')}</form>`;
+  }
+  function arena(c) {
+    const { r } = c,
+      d = c.ui.arena;
+    const prefs = d || {
+      limit: r.arena.limit,
+      daily: r.tasks.includes('arena') && r.arena.daily,
+      rush: r.tasks.includes('arena') && r.arena.rush,
+    };
+    return (
+      sect(
+        '对手选择',
+        roleStamp(r),
+        `<p class="sub">按自身竞技场战力设置对手上限。100% 表示只选战力不高于自己的对手。</p>
+      <form id="arena-form" class="form" novalidate>
+      <label class="field" for="arena-limit">对手战力上限（%）</label>
+      <div class="pct"><button type="button" data-act="pct-minus" aria-label="减少一个百分点">−</button><input id="arena-limit" name="limit" type="number" step="1" min="1" max="300" inputmode="numeric" value="${esc(prefs.limit)}"><button type="button" data-act="pct-plus" aria-label="增加一个百分点">+</button></div>
+      <p id="arena-example" class="meta">${arenaExample(prefs.limit)}</p>
+      <div><label class="inline-setting"><span>日常挑战</span><input type="checkbox" name="daily" ${prefs.daily ? 'checked' : ''}></label><label class="inline-setting"><span>23:40 结算冲榜</span><input type="checkbox" name="rush" ${prefs.rush ? 'checked' : ''}></label></div>
+      ${err}<button class="primary full">保存竞技场设置${icon('check')}</button></form>`,
+      ) +
+      sect(
+        '已保存的策略',
+        '',
+        dataList([
+          ['当前战力上限', r.arena.limit + '%'],
+          ['日常挑战', r.tasks.includes('arena') && r.arena.daily ? '已开启' : '已关闭'],
+          ['结算冲榜', r.tasks.includes('arena') && r.arena.rush ? '23:40 开始' : '已关闭'],
+        ]) +
+          fine(
+            r.status === 'online'
+              ? '当前角色托管中，新设置在下次检查时采用。'
+              : '托管启动后采用已保存的设置。',
+          ),
+      ) +
+      otherFunctions(entries.get('arena'), true)
+    );
+  }
+  function arenaExample(n) {
+    n = Number(n);
+    if (!Number.isInteger(n) || n < 1 || n > 300) return '请输入 1–300 之间的整数。';
+    return `以自身战力 120 万为例，对手上限为 ${Number(((120 * n) / 100).toFixed(1))} 万。`;
+  }
+  function league(c) {
+    const { r, ui } = c,
+      g = r.league;
+    const checking = ui.reading?.email === c.email && ui.reading?.role === r.id;
+    let panel;
+    if (g.pending) {
+      const heading = checking ? '正在查询上场战报' : g.checks ? '战报尚未返回' : '上场结果待核对';
+      panel = `<div class="issue"><div class="eyeline">${icon('swords')}上一次挑战</div><h3>${heading}</h3><p class="sub">${g.checks ? '已查询旧战报，可稍后再核对。' : '核对只查询已经提交的上一场挑战。'}</p>${button(checking ? '正在核对…' : g.checks ? '再次核对赛果' : '核对赛果', 'read-league', 'primary', 'refresh-ccw', '', checking)}</div>
+        ${dataList([
+          ['本次核对用券', '0 张'],
+          ['当前挑战券', g.coupons + ' 张'],
+        ])}`;
+    } else if (g.last) {
+      panel =
+        notice('上场胜利已核对，待处理事项已更新。', 'ok') +
+        dataList([
+          ['上场赛果', g.last.outcome],
+          ['积分变化', g.last.scoreBefore + ' → ' + g.last.scoreAfter],
+          ['本次核对用券', '0 张'],
+          ['核对时间', clockTime(g.last.at)],
+        ]);
+    } else {
+      panel =
+        empty('当前没有待核对赛果', '出现结果待确认的比赛时，首页会给出核对入口。') +
+        button('载入待核对示例', 'seed-battle', 'text-button', 'arrow-right');
+    }
+    return (
+      sect(
+        '上场赛果',
+        roleStamp(r),
+        panel + actions(nav('返回托管清单', 'home', 'secondary', 'arrow-right')),
+      ) +
+      sect(
+        '赛况',
+        '',
+        dataList([
+          ['当前积分', num(g.points)],
+          ['挑战券', g.coupons + ' 张'],
+          ['常规冲榜', r.tasks.includes('league') ? '已加入托管安排' : '未加入托管安排'],
+        ]),
+      ) +
+      otherFunctions(entries.get('league'), true)
+    );
+  }
+  function otherFunctions(e, special = false) {
+    const parts = e.actions.filter(
+      (s) =>
+        !special ||
+        (!(e.id === 'arena' && ['日常挑战', '结算冲榜', '对手战力上限'].includes(s)) &&
+          !(e.id === 'league' && ['核对上一场', '比赛状态与挑战券'].includes(s))),
+    );
+    if (!parts.length) return '';
+    const hasLeafPreview = special && ['arena', 'league', 'status'].includes(e.id);
+    if (!hasLeafPreview)
+      return sect(
+        '操作范围',
+        count(parts.length),
+        `<ul class="subset">${parts.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`,
+      );
+    const links = parts
+      .map((s) => row(s, '', `part/${e.id}/${e.actions.indexOf(s)}`, e.icon))
+      .join('');
+    return sect(
+      '其他功能入口',
+      '',
+      `<details class="details-row"><summary>查看 ${parts.length} 项入口预览</summary>${links}</details>`,
+    );
+  }
+  function generic(c) {
+    const e = entries.get(c.arg);
+    if (!e) return empty('未找到这个入口', '可返回玩法目录重新选择。', 'search');
+    const labels = [...new Set(e.fields)];
+    return (
+      sect(
+        e.title,
+        '<span class="demo-label">入口预览</span>',
+        `<p class="sub">${esc(e.blurb)}</p>${e.id === 'access' ? actions(nav('添加游戏账号', 'add/1', 'secondary', 'plus')) : e.id === 'worldBoss' ? actions(nav('查看专用阵容', 'feature/boss-preset', 'secondary', 'ship-wheel')) : e.selectable && c.r ? actions(nav(c.r.tasks.includes(e.id) ? '修改托管安排' : '加入托管安排', 'plan', 'secondary', 'list-checks')) : ''}`,
+      ) +
+      otherFunctions(e) +
+      (labels.length
+        ? sect(
+            '设置与任务',
+            count(labels.length),
+            `<details class="details-row" ${labels.length < 8 ? 'open' : ''}><summary>查看设置项目</summary><ul class="subset">${labels.map((v) => `<li>${esc(v)}</li>`).join('')}</ul></details>`,
+          )
+        : '')
+    );
+  }
+  function part(c) {
+    const e = entries.get(c.arg),
+      label = e?.actions[Number(c.sub)];
+    if (!label) return empty('未找到这个入口', '请返回玩法详情。');
+    const explanation = {
+      冲榜前名次与耗券: '对照本轮冲榜前的排名和已使用的竞技场挑战券。',
+      购买一张挑战券:
+        '一次只购买一张游戏内挑战券。购买前应展示游戏资源价格，购后以回读结果更新券数。',
+      核对购券结果: '采购回执待确认时查询上一笔购券结果，核对完成后再决定下一步。',
+      阵容与出战顺序:
+        '查看每支队伍的英雄和海兽。保存阵容或调整顺序后，根据回读的队伍状态确认生效。',
+      'SVG 站位与移位换位': '选择英雄站位，再点目标格进行移位或换位。',
+      海兽跨队转移: '按海兽中文名选择目标，保存后同时核对原队与新队的海兽归属。',
+      读取对手与对位预览: '选定一个对手，逐队比较战力和出战顺序。预览本身消耗 0 张挑战券。',
+      消耗一张券挑战: '发起一场新挑战会消耗一张游戏内挑战券。上场结果未确认时先核对已提交的比赛。',
+      单张购券与购券核对:
+        '手动单张购券使用游戏内资源，引用当次报价。购券结果未知时进入原订单核对。',
+      常规冲榜与周日升保降: '可设置常规自动冲榜、周日升段／保段／降段目标与开始时间。',
+      挑战战报: '按比赛查看对手、积分变化及每一队的交锋结果。',
+      查找运行状态: '在运行概览输入功能名称，查看当前角色的进度与限制原因。',
+      '已开启、异常与全部项目': '切换显示范围，可以查看已启用任务、受限项目或完整目录。',
+      当前进度与条件: '任务行显示该角色的执行进度或阻塞条件，点击进入对应详情。',
+      战后舰队维修: '汇总战争后舰队的维修状态、观测来源与当前限制。',
+      问题反馈: '发布版可从运行日志进入问题反馈，并附上发生时间、操作步骤和实际结果。',
+    };
+    return `<div class="stack"><span class="eyeline">${icon(e.icon)}${esc(e.title)} · 入口预览</span><h2 class="page-title">${esc(label)}</h2><p class="sub">${esc(explanation[label] || e.blurb)}</p>${nav('返回' + e.title, 'feature/' + e.id, 'secondary', 'arrow-left')}</div>`;
+  }
+  function account(c) {
+    const { a, r } = c;
+    return (
+      sect(
+        '管家账户',
+        '',
+        `<div class="eyeline">${icon('mail')}${esc(c.email)}</div>${row('我的额度', '邮箱下的游戏账号共用分钟', 'wallet', 'wallet', num(a.balance) + ' 分钟')}`,
+      ) +
+      sect(
+        '游戏角色',
+        r ? roleStamp(r) : '',
+        `${button('切换或管理角色', 'roles', 'secondary', 'chevrons-up-down')}${row('添加游戏账号', '选择游戏渠道，再确认区服', 'add/1', 'plus')}${r ? row('运行记录', '', 'records', 'scroll-text') + row('游戏连接与托管交接', '', 'connection', 'plug') : ''}${row('自动重连设置', '', 'feature/reconnect', 'rotate-cw')}${row('账号备份与资料', '', 'feature/backup', 'archive')}${row('渠道接入工具', '', 'feature/access', 'smartphone')}`,
+      ) +
+      sect(
+        '原型演示',
+        '',
+        `${fine('数据保存在当前浏览器。验证码、支付和游戏回执均为本地演示。')}${S.isVolatile() ? notice('当前浏览器使用临时存储，关闭页面后演示记录可能丢失。', 'warn') : ''}${c.email === S.SAMPLE ? row('演示场景', '核对赛果、重连或余额耗尽', 'scenes', 'sliders-horizontal') : nav('查看独立示例角色', 'sample', 'text-button', 'arrow-right')}${actions(button('退出此邮箱', 'logout', 'secondary', 'log-out'))}`,
+      )
+    );
+  }
+  function wallet(c) {
+    const { a } = c,
+      paid = a.orders
+        .filter((o) => o.paidAt !== null)
+        .slice()
+        .sort((x, y) => y.paidAt - x.paidAt);
+    const usage = a.roles
+      .map(
+        (r) =>
+          `<div class="row">${tile('timer')}<span class="row-main"><strong>${esc(roleLabel(r))}</strong><small>${esc(shownState(c.a, r))} · 已累计 <span data-tail="${esc(r.id)}">${r.tail}</span> 秒待结算</small></span><span class="suffix">${num(r.used)} 分钟</span></div>`,
+      )
+      .join('');
+    return (
+      `<section class="section bill-top"><span class="eyeline">${icon('wallet')}邮箱共享余额</span><p class="numeric"><span data-balance>${num(a.balance)}</span><small>分钟</small></p><p class="fine">${esc(c.email)} · 余额保留至用完</p>${actions(button('充值分钟', 'topup', 'primary', 'plus'))}</section>` +
+      sect('分账号用量', '', usage || fine('接入游戏账号后在这里核对各号用量。')) +
+      sect(
+        '计时规则',
+        '',
+        `<details class="details-row"><summary>在线托管满 60 秒扣 1 分钟</summary><p class="sub">每个游戏账号分别累计秒数，手动暂停和游戏掉线时停表。后台在线托管期间，即使关闭手机网页也继续计时。</p>${dataList(
+          [
+            ['第一次在线托管', '40 秒'],
+            ['断线等待重连', '2 分钟 · 暂停计费'],
+            ['恢复后在线托管', '20 秒'],
+            ['计入共享余额', '1 分钟'],
+          ],
+        )}</details>`,
+      ) +
+      sect(
+        '充值记录',
+        '',
+        paid.length
+          ? paid
+              .map(
+                (o) =>
+                  `<div class="row">${tile('receipt', 'sun')}<span class="row-main"><strong>模拟充值 30 元</strong><small>${dateTime(o.paidAt)} · 已到账</small></span><b>+43,200</b></div>`,
+              )
+              .join('')
+          : fine('暂无充值记录。'),
+      )
+    );
+  }
+  function checkout(c) {
+    const { a } = c,
+      o = a.orders.find((x) => x.id === c.arg);
+    if (!o) return empty('找不到这笔订单', '请从当前邮箱的「我的额度」重新进入。', 'wallet');
+    if (o.paidAt !== null) return paid(c, o);
+    const eligible = a.roles.filter(S.eligible);
+    const list = eligible
+      .map(
+        (r) =>
+          `<label class="choice"><input type="checkbox" data-order-target="${esc(r.id)}" ${o.targets.includes(r.id) ? 'checked' : ''}><span class="row-main"><strong>${esc(roleLabel(r))}</strong><small>${esc(shownState(c.a, r))} · ${r.tasks.length} 项任务已保存</small></span></label>`,
+      )
+      .join('');
+    return (
+      `<div class="section bill-top"><span class="eyeline">${icon('ticket')}挂机分钟包</span><p class="numeric">43,200<small>分钟</small></p><p class="meta">30 元一份 · 邮箱共享 · 余额保留至用完</p></div>` +
+      sect(
+        '到账账户',
+        '',
+        dataList([
+          ['管家邮箱', c.email],
+          ['当前共享余额', num(a.balance) + ' 分钟'],
+        ]),
+      ) +
+      sect(
+        '到账后启动或恢复',
+        count(o.targets.length),
+        `${eligible.length ? fine('勾选本次要启动的游戏账号。留空即仅充值。') + `<div style="margin-top:8px">${list}</div>` : fine('本次仅向邮箱共享余额充值。')}`,
+      ) +
+      sect(
+        '模拟支付',
+        '',
+        fine('本地演示订单，模拟金额为 30 元。') +
+          actions(button(payLabel(a, o), 'pay', 'primary full', 'check')),
+      )
+    );
+  }
+  function payLabel(a, o) {
+    if (!o.targets.length) return '模拟支付 30 元 · 仅充值';
+    if (o.targets.length === 1) {
+      const role = S.gameRole(a, o.targets[0]);
+      const action = role?.status === 'ready' ? '启动' : '恢复';
+      return '模拟支付并' + action + ' ' + (role?.name || '所选角色');
+    }
+    return '模拟支付 · 运行所选 ' + o.targets.length + ' 个账号';
+  }
+  function paid(c, o) {
+    const targets = o.targets.map((id) => S.gameRole(c.a, id)).filter(Boolean);
+    return (
+      `<div class="section bill-top"><span class="eyeline">${icon('badge-check')}模拟支付已确认</span><h2>43,200 分钟已到账</h2><p class="meta">邮箱共享余额 <b data-balance>${num(c.a.balance)}</b> 分钟</p></div>` +
+      sect(
+        '本次启动结果',
+        '',
+        targets.length
+          ? targets
+              .map(
+                (r) =>
+                  `<div class="row">${tile(r.status === 'online' ? 'circle-check' : 'clock-3', r.status === 'online' ? 'green' : '')}<span class="row-main"><strong>${esc(roleLabel(r))}</strong><small>${r.status === 'starting' ? '已到账，正在等候启动确认' : esc(shownState(c.a, r))}</small></span></div>`,
+              )
+              .join('')
+          : fine('本次仅充值，共享余额已更新。'),
+      ) +
+      actions(
+        o.originRole
+          ? button(
+              '返回' + (S.gameRole(c.a, o.originRole)?.name || '角色') + '托管清单',
+              'return-order',
+              'primary full',
+              'arrow-right',
+            )
+          : nav('查看我的额度', 'wallet', 'primary full', 'arrow-right'),
+      )
+    );
+  }
+  function connection(c) {
+    const r = c.r,
+      active = ['online', 'reconnecting', 'starting'].includes(r.status);
+    const controls = active
+      ? button('暂停托管', 'pause', 'secondary', 'pause')
+      : r.tasks.length
+        ? button('启动此角色', 'start', 'primary', 'play')
+        : nav('先配置任务', 'plan', 'primary', 'list-checks');
+    return (
+      sect(
+        '当前连接',
+        roleStamp(r),
+        dataList([
+          ['游戏渠道', S.channel(r.channel).name],
+          ['托管状态', shownState(c.a, r)],
+          ['分钟计费', r.status === 'online' ? '正在计时' : '暂停计费'],
+        ]) +
+          actions(
+            controls +
+              button(
+                r.status === 'offline' ? '连接游戏（演示）' : '断开游戏连接',
+                'connect-toggle',
+                'text-button',
+              ),
+          ),
+      ) +
+      sect(
+        '连接设置',
+        '',
+        row('自动重连', '等待间隔、深夜时段与重试限制', 'feature/reconnect', 'rotate-cw') +
+          row('账号备份与资料', '', 'feature/backup', 'archive'),
+      )
+    );
+  }
+  function logGroup(event) {
+    if (event.text.includes('跨服') || event.text.includes('战报') || event.text.includes('上场'))
+      return '跨服积分赛';
+    if (event.text.includes('竞技场')) return '竞技场';
+    if (event.text.includes('工厂')) return '工厂生产';
+    if (event.text.includes('接入')) return '账号接入';
+    return '托管与连接';
+  }
+  function logRows(c) {
+    const { ui, r } = c;
+    const list = r.events.filter(
+      (e) =>
+        (ui.logType !== 'issues' || e.kind === 'attention') &&
+        (!ui.logGroup || ui.logGroup === logGroup(e)) &&
+        (!ui.logQuery || e.text.includes(ui.logQuery)),
+    );
+    return list.map(record).join('') || fine('没有符合条件的记录。');
+  }
+  function records(c) {
+    const { ui, r } = c;
+    const filters = [
+      ['all', '全部'],
+      ['issues', '需要留意'],
+    ]
+      .map(
+        ([key, label]) =>
+          `<button class="chip" type="button" data-act="log-type" data-key="${key}" aria-pressed="${(ui.logType || 'all') === key}">${label}</button>`,
+      )
+      .join('');
+    const options = ['托管与连接', '账号接入', '工厂生产', '竞技场', '跨服积分赛']
+      .map((g) => `<option ${ui.logGroup === g ? 'selected' : ''}>${g}</option>`)
+      .join('');
+    return `${roleStamp(r)}<div class="stack" style="margin-top:12px"><div class="chips">${filters}</div><label class="field">功能分类<select data-log-group><option value="">全部功能</option>${options}</select></label><label class="field">查找记录<input type="search" data-log-search placeholder="任务或关键词" value="${esc(ui.logQuery || '')}"></label></div>
+   <div data-log-rows style="margin-top:12px">${logRows(c)}</div>${actions(button('清空本角色的演示记录', 'clear-records', 'text-button') + nav('问题反馈入口', 'part/journal/4', 'text-button', 'chevron-right'))}`;
+  }
+  function scenes(c) {
+    const r = c.r;
+    if (!r || c.email !== S.SAMPLE) return empty('仅示例角色提供场景切换', '可返回账户查看示例。');
+    return `<div class="stack">${roleStamp(r)}${notice('场景操作只改变这个本地示例邮箱的数据。')}${button('载入上场赛果待核对', 'seed-battle', 'secondary', 'swords')}
+      ${r.status === 'online' ? button('模拟游戏连接中断', 'disconnect-demo', 'secondary', 'wifi-off') : r.status === 'reconnecting' ? button('模拟游戏连接恢复', 'reconnect-demo', 'secondary', 'rotate-cw') : fine('角色在线托管时，可演示断线与重连计费。')}
+      ${button('演示共享余额用尽', 'empty-wallet', 'secondary', 'wallet')}${button('还原示例邮箱初始场景', 'reset-sample', 'text-button', 'refresh-ccw')}</div>`;
+  }
+  function rolesSheet(c) {
+    return `${c.a.roles.map((r) => `<button class="row" type="button" data-act="switch-role" data-key="${esc(r.id)}">${tile(r.id === c.a.currentId ? 'circle-check' : 'flag', r.id === c.a.currentId ? 'green' : '')}<span class="row-main"><strong>${esc(roleLabel(r))}</strong><small>${S.channel(r.channel).name} · ${shownState(c.a, r)}</small></span>${r.id === c.a.currentId ? '<span class="suffix">当前角色</span>' : ''}</button>`).join('') || fine('尚未接入游戏角色。')}${actions(nav('添加游戏账号', 'add/1', 'primary', 'plus'))}`;
+  }
+  function page(c) {
+    const e = entries.get(c.arg),
+      group = C.groups[c.arg];
+    let titleText,
+      body,
+      mode = 'sub',
+      note = '',
+      withNav = true;
+    switch (c.page) {
+      case 'login':
+        titleText = '进入管家';
+        body = login(c);
+        mode = 'login';
+        withNav = false;
+        break;
+      case 'home':
+        titleText = c.r ? shownState(c.a, c.r) : '尚未接入';
+        mode = 'root';
+        note = c.r
+          ? c.r.status === 'reconnecting'
+            ? '游戏连接中断 · 暂停计费'
+            : c.r.status === 'online'
+              ? `${c.r.tasks.length} 项任务已安排 · 在线计时`
+              : `${c.r.tasks.length} 项任务已安排 · 暂停计费`
+          : '先添加一个游戏角色';
+        body = home(c);
+        break;
+      case 'manage':
+        mode = 'root';
+        titleText = '托管任务';
+        body = manage(c);
+        break;
+      case 'play':
+        mode = 'root';
+        titleText = '玩法目录';
+        body = library(c);
+        break;
+      case 'group':
+      case 'tasks':
+        titleText = group?.title || '功能目录';
+        body = groupPage(c, c.page === 'tasks');
+        break;
+      case 'plan':
+        titleText = '配置任务';
+        body = plan(c);
+        withNav = false;
+        break;
+      case 'feature':
+        titleText = e?.title || '功能详情';
+        body =
+          c.arg === 'arena'
+            ? arena(c)
+            : c.arg === 'league'
+              ? league(c)
+              : c.arg === 'journal'
+                ? records(c)
+                : c.arg === 'connection'
+                  ? connection(c)
+                  : c.arg === 'status'
+                    ? overview(c)
+                    : generic(c);
+        break;
+      case 'part':
+        titleText = e?.title || '功能入口';
+        body = part(c);
+        break;
+      case 'add':
+        titleText = '添加游戏账号';
+        body = bind(c);
+        withNav = false;
+        break;
+      case 'account':
+        titleText = '我的账户';
+        body = account(c);
+        break;
+      case 'wallet':
+        titleText = '我的额度';
+        body = wallet(c);
+        break;
+      case 'pay':
+        titleText = '充值分钟';
+        body = checkout(c);
+        withNav = false;
+        break;
+      case 'connection':
+        titleText = '连接与托管';
+        body = connection(c);
+        break;
+      case 'records':
+        titleText = '运行记录';
+        body = records(c);
+        break;
+      case 'scenes':
+        titleText = '演示场景';
+        body = scenes(c);
+        break;
+      default:
+        titleText = '入口未找到';
+        body =
+          empty('入口未找到', '返回首页后可重新查找。', 'search') +
+          nav('返回首页', 'home', 'secondary');
+        break;
+    }
+    return {
+      title: titleText,
+      head: head(
+        c,
+        c.page === 'feature' &&
+          e &&
+          !['arena', 'league', 'connection', 'journal', 'status'].includes(e.id)
+          ? C.groups[e.group].title
+          : titleText,
+        mode,
+        note,
+      ),
+      body,
+      mode,
+      withNav,
+      dock: withNav ? dock(c.tab) : '',
+    };
+  }
+  window.HarborViews = {
+    page,
+    entryRow,
+    entries,
+    button,
+    nav,
+    icon,
+    esc,
+    num,
+    title,
+    notice,
+    roleLabel,
+    rolesSheet,
+    record,
+    statusRows,
+    logRows,
+    searchResults,
+    arenaExample,
+    payLabel,
+  };
+})();
+
+</script>
+<script>
+(function harborApp() {
+  'use strict';
+  const S = window.HarborState,
+    V = window.HarborViews;
+  const $ = (selector) => document.querySelector(selector);
+  const root = $('#content'),
+    mast = $('#mast'),
+    dock = $('#dock'),
+    sheet = $('#sheet');
+  const initialLogin = () => ({ email: '', sent: false, code: '', forEmail: '', expires: 0 });
+  const initialBind = () => ({ channel: '', verified: false, candidate: '' });
+  const ui = {
+    login: initialLogin(),
+    bind: initialBind(),
+    plan: null,
+    arena: null,
+    logType: 'all',
+    logGroup: '',
+    logQuery: '',
+    reading: null,
+  };
+  const drafts = new Map(),
+    busy = new Set();
+  let email = S.session(),
+    currentView = null,
+    versionKey = '',
+    toastTimer = 0;
+  $('#sheet .icon-button').innerHTML = V.icon('x');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const isGamePage = (page, arg) =>
+    ['plan', 'connection', 'records', 'scenes'].includes(page) ||
+    (page === 'feature' && ['arena', 'league', 'connection', 'journal', 'status'].includes(arg));
+  const parse = () =>
+    location.hash
+      .replace(/^#\/?/, '')
+      .split('/')
+      .map((x) => {
+        try {
+          return decodeURIComponent(x);
+        } catch {
+          return x;
+        }
+      });
+  function routeState(path, tab, depth) {
+    return {
+      harbor: true,
+      path,
+      tab,
+      depth,
+      email,
+      role: email ? S.snapshot(email).currentId : null,
+    };
+  }
+  function go(path, { replace = false, tab = null, reset = false } = {}) {
+    closeSheet();
+    clearTimeout(toastTimer);
+    $('#toast').hidden = true;
+    const [base] = path.split('/');
+    const which =
+      tab || (['home', 'manage', 'play'].includes(base) ? base : currentView?.tab || 'home');
+    const depth = reset ? 0 : (history.state?.harbor ? history.state.depth : 0) + (replace ? 0 : 1);
+    const next = routeState(path, which, depth);
+    if (replace || reset || parse().join('/') === path) history.replaceState(next, '', '#/' + path);
+    else history.pushState(next, '', '#/' + path);
+    render(true);
+  }
+  function back() {
+    if (history.state?.harbor && history.state.depth > 0) {
+      history.back();
+      return;
+    }
+    go(email ? 'home' : 'login', { reset: true });
+  }
+  function toast(text) {
+    clearTimeout(toastTimer);
+    const node = $('#toast');
+    node.textContent = text;
+    node.hidden = false;
+    toastTimer = setTimeout(() => {
+      node.hidden = true;
+    }, 2800);
+  }
+  function announce(text) {
+    $('#announcer').textContent = text;
+  }
+  function showError(message, form = null) {
+    const target = (form || root).querySelector('[data-error]');
+    if (target) {
+      target.textContent = message;
+      target.scrollIntoView({ block: 'nearest' });
+    } else toast(message);
+  }
+  function closeSheet() {
+    if (sheet.open) sheet.close();
+  }
+  function showSheet(title, body) {
+    $('#sheet-title').textContent = title;
+    $('#sheet-body').innerHTML = body;
+    if (!sheet.open) sheet.showModal();
+  }
+  function confirmSheet(title, message, label, act) {
+    showSheet(
+      title,
+      `<p class="sub">${V.esc(message)}</p><div class="actions">${V.button(label, act, 'primary')}${V.button('返回', 'close-sheet', 'secondary')}</div>`,
+    );
+  }
+  function stateKey(a, r) {
+    return a
+      ? [
+          a.email,
+          a.balance,
+          a.currentId,
+          ...a.roles.map((x) =>
+            [
+              x.id,
+              x.status,
+              x.used,
+              x.planVersion,
+              x.arena.version,
+              x.league.pending,
+              x.league.checks,
+              x.events.length,
+              x.events[0]?.at,
+              x.events[0]?.text,
+            ].join('|'),
+          ),
+        ].join(';')
+      : '';
+  }
+  function editKey(type, c) {
+    return [type, c.email, c.r?.id].join('/');
+  }
+  function draft(type, c) {
+    const key = editKey(type, c),
+      old = drafts.get(key),
+      r = c.r;
+    if (
+      old &&
+      (old.dirty ||
+        (old.version === (type === 'arena' ? r.arena.version : r.planVersion) &&
+          old.planVersion === r.planVersion))
+    )
+      return old;
+    const fresh =
+      type === 'arena'
+        ? {
+            version: r.arena.version,
+            planVersion: r.planVersion,
+            limit: r.arena.limit,
+            daily: r.tasks.includes('arena') && r.arena.daily,
+            rush: r.tasks.includes('arena') && r.arena.rush,
+            dirty: false,
+          }
+        : {
+            version: r.planVersion,
+            planVersion: r.planVersion,
+            values: [...r.tasks],
+            dirty: false,
+          };
+    drafts.set(key, fresh);
+    return fresh;
+  }
+  function render(focus = false) {
+    let [page, arg = '', sub = ''] = parse();
+    if (page === 'sample') {
+      void enterSample(parse().slice(1).join('/') || 'home');
+      return;
+    }
+    if (!email && page !== 'login') {
+      go('login', { reset: true });
+      return;
+    }
+    if (email && (!page || page === 'login')) {
+      go('home', { reset: true });
+      return;
+    }
+    if (!page) page = 'login';
+    let a, r;
+    try {
+      a = email ? S.snapshot(email) : null;
+      r = a ? S.gameRole(a) : null;
+    } catch (error) {
+      email = '';
+      S.setSession('');
+      go('login', { reset: true });
+      toast(error.message);
+      return;
+    }
+    if (isGamePage(page, arg) && !r) {
+      go('home', { replace: true });
+      toast('请先添加游戏账号。');
+      return;
+    }
+    if (page === 'add') {
+      if (!['1', '2', '3'].includes(arg) || (+arg > 1 && !S.channel(ui.bind.channel))) {
+        go('add/1', { replace: true });
+        return;
+      }
+      if (arg === '3' && !ui.bind.verified) {
+        go('add/2', { replace: true });
+        return;
+      }
+    }
+    const tab = ['home', 'manage', 'play'].includes(page) ? page : history.state?.tab || 'home';
+    const c = { page, arg, sub, a, r, email, ui, tab };
+    ui.plan = page === 'plan' ? draft('plan', c) : null;
+    ui.arena = page === 'feature' && arg === 'arena' ? draft('arena', c) : null;
+    currentView = c;
+    const out = V.page(c);
+    document.title = out.title + ' · 疯狂水世界管家';
+    mast.className = out.mode === 'sub' ? 'light' : '';
+    mast.innerHTML = out.head;
+    root.innerHTML = out.body;
+    dock.hidden = !out.withNav;
+    dock.innerHTML = out.dock;
+    $('.shell').classList.toggle('with-nav', out.withNav);
+    versionKey = stateKey(a, r);
+    if (page === 'pay' && a?.orders.find((o) => o.id === arg)?.paidAt != null)
+      announce('分钟已到账，启动结果见下方。');
+    if (focus) {
+      window.scrollTo(0, 0);
+      root.focus({ preventScroll: true });
+    }
+  }
+  async function transaction(fn, targetEmail = email) {
+    return S.transact(targetEmail, fn);
+  }
+  function requireRole(a, id) {
+    const r = S.gameRole(a, id);
+    if (!r) throw Error('角色已变化，请重新选择。');
+    return r;
+  }
+  async function enterSample(target = 'home') {
+    if (busy.has('sample')) return;
+    busy.add('sample');
+    try {
+      await transaction(() => {}, S.SAMPLE);
+      email = S.SAMPLE;
+      S.setSession(email);
+      ui.bind = initialBind();
+      drafts.clear();
+      go(target, { reset: true, tab: /^(feature|group|part|play)/.test(target) ? 'play' : 'home' });
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      busy.delete('sample');
+    }
+  }
+  function sendCode(form) {
+    const input = form.elements.email,
+      addr = S.normalize(input.value);
+    if (!addr || !input.checkValidity()) {
+      showError('请填写有效的管家邮箱。', form);
+      input.focus();
+      return;
+    }
+    const buf = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(buf);
+    ui.login = {
+      email: addr,
+      forEmail: addr,
+      code: String(100000 + (buf[0] % 900000)),
+      expires: Date.now() + 300000,
+      sent: true,
+    };
+    render();
+    $('#login-code').focus();
+    announce('演示验证码已显示在本页。');
+  }
+  async function login(form) {
+    const l = ui.login;
+    if (!l.sent) {
+      sendCode(form);
+      return;
+    }
+    const addr = S.normalize(form.elements.email.value);
+    if (addr !== l.forEmail) {
+      showError('邮箱已修改，请重新获取验证码。', form);
+      return;
+    }
+    if (Date.now() > l.expires) {
+      showError('验证码已过期，请重新获取。', form);
+      return;
+    }
+    if (form.elements.code.value.trim() !== l.code) {
+      showError('验证码不正确，请按上方演示码重新输入。', form);
+      form.elements.code.focus();
+      return;
+    }
+    await transaction(() => {}, addr);
+    email = addr;
+    S.setSession(addr);
+    ui.login = initialLogin();
+    ui.bind = initialBind();
+    drafts.clear();
+    go(S.snapshot(addr).roles.length ? 'home' : 'add/1', { reset: true });
+  }
+  function readArena(form, c) {
+    const d = ui.arena;
+    if (!d || !form) return;
+    d.limit = form.elements.limit.value;
+    d.daily = form.elements.daily.checked;
+    d.rush = form.elements.rush.checked;
+    d.dirty = true;
+    const example = $('#arena-example');
+    if (example) example.textContent = V.arenaExample(d.limit);
+  }
+  function stillOnRolePage(c) {
+    return (
+      email === c.email &&
+      currentView?.page === c.page &&
+      currentView?.arg === c.arg &&
+      S.snapshot(c.email).currentId === c.r.id
+    );
+  }
+  async function saveArena(form, c) {
+    readArena(form, c);
+    const d = { ...ui.arena },
+      limit = Number(d.limit);
+    if (!d.limit || !Number.isInteger(limit) || limit < 1 || limit > 300) {
+      form.elements.limit.setAttribute('aria-invalid', 'true');
+      showError('请输入 1–300 之间的整数百分比。', form);
+      form.elements.limit.focus();
+      return;
+    }
+    const roleId = c.r.id;
+    await transaction((a, now) => {
+      const r = requireRole(a, roleId);
+      if (r.arena.version !== d.version || r.planVersion !== d.planVersion) {
+        drafts.delete(editKey('arena', c));
+        throw Error('此角色的配置已在其他页面更新。请重新进入竞技场核对后再保存。');
+      }
+      r.arena = { limit, daily: d.daily, rush: d.rush, version: r.arena.version + 1 };
+      r.tasks = r.tasks.filter((k) => k !== 'arena');
+      if (d.daily || d.rush) r.tasks.push('arena');
+      r.planVersion++;
+      r.planSaved = true;
+      r.updatedAt = now;
+      if (!r.tasks.length && ['online', 'starting', 'reconnecting'].includes(r.status))
+        S.setStatus(r, 'paused', now);
+      S.log(r, '竞技场设置已保存，对手战力上限 ' + limit + '%。', 'info', now);
+    }, c.email);
+    drafts.delete(editKey('arena', c));
+    if (!stillOnRolePage(c)) return;
+    render();
+    toast('已保存 · 战力上限 ' + limit + '%');
+    announce('当前角色的竞技场设置已保存。');
+  }
+  async function savePlan(form, c) {
+    const target = c.r.id;
+    const selected = new FormData(form)
+      .getAll('task')
+      .filter((id) => V.entries.get(id)?.selectable);
+    const revision = c.ui.plan.version;
+    await transaction((a, now) => {
+      const r = requireRole(a, target);
+      if (r.planVersion !== revision) {
+        drafts.delete(editKey('plan', c));
+        throw Error('任务已在其他页面更新。请重新打开托管安排。');
+      }
+      r.tasks = [...new Set(selected)];
+      r.planSaved = true;
+      r.planVersion++;
+      r.updatedAt = now;
+      if (selected.includes('arena') && !r.arena.daily && !r.arena.rush) {
+        r.arena.daily = true;
+        r.arena.version++;
+      }
+      if (!r.tasks.length && ['online', 'starting', 'reconnecting'].includes(r.status))
+        S.setStatus(r, 'paused', now);
+      S.log(r, `已保存托管安排，共 ${r.tasks.length} 项任务。`, 'info', now);
+    }, c.email);
+    drafts.delete(editKey('plan', c));
+    if (!stillOnRolePage(c)) return;
+    go('home', { reset: true });
+    toast('角色的任务安排已保存');
+  }
+  async function begin(c) {
+    if (!c.r.tasks.length || !c.r.planSaved) {
+      go('plan');
+      return;
+    }
+    const rid = c.r.id;
+    const orderId = await transaction((a, now) => {
+      const r = requireRole(a, rid);
+      if (r.status === 'online' || r.status === 'starting') return null;
+      if (a.balance <= 0) return S.order(a, rid, now);
+      S.start(r, a, now);
+      return null;
+    }, c.email);
+    if (!stillOnRolePage(c)) return;
+    if (orderId) {
+      go('pay/' + orderId);
+      return;
+    }
+    go('home', { reset: true });
+    announce('已提交托管启动请求。');
+  }
+  async function payOrder(c, trigger) {
+    const owner = c.email,
+      orderId = c.arg;
+    const selected = [...root.querySelectorAll('[data-order-target]:checked')].map(
+      (input) => input.dataset.orderTarget,
+    );
+    root.querySelectorAll('[data-order-target]').forEach((input) => {
+      input.disabled = true;
+    });
+    trigger.disabled = true;
+    trigger.textContent = '正在确认模拟到账…';
+    await wait(240);
+    await transaction((a, now) => {
+      const o = a.orders.find((x) => x.id === orderId);
+      if (o && o.paidAt === null) o.targets = selected.filter((id) => S.gameRole(a, id));
+      S.pay(a, orderId, now);
+    }, owner);
+    if (email === owner && currentView?.page === 'pay' && currentView.arg === orderId) {
+      render(true);
+      announce('模拟充值已到账。');
+    }
+  }
+  async function checkLeague(c) {
+    const owner = c.email,
+      roleId = c.r.id,
+      battle = c.r.league.pending;
+    if (!battle) {
+      go('feature/league');
+      return;
+    }
+    ui.reading = { email: owner, role: roleId };
+    if (c.page !== 'feature' || c.arg !== 'league') go('feature/league');
+    else render();
+    try {
+      await wait(330);
+      const state = await transaction(
+        (a, now) => S.reconcile(requireRole(a, roleId), battle, now),
+        owner,
+      );
+      if (
+        email === owner &&
+        currentView?.r?.id === roleId &&
+        currentView.page === 'feature' &&
+        currentView.arg === 'league'
+      )
+        announce(state === 'confirmed' ? '赛果已确认。' : '战报尚未返回，本次核对用券零张。');
+    } finally {
+      if (ui.reading?.email === owner && ui.reading?.role === roleId) ui.reading = null;
+      if (
+        email === owner &&
+        currentView?.r?.id === roleId &&
+        (currentView.page === 'home' ||
+          (currentView.page === 'feature' && currentView.arg === 'league'))
+      )
+        render();
+    }
+  }
+  function openRoles(c) {
+    showSheet('游戏角色', V.rolesSheet(c));
+  }
+  async function switchRole(c, roleId) {
+    if (!c.a.roles.some((x) => x.id === roleId)) throw Error('找不到这个角色。');
+    closeSheet();
+    await transaction((a) => {
+      a.currentId = requireRole(a, roleId).id;
+    });
+    ui.logQuery = '';
+    ui.logGroup = '';
+    ui.logType = 'all';
+    ui.bind = initialBind();
+    go('home', { reset: true });
+    announce('已切换到' + S.gameRole(S.snapshot(email)).name);
+  }
+  async function signOut() {
+    closeSheet();
+    email = '';
+    S.setSession('');
+    drafts.clear();
+    ui.bind = initialBind();
+    ui.login = initialLogin();
+    ui.logQuery = '';
+    ui.logGroup = '';
+    go('login', { reset: true });
+  }
+  async function changeStatus(c, status) {
+    closeSheet();
+    await transaction((a, now) => S.setStatus(requireRole(a, c.r.id), status, now));
+    go('home', { reset: true });
+    announce(status === 'paused' ? '已暂停托管，暂停计费。' : '游戏连接状态已更新。');
+  }
+  async function action(name, key, el, c) {
+    switch (name) {
+      case 'back':
+        back();
+        break;
+      case 'close-sheet':
+        closeSheet();
+        break;
+      case 'roles':
+        openRoles(c);
+        break;
+      case 'switch-role':
+        await switchRole(c, key);
+        break;
+      case 'send-code':
+        sendCode($('#login-form'));
+        break;
+      case 'verify-channel':
+        ui.bind.verified = true;
+        ui.bind.candidate = '';
+        go('add/3');
+        break;
+      case 'start':
+        await begin(c);
+        break;
+      case 'pause':
+        confirmSheet(
+          '暂停' + c.r.name + '的托管',
+          '暂停后停止累计本账号的在线时间，已保存的任务可在恢复后继续。',
+          '暂停此角色',
+          'confirm-pause',
+        );
+        break;
+      case 'confirm-pause':
+        await changeStatus(c, 'paused');
+        break;
+      case 'topup': {
+        const order = await transaction((a, now) => S.order(a, null, now));
+        go('pay/' + order);
+        break;
+      }
+      case 'pay':
+        await payOrder(c, el);
+        break;
+      case 'return-order': {
+        const order = c.a.orders.find((o) => o.id === c.arg);
+        if (order?.originRole) {
+          await switchRole(c, order.originRole);
+        } else go('wallet', { replace: true });
+        break;
+      }
+      case 'pct-minus':
+      case 'pct-plus': {
+        const input = $('#arena-limit');
+        input.value = String(
+          Math.min(300, Math.max(1, (Number(input.value) || 100) + (name === 'pct-plus' ? 1 : -1))),
+        );
+        readArena($('#arena-form'), c);
+        break;
+      }
+      case 'read-league':
+        await checkLeague(c);
+        break;
+      case 'seed-battle':
+        await transaction((a, now) => S.addPending(requireRole(a, c.r.id), now));
+        go('feature/league');
+        toast('已载入待核对的演示战报');
+        break;
+      case 'log-type':
+        ui.logType = key;
+        render();
+        break;
+      case 'clear-records':
+        confirmSheet(
+          '清空本角色的演示记录',
+          '本次只清空当前角色的本地运行记录。额度和用量明细仍保存在邮箱账户中。',
+          '清空记录',
+          'confirm-clear',
+        );
+        break;
+      case 'confirm-clear':
+        await transaction((a) => {
+          requireRole(a, c.r.id).events = [];
+        });
+        closeSheet();
+        render();
+        toast('已清空本角色的运行记录');
+        break;
+      case 'connect-toggle': {
+        if (c.r.status === 'offline') await changeStatus(c, 'ready');
+        else
+          confirmSheet(
+            '断开此角色的连接',
+            '断开游戏连接后会停止此角色的本次托管和计时。',
+            '断开连接',
+            'confirm-offline',
+          );
+        break;
+      }
+      case 'confirm-offline':
+        await changeStatus(c, 'offline');
+        break;
+      case 'disconnect-demo':
+        if (c.email === S.SAMPLE && c.r.status === 'online') await changeStatus(c, 'reconnecting');
+        break;
+      case 'reconnect-demo':
+        if (c.email === S.SAMPLE && c.r.status === 'reconnecting') {
+          await transaction((a, now) => {
+            const r = requireRole(a, c.r.id);
+            if (!a.balance) {
+              S.setStatus(r, 'exhausted', now);
+              return;
+            }
+            S.start(r, a, now);
+          });
+          go('home', { reset: true });
+        }
+        break;
+      case 'empty-wallet':
+        if (c.email === S.SAMPLE)
+          confirmSheet(
+            '载入余额耗尽场景',
+            '示例邮箱会切换为零余额，已配置的角色进入额度暂停状态。可从演示场景还原初始数据。',
+            '载入示例场景',
+            'confirm-empty',
+          );
+        break;
+      case 'confirm-empty':
+        if (c.email === S.SAMPLE) {
+          await transaction((a, now) => {
+            const r = requireRole(a, c.r.id);
+            r.used += a.balance;
+            a.balance = 0;
+            for (const item of a.roles) {
+              if (item.planSaved && item.tasks.length) S.setStatus(item, 'exhausted', now);
+            }
+            S.log(r, '已载入共享余额耗尽的示例快照。', 'attention', now);
+          });
+          closeSheet();
+          go('home', { reset: true });
+        }
+        break;
+      case 'reset-sample':
+        if (c.email === S.SAMPLE)
+          confirmSheet(
+            '还原示例场景',
+            '海星号、灯塔号、示例余额和战报将恢复到初始场景。',
+            '还原示例邮箱',
+            'confirm-reset',
+          );
+        break;
+      case 'confirm-reset':
+        if (c.email === S.SAMPLE) {
+          await transaction((a, now) => Object.assign(a, S.sample(now)));
+          drafts.clear();
+          closeSheet();
+          go('home', { reset: true });
+          toast('已还原示例角色');
+        }
+        break;
+      case 'logout':
+        await signOut();
+        break;
+    }
+  }
+  function runOnce(id, fn, form = null) {
+    if (busy.has(id)) return;
+    busy.add(id);
+    Promise.resolve()
+      .then(fn)
+      .catch((error) => showError(error.message || '此操作未完成，请再试一次。', form))
+      .finally(() => busy.delete(id));
+  }
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.skip')) {
+      event.preventDefault();
+      root.focus();
+      return;
+    }
+    const link = event.target.closest('[data-nav]');
+    if (link) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+        return;
+      event.preventDefault();
+      const target = link.dataset.nav;
+      if (target === 'sample') {
+        void enterSample();
+        return;
+      }
+      if (target === 'add/1' && (currentView.page !== 'add' || currentView.arg === '3'))
+        ui.bind = initialBind();
+      go(target);
+      return;
+    }
+    const trigger = event.target.closest('[data-act]');
+    if (!trigger || trigger.disabled || !currentView) return;
+    const c = currentView,
+      act = trigger.dataset.act;
+    runOnce([c.email, c.r?.id, act, c.page, c.arg, trigger.dataset.key].join('/'), () =>
+      action(act, trigger.dataset.key, trigger, c),
+    );
+  });
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!['login-form', 'plan-form', 'arena-form', 'channel-form', 'bind-form'].includes(form.id))
+      return;
+    event.preventDefault();
+    const c = currentView;
+    runOnce(
+      [form.id, c.email, c.r?.id].join('/'),
+      async () => {
+        if (form.id === 'login-form') {
+          await login(form);
+          return;
+        }
+        if (form.id === 'plan-form') {
+          await savePlan(form, c);
+          return;
+        }
+        if (form.id === 'arena-form') {
+          await saveArena(form, c);
+          return;
+        }
+        if (form.id === 'channel-form') {
+          const ch = new FormData(form).get('channel');
+          if (!S.channel(ch)) {
+            showError('先选一个游戏渠道。', form);
+            return;
+          }
+          ui.bind = { channel: ch, verified: false, candidate: '' };
+          go('add/2');
+          return;
+        }
+        if (form.id === 'bind-form') {
+          const roleId = new FormData(form).get('candidate');
+          if (!roleId) {
+            showError('请选择尚未接入的角色，或更换渠道。', form);
+            return;
+          }
+          await transaction((a, now) => S.addRole(a, ui.bind.channel, roleId, now));
+          ui.bind = initialBind();
+          go('plan', { reset: true, tab: 'manage' });
+          toast('角色已接入，请安排任务');
+        }
+      },
+      form,
+    );
+  });
+  document.addEventListener('input', (event) => {
+    const el = event.target;
+    if (el.id === 'login-email') ui.login.email = el.value;
+    if (el.closest('#arena-form')) {
+      readArena(el.form, currentView);
+      el.removeAttribute('aria-invalid');
+      const error = el.form.querySelector('[data-error]');
+      if (error) error.textContent = '';
+    }
+    if (el.matches('[data-search]')) {
+      const wrap = el.closest('.stack'),
+        value = el.value.trim();
+      wrap.querySelector('[data-results]').innerHTML = V.searchResults(value, el.dataset.search);
+      wrap.querySelector('[data-browse]').hidden = !!value;
+    }
+    if (el.matches('[data-status-search],[data-status-mode]')) {
+      const box = $('[data-status-rows]');
+      box.innerHTML = V.statusRows(
+        currentView,
+        $('[data-status-search]').value,
+        $('[data-status-mode]').value,
+      );
+    }
+    if (el.matches('[data-log-search],[data-log-group]')) {
+      ui.logQuery = $('[data-log-search]').value;
+      ui.logGroup = $('[data-log-group]').value;
+      $('[data-log-rows]').innerHTML = V.logRows(currentView);
+    }
+  });
+  document.addEventListener('change', (event) => {
+    const el = event.target,
+      c = currentView;
+    if (el.name === 'task' && el.form?.id === 'plan-form') {
+      ui.plan.values = new FormData(el.form).getAll('task');
+      ui.plan.dirty = true;
+      $('#plan-count').textContent =
+        `已选 ${ui.plan.values.length} 项` +
+        (ui.plan.values.length ? '' : ' · 清空任务后将暂停本角色托管');
+    }
+    if (el.matches('[data-order-target]')) {
+      const rid = el.dataset.orderTarget,
+        checked = el.checked;
+      runOnce('target/' + c.arg + '/' + rid, async () => {
+        await transaction((a) => {
+          const o = a.orders.find((x) => x.id === c.arg);
+          if (!o || o.paidAt !== null) return;
+          const r = S.gameRole(a, rid);
+          o.targets = o.targets.filter((x) => x !== rid);
+          if (checked && r && S.eligible(r)) o.targets.push(rid);
+        });
+        if (currentView.page === 'pay' && currentView.arg === c.arg) {
+          render();
+          root
+            .querySelector(`[data-order-target="${CSS.escape(rid)}"]`)
+            ?.focus({ preventScroll: true });
+        }
+      });
+    }
+  });
+  sheet.addEventListener('click', (e) => {
+    if (e.target === sheet) {
+      const box = sheet.getBoundingClientRect();
+      if (
+        e.clientX < box.left ||
+        e.clientX > box.right ||
+        e.clientY < box.top ||
+        e.clientY > box.bottom
+      )
+        closeSheet();
+    }
+  });
+  window.addEventListener('popstate', () => {
+    closeSheet();
+    const saved = history.state;
+    if (
+      email &&
+      saved?.harbor &&
+      (saved.email !== email || (saved.role && saved.role !== S.snapshot(email).currentId))
+    ) {
+      go('home', { reset: true });
+      return;
+    }
+    render(true);
+  });
+  window.addEventListener('hashchange', () => {
+    const v = parse();
+    if (
+      currentView?.page !== v[0] ||
+      currentView?.arg !== (v[1] || '') ||
+      currentView?.sub !== (v[2] || '')
+    )
+      render(true);
+  });
+  window.addEventListener('storage', (e) => {
+    if (!e.key?.startsWith('cw.mobile.harbor.v1.')) return;
+    if (S.session() !== email) {
+      email = S.session();
+      drafts.clear();
+      closeSheet();
+      go(email ? 'home' : 'login', { reset: true });
+      return;
+    }
+    if (email && e.key.endsWith('user.' + email)) {
+      const a = S.snapshot(email);
+      if (a.currentId !== currentView?.r?.id) {
+        closeSheet();
+        go('home', { reset: true });
+        return;
+      }
+      refreshLive();
+    }
+  });
+  function refreshLive() {
+    if (!email || document.hidden || !currentView) return;
+    const a = S.snapshot(email),
+      r = S.gameRole(a);
+    if (!r && currentView.r) {
+      go('home', { reset: true });
+      return;
+    }
+    const key = stateKey(a, r);
+    if (key !== versionKey) {
+      if (
+        ['home', 'pay', 'wallet', 'manage', 'connection', 'records', 'account', 'scenes'].includes(
+          currentView.page,
+        ) &&
+        !sheet.open &&
+        !document.activeElement?.matches('input,select,textarea')
+      ) {
+        render();
+        return;
+      }
+    }
+    document
+      .querySelectorAll('[data-balance]')
+      .forEach((el) => (el.textContent = V.num(a.balance)));
+    document.querySelectorAll('[data-tail]').forEach((el) => {
+      const role = S.gameRole(a, el.dataset.tail);
+      if (role) el.textContent = String(role.tail);
+    });
+    currentView.a = a;
+    currentView.r = r;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshLive();
+  });
+  setInterval(refreshLive, 650);
+  render();
+})();
+
+</script>
+</body>
+</html>

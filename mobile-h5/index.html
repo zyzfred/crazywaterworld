@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#4e8dc5" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>疯狂水世界 · 游戏管家</title>
+    <link rel="icon" href="gear.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="icons.js"></script>
+    <script defer src="catalog.js"></script>
+    <script defer src="state.js"></script>
+    <script defer src="views.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">跳到正文</a>
+    <div class="shell">
+      <header id="mast"></header>
+      <main id="content" tabindex="-1"></main>
+      <nav id="dock" aria-label="主导航" hidden></nav>
+    </div>
+    <dialog id="sheet" aria-labelledby="sheet-title">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="sheet-title"></h2>
+        <button
+          class="icon-button"
+          type="button"
+          data-act="close-sheet"
+          aria-label="关闭弹层"
+        ></button>
+      </div>
+      <div id="sheet-body"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+    <noscript>请开启 JavaScript 以使用此离线交互原型。</noscript>
+  </body>
+</html>
