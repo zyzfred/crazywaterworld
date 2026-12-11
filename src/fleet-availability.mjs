@@ -65,11 +65,11 @@ export function reserveDispatch(client, task, ids, until = Date.now()+60000) {
  const state=dispatchStates.get(client)??new Map();dispatchStates.set(client,state);
  state.set(task,{ids:[...ids],until});
 }
-export function legacyFleetReservationReason(client,id) {
- return isFleetReserved(client,id,migrationOwner) ? '舰队有原自动任务尚未确认结束' : '';
+export function legacyFleetReservationReason(client,id,ignored = []) {
+ return isFleetReserved(client,id,[migrationOwner,...ignored]) ? '舰队有原自动任务尚未确认结束' : '';
 }
-export function dispatchReservationReason(client,settings,task,id,{ignoreOwners=[],ignoreLegacy=false}={}) {
- const legacyReason=ignoreLegacy?'':legacyFleetReservationReason(client,id);
+export function dispatchReservationReason(client,settings,task,id,{ignoreOwners=[],ignoreLegacy=false,ignoreLegacyOwners=[]}={}) {
+ const legacyReason=ignoreLegacy?'':legacyFleetReservationReason(client,id,ignoreLegacyOwners);
  if(legacyReason)return legacyReason;
  const order=dispatchOrder(settings);
  for(const [owner,record] of dispatchStates.get(client)??[]) {

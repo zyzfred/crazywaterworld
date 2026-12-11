@@ -29,13 +29,16 @@
 
 | 子系统 | 核心模块 (`src/*.mjs`) | 核心职责与关键约束 |
 | --- | --- | --- |
+| 远征 | `expedition.mjs`、`expedition-loadout.mjs` | 独立于世界远征舰队。读真实关卡、名单、血量与待选增益，预览本轮换装和阵容。执行一关后回读，确认胜利再选增益。进度类写操作用账号队列与持久记录防止未知结果重发。 |
 | 推关与试炼 | `challenge-automation.mjs`, `stages.mjs`, `trials.mjs`, `trial-sweeps.mjs`, `battle-pacing.mjs` | 挂机主线/试炼共用配置与失败上限（跨重连保留）；手动挑战参数独立；主线与试炼在账号队列共用 5s 发送间隔，明确拒绝不计战败，未知战果不重发 |
+| 竞技场 | `arena.mjs`, `arena-rush.mjs` | 按战力上限筛选后优先打最高名次。23:40 起使用已有挑战券冲榜，同一对手三场确认战败后换人，未确认战果先对账。入口为「挑战 → 竞技场」。 |
+| 跨服积分赛 | `league-state.mjs`, `league-operations.mjs`, `league-sunday.mjs` | 读取赛况和真实队伍数据，复用串行挑战、临时调序、单张手动购券与持久核对。周日升保降由段位和实时排名驱动，降段只允许对本组榜末主动掉分。 |
 | 海盗讨伐与扫荡 | `pirates.mjs`, `pirate-advance.mjs`, `pirate-board.mjs`, `pirate-recovery.mjs`, `pirate-sweeps.mjs` | 首杀按本人首杀记录推进；日常扫荡用每日免费次数（无舰队、不耗汽油）；未知首杀等待个人战报证据或 15 分钟归队窗口 |
 | 万吨巨轮 | `treasure-loot.mjs`, `treasure-follow.mjs`, `treasure-reward-filter.mjs`, `treasure-refresh.mjs` | 默认「只抢万吨货轮」。可按北京时间 08:00、09:00、10:00 的刷新批次筛选万吨，也可在 21:00 后用中小货轮兜底补足每日 3 次奖励。跟随名单用于同船首次出征，确认后按反复攻占设置接续。遵守避战、外盟以及奖励的精确与通配筛选 |
 | 城战接续 | `city-war.mjs`, `city-war-targets.mjs`, `city-war-speed.mjs` | 逐队设置攻守、维修及行军加速档位。原生委任关闭或已达配置额度后接续，在职责允许的目标中按队列分流，同队列从实际返城点就近，拥挤不停派。派遣确认后，行军剩余时间高于目标时按钻石预算逐次加速。免费驻防保持 0 行军汽油 |
 | 城战奖励加倍 | `world-online-double-rewards.mjs`, `world-online-rewards.mjs` | 独立开关。符合城战在线奖励档位后发联盟暗号，至少两分钟后才重发。确认副盟主后领取并核对档位与回执，再按成员名额自降 R3 或 R2 |
 | 中心驻扎 | `fleet-station.mjs` | 独立世界开关。非城战时段，舰队任务安排后的空闲队伍驻扎山景城附近的高级己城，城战从确认的己城驻点计算出发路程 |
-| 世界 Boss 与战后维修 | `world-boss.mjs`, `fleet-maintenance.mjs`, `fleet-availability.mjs`, `fleet-settlement.mjs` | Boss 当天参与为 0 时派 1 支空闲舰队；战后维修复用启用城战/巨轮参数，空闲即普通补满耐久 |
+| 世界 Boss 与战后维修 | `world-boss.mjs`, `fleet-maintenance.mjs`, `fleet-availability.mjs`, `fleet-settlement.mjs` | Boss 当天参与为 0 时派 1 支空闲舰队。专用阵容由 `world-boss-preset.mjs` 和 `world-boss-loadout.mjs` 管理，指定时段内动态选船、定向撤回、换阵出征及战后还原。战后维修复用启用城战/巨轮参数，空闲即普通补满耐久 |
 
 ### 域 D：联盟与硅矿自动化
 

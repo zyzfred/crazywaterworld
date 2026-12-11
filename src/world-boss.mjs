@@ -8,7 +8,7 @@ const now=c=>Math.floor((Date.now()+(c.serverClockOffsetMs||0))/1000);
 const day=t=>Math.floor((t+28800)/86400);
 const integer=n=>Number.isSafeInteger(n)&&n>=0;
 const read=(c,n)=>c.request(n+'Request',{},n+'Response').then(rewardData);
-function dailyCount(counters,time){
+export function worldBossDailyCount(counters,time){
  if(!Array.isArray(counters))throw Error('世界Boss每日计数未同步');
  const matches=counters.filter(r=>r.type==='DAILY_WORLD_BOSS_TIMES');
  if(matches.length>1)throw Error('世界Boss每日计数重复');
@@ -17,12 +17,12 @@ function dailyCount(counters,time){
  if(r.num>0&&r.updateTime===0)throw Error('世界Boss计数日期未确认');
  return day(r.updateTime)===day(time)?r.num:0;
 }
-export async function readWorldBoss(client,config,player,settings,ledger,{cityReservedFleetIds=null}={}){
+export async function readWorldBoss(client,config,player,settings,ledger,{cityReservedFleetIds=null, preset=false, onlyFleet=null, requireFleet=true, ignorePresetLock=false}={}){
  const snapshot={checkedAt:now(client),boss:null,count:null,fleets:[],fuel:null,cost:null,reason:''};
  const required=config?.tables?.ModuleOpenCfg?.data?.find(r=>r.moduleId==='世界')?.playerLevel;
  if(!required||!(player?.level>=required))return {...snapshot,reason:'尚未确认世界玩法开放'};
  const [boss,counters,own,water,bag]=await Promise.all(['WorldBossInfo','CounterInfo','MyFleets','OnWater','AllItem'].map(n=>read(client,n)));
- snapshot.boss=boss.info;snapshot.count=dailyCount(counters.counters,snapshot.checkedAt);
+ snapshot.boss=boss.info;snapshot.count=worldBossDailyCount(counters.counters,snapshot.checkedAt);
  if(!boss.info||!integer(boss.info.bossId)||boss.info.bossId<1||!integer(boss.info.gridIdx)||boss.info.gridIdx<1)snapshot.reason='当前没有开放的世界Boss';
  if(![own.fleets,water.building,bag.items].every(Array.isArray))throw Error('世界Boss派遣所需舰队、建筑或库存未同步');
  const fuel=bag.items.filter(r=>r.itemId==='汽油');
@@ -31,21 +31,22 @@ export async function readWorldBoss(client,config,player,settings,ledger,{cityRe
  if(!integer(snapshot.fuel)||!integer(snapshot.cost))snapshot.reason||='世界Boss汽油消耗未确认';
  const p=settings.worldBoss;
  snapshot.fleets=own.fleets.map(f=>({...f,reason:
-  (p.fleetIds.length&&!p.fleetIds.includes(f.buildingId)?'未选择此舰队':'')||
-  fleetRecordReason(ledger.keyRecords(),f.buildingId,exactAutomationId(player.worldId))||(cityReservedFleetIds?.includes(f.buildingId)?'城战时段预留':dispatchReservationReason(client,settings,'worldBoss',f.buildingId,{ignoreOwners:cityReservedFleetIds===null?[]:['cityWar']}))||
-  (!/^\d+远征船$/.test(f.buildingId)?'舰队编号未确认':f.state!==1||f.curGridIdx||f.treasureLootUid||f.chipWar?.rewardTs?'舰队正在执行其他任务':
+  (onlyFleet&&onlyFleet!==f.buildingId||!preset&&!onlyFleet&&p.fleetIds.length&&!p.fleetIds.includes(f.buildingId)?'未选择此舰队':'')||
+  fleetRecordReason(ledger.keyRecords(),f.buildingId,exactAutomationId(player.worldId))||(cityReservedFleetIds?.includes(f.buildingId)?'城战时段预留':dispatchReservationReason(client,settings,'worldBoss',f.buildingId,{ignoreOwners:cityReservedFleetIds===null?[]:['cityWar'],ignoreLegacyOwners:ignorePresetLock?['boss-loadout']:[]}))||
+  (!/^\d+远征船$/.test(f.buildingId)?'舰队编号未确认':f.state!==1||f.curGridIdx||f.treasureLootUid||f.chipWar?.rewardTs||(preset&&f.autoFight?.isOn)?'舰队正在执行其他任务':
    !integer(f.maxDura)||f.maxDura<1||!integer(f.durability)||f.durability<=0||f.durability<f.maxDura*p.minDurabilityPercent/100?'耐久不足或未同步':
-   !water.building.some(b=>b.buildingId===f.buildingId&&b.level>0&&b.fleet?.formation?.heroPositions?.some(h=>h.heroId))?'缺少已保存的编队':'')}));
+   !water.building.some(b=>b.buildingId===f.buildingId&&b.level>0&&((preset&&!onlyFleet)||b.fleet?.formation?.heroPositions?.some(h=>h.heroId)))?'缺少已保存的编队':'')}));
  if(snapshot.count===0&&ledger.hasKey('world-boss:'+exactAutomationId(player.worldId)+':'+day(snapshot.checkedAt)))snapshot.reason||='今日首战已提交，结果待核对，未重复派遣';
  if(snapshot.count>0)snapshot.reason||='今日世界Boss首战已完成派遣';
  if(!snapshot.reason&&snapshot.fuel-pendingPetrol(ledger)-snapshot.cost<p.petrolReserve)snapshot.reason='出征后汽油不足保留量';
- if(!snapshot.reason&&!snapshot.fleets.some(f=>!f.reason))snapshot.reason='没有空闲且符合条件的舰队';
+ if(requireFleet&&!snapshot.reason&&!snapshot.fleets.some(f=>!f.reason))snapshot.reason='没有空闲且符合条件的舰队';
  return snapshot;
 }
-export async function runWorldBoss(client,config,player,{getSettings,ledger,enabled,report}){
+export async function runWorldBoss(client,config,player,{getSettings,ledger,enabled,report,onlyFleet=null,beforeChallenge=async()=>{},maySend=()=>true}){
  const label='世界Boss每日首战';
  if(!enabled()||!getSettings().worldBoss.enabled)return;
- const settings=getSettings(),state=await readWorldBoss(client,config,player,settings,ledger);
+ const options=onlyFleet?{onlyFleet,preset:true,ignorePresetLock:true}:{};
+ const settings=getSettings(),state=await readWorldBoss(client,config,player,settings,ledger,options);
  reconcileBossFleets(ledger,state.fleets,exactAutomationId(player.worldId));
  const key='world-boss:'+exactAutomationId(player.worldId)+':'+day(state.checkedAt);
  if(state.count>0&&ledger.hasKey(key)&&!ledger.keyRecords()[key].confirmed)ledger.resolveKey(key,true);
@@ -54,22 +55,26 @@ export async function runWorldBoss(client,config,player,{getSettings,ledger,enab
  const id=state.fleets.find(f=>!f.reason).buildingId;
  reserveDispatch(client,'worldBoss',[id]);
  try{
-  const fresh=await readWorldBoss(client,config,player,getSettings(),ledger);
+  const fresh=await readWorldBoss(client,config,player,getSettings(),ledger,options);
   if(!enabled()||settings!==getSettings()||day(now(client))!==day(state.checkedAt))return state;
   if(fresh.reason||fresh.boss.bossId!==state.boss.bossId||fresh.boss.gridIdx!==state.boss.gridIdx||!fresh.fleets.some(f=>f.buildingId===id&&!f.reason)){report({label,skipped:true,reason:fresh.reason||'出征前Boss或舰队状态已变化'});return fresh;}
+  if(!maySend())return fresh;
   const ticket=ledger.reserve({worldBossPetrol:fresh.cost},{},{},{uniqueKey:key,details:{kind:'worldBoss',buildingId:id,bossId:fresh.boss.bossId,grid:fresh.boss.gridIdx,day:day(state.checkedAt),sentAt:fresh.checkedAt,active:true}});
   try{
-   const held=dispatchReservationReason(client,getSettings(),'worldBoss',id);
-   if(!enabled()||client.connected===false||settings!==getSettings()||!getSettings().worldBoss.enabled||day(now(client))!==day(state.checkedAt)||held){
+   const held=dispatchReservationReason(client,getSettings(),'worldBoss',id,{ignoreLegacyOwners:onlyFleet?['boss-loadout']:[]});
+   if(!enabled()||client.connected===false||settings!==getSettings()||!getSettings().worldBoss.enabled||day(now(client))!==day(state.checkedAt)||held||!maySend()){
     ledger.cancel(ticket);report({label,skipped:true,reason:held||'发送前账号、设置或日期已变化，出征已取消'});return fresh;
    }
-   await client.request('ChallengeWorldBossRequest',{bossId:fresh.boss.bossId,fleetBuildingIds:[id]},'OkResponse');
+   await beforeChallenge({key,boss:fresh.boss,sentAt:now(client)});
+   await client.request('ChallengeWorldBossRequest',{bossId:fresh.boss.bossId,fleetBuildingIds:[id]},'OkResponse',15000,{
+    beforeSend:()=>enabled()&&maySend()&&settings===getSettings()&&day(now(client))===day(state.checkedAt)
+   });
    const [counter,own]=await Promise.all([read(client,'CounterInfo'),read(client,'MyFleets')]);
    const fleet=own.fleets?.find(f=>f.buildingId===id);
-   const confirmed=dailyCount(counter.counters,now(client))>0||fleet&&([2,3].includes(fleet.state))&&(fleet.targetGridIdx===fresh.boss.gridIdx||fleet.curGridIdx===fresh.boss.gridIdx);
+   const confirmed=worldBossDailyCount(counter.counters,now(client))>0||fleet&&([2,3].includes(fleet.state))&&(fleet.targetGridIdx===fresh.boss.gridIdx||fleet.curGridIdx===fresh.boss.gridIdx);
    if(!confirmed)throw Error('首战请求已发送，但每日计数或舰队目标尚未确认');
    ledger.confirm(ticket);reconcileBossFleets(ledger,own.fleets,exactAutomationId(player.worldId));report({label:label+' · '+id,ok:true,status:'confirmed',reason:'服务器已确认首战派遣；战果和奖励后续核对'});
-  }catch(error){if(error.prompt&&error.request==='ChallengeWorldBossRequest')ledger.cancel(ticket);report({label,ok:false,status:error.prompt?'rejected':'unknown',error:error.message});}
+  }catch(error){if(error.notSent||error.prompt&&error.request==='ChallengeWorldBossRequest')ledger.cancel(ticket);report({label,ok:false,status:error.prompt?'rejected':'unknown',error:error.message});}
   return fresh;
  }finally{reserveDispatch(client,'worldBoss',[]);}
 }

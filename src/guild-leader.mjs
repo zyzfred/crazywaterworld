@@ -1,4 +1,5 @@
 // A connection owns one consumer. Game writes only run inside the account's existing writer.
+import { guildChatChannel, chatChannelType } from './guild-chat-channel.mjs';
 import { exactAutomationId as idOf, automationWireId } from './automation-policy.mjs';
 
 const LEASE = 60_000;
@@ -13,7 +14,7 @@ export const leaderScope = player => {
 };
 export function newLeaderState(code) {
   return { enabled:false, commander:null, code:clean(code)?code:'1', distribute:false, nominations:false, since:0,
-    queue:[], leases:{}, pending:{}, transfer:null, seen:[], note:'' };
+    queue:[], rotationDeadlines:{}, pending:{}, transfer:null, seen:[], note:'' };
 }
 
 // GuildMemberResponse.total counts R2 only. The game's next R2 page starts at 1.
@@ -54,10 +55,17 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
   const connectedSince=Math.floor(now()/1000);
   const check = () => {if(!alive())throw Error('角色、连接或联盟已变化');};
   const persist = () => {check(); save(state);};
+  // Old leases were assigned to every R4, without recording how they took office.
+  if (!state.rotationDeadlines || Object.hasOwn(state,'leases')) {
+    state.rotationDeadlines={};
+    delete state.leases;
+    persist();
+  }
   const known = id => roster?.members.find(m=>m.id===id);
   const deputies = () => roster?.members.filter(m=>m.title===4) || [];
   function stop(note) {
-    Object.assign(state,{enabled:false,commander:null,distribute:false,nominations:false,queue:[],leases:{},note});
+    Object.assign(state,{enabled:false,commander:null,distribute:false,nominations:false,queue:[],rotationDeadlines:{},note});
+    for(const pending of Object.values(state.pending))delete pending.source;
     revision++; persist();
   }
   async function refresh() {
@@ -72,18 +80,19 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
       state.transfer=null; state.pending={}; stop(note); report(note); return;
     }
     if(roster.role!==5) {if(state.enabled)stop('本号已失去盟主权限，轮换已停止'); return;}
-    if(!state.enabled || state.transfer)return;
+    if(state.transfer)return;
     for(const [id,p] of Object.entries(state.pending)){
       const role=known(id)?.title;
       if(!role || (p.to===4 ? role===4 : role!==4)) {
-        if(role===4 && id!==state.commander)state.leases[id]??=p.at+LEASE;
+        if(state.enabled && role===4 && p.to===4 && p.source==='queue' && id!==state.commander)
+          state.rotationDeadlines[id]??=p.at+LEASE;
+        if(role!==4 && p.to===2 && p.source==='manual' && id===state.commander)state.commander=null;
         report((known(id)?.name || id)+(role?' · 已核对为 R'+role:' · 已离盟'));
         delete state.pending[id];
       }
     }
     if(state.commander && !known(state.commander))state.commander=null;
-    for(const id of Object.keys(state.leases))if(known(id)?.title!==4 || id===state.commander)delete state.leases[id];
-    for(const m of deputies())if(m.id!==state.commander)state.leases[m.id]??=now()+LEASE;
+    for(const id of Object.keys(state.rotationDeadlines))if(known(id)?.title!==4 || id===state.commander)delete state.rotationDeadlines[id];
     state.queue=state.queue.filter(q=>known(q.id)?.title<4 && q.id!==state.commander && !state.pending[q.id]);
     // Verify proposal authors against the live roster before accepting their nominees.
     state.queue=state.queue.filter(q=>!q.by || known(q.by)?.title===4);
@@ -94,7 +103,7 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
   }
   function view(message) {
     check(); const v=deputies(), cmd=state.commander;
-    const seat=m=>({id:m?.id||null,fixed:false,deadline:m&&state.enabled?state.leases[m.id]||null:null,status:m?'在位':state.enabled?'可分发':'暂无成员'});
+    const seat=m=>({id:m?.id||null,fixed:false,deadline:m&&state.enabled?state.rotationDeadlines[m.id]||null:null,status:m?'在位 · 不自动降职':state.enabled?'可分发':'暂无成员'});
     const seats=v.filter(m=>m.id!==cmd).map(seat);
     if(cmd && (known(cmd)?.title===4 || seats.length<4))seats.unshift({id:cmd,fixed:true,status:known(cmd)?.title===4?'固定 · 不计时':'等待任命'});
     for(const [id,p] of Object.entries(state.pending))if(p.to===4 && !seats.some(s=>s.id===id) && seats.length<4)seats.push({id,fixed:false,status:'已提交 · 待确认'});
@@ -104,12 +113,12 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
       pending.length?'职位变更待回读：'+pending.map(id=>known(id)?.name||id).join('、'):
       cmd&&known(cmd)?.title!==4?'指挥等待空席，优先于下一位候补。':
       state.note || (roster?.role<4?'当前职级可查看席位。任免需要盟主权限。':'');
-    return {scope,...roster,application:application?.view()??null,now:now(),enabled:state.enabled,code:state.code,distribute:state.distribute,nominations:state.nominations,
+    return {scope,...roster,application:application?.view()??null,demotionRevision:state.demotionRevision??0,now:now(),enabled:state.enabled,code:state.code,distribute:state.distribute,nominations:state.nominations,
       commander:cmd,transfer:state.transfer,queue:state.queue.map(q=>q.id),seats,note,message};
   }
   function admit(ids,by,needsSurvey=false) {
     for(const id of ids) {
-      if(id===roster.self || id===state.commander || state.pending[id] || state.leases[id] || (!needsSurvey && !(known(id)?.title<4)))continue;
+      if(id===roster.self || id===state.commander || state.pending[id] || state.rotationDeadlines[id] || (!needsSurvey && !(known(id)?.title<4)))continue;
       if(!state.queue.some(q=>q.id===id && (!q.by || q.by===by)))state.queue.push(by?{id,by}:{id});
     }
   }
@@ -128,7 +137,7 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
     });
     for(const e of ordered){
       const msg=e?.message,id=idOf(msg?.sender?.playerId),seq=idOf(msg?.seq),text=msg?.content?.text,at=msg?.timestamp;
-      if(!chatType || !textType || e?.channel?.type!==chatType || msg?.content?.type!==textType || !id ||
+      if(!chatType || !textType || chatChannelType(e?.channel)!==chatType || msg?.content?.type!==textType || !id ||
         typeof text!=='string' || !Number.isSafeInteger(at) || at<Math.max(state.since,connectedSince) ||
         at*1000>now()+5000 || id===roster.self)continue;
       const key=id+'/'+(seq||at+'/'+text);
@@ -141,13 +150,22 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
     }
     if(received){persist();wake();}
   }
-  async function write(id,to) {
-    check(); if(!state.enabled || state.transfer || roster.role!==5 || state.pending[id])throw Error('职位变更未获授权或结果待确认');
+  async function write(id,to,source) {
+    const manual=to===2 && source==='manual';
+    const epoch=roleEpoch, rev=revision;
+    const authorized=()=>{
+      if(!alive() || epoch!==roleEpoch || rev!==revision || roster.role!==5 || (!state.enabled && !manual))return false;
+      if(to!==2)return true;
+      if(known(id)?.title!==4)return false;
+      const deadline=state.rotationDeadlines[id];
+      return manual || (source==='expired' && id!==state.commander && Number.isFinite(deadline) && deadline<=now());
+    };
+    if(!authorized() || state.transfer || state.pending[id])throw Error('职位变更未获授权或结果待确认');
     const at=now();
-    if(to===5)state.transfer=id; else state.pending[id]={to,at};
+    if(to===5)state.transfer=id; else state.pending[id]={to,at,source};
     const item=state.queue.find(q=>q.id===id);
     state.queue=state.queue.filter(q=>q.id!==id); persist();
-    try { await change(id,to,()=>alive() && state.enabled && roster.role===5 && (to===5 ? state.transfer===id : !state.transfer && state.pending[id]?.to===to)); }
+    try { await change(id,to,()=>authorized() && (to===5 ? state.transfer===id : !state.transfer && state.pending[id]?.to===to)); }
     catch(error) {
       if(alive() && (error.notSent || error.request==='ChangeGuildMemberTitleRequest' && error.prompt)){
         if(to===5)state.transfer=null; else delete state.pending[id];
@@ -163,14 +181,43 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
     for(let actions=0;actions<=8;actions++){
       const rev=revision; await refresh(); reconcile();
       if(rev!==revision || !state.enabled || state.transfer || roster.role!==5 || actions===8)return;
-      const expired=Object.entries(state.leases).filter(([id,at])=>at<=now() && !state.pending[id] && id!==state.commander).sort((a,b)=>a[1]-b[1])[0];
-      if(expired){ await write(expired[0],2); continue; }
+      const expired=Object.entries(state.rotationDeadlines).filter(([id,at])=>at<=now() && !state.pending[id] && id!==state.commander).sort((a,b)=>a[1]-b[1])[0];
+      if(expired){ await write(expired[0],2,'expired'); continue; }
       const reserved=Object.entries(state.pending).filter(([id,p])=>p.to===4 && known(id)?.title!==4).length;
       if(deputies().length+reserved>=4)return;
       const id=state.commander && known(state.commander)?.title<4 && !state.pending[state.commander]?state.commander:state.queue[0]?.id;
       if(!id)return;
-      await write(id,4);
+      await write(id,4,id===state.commander?'commander':'queue');
     }
+  }
+  // Only an explicit, confirmed HTTP action enters this method. Never persist a batch to resume.
+  async function demoteBatch(p) {
+    const expected=state.demotionRevision??0;
+    if(p.confirm!==true || !idsValid(p.ids) || p.demotionRevision!==expected)
+      throw Error('请重新核对名单并确认本次降职');
+    function eligible(id) {
+      return known(id)?.title===4 && !state.pending[id] && (id!==state.commander || p.commanderId===id);
+    }
+    if(!p.ids.every(eligible))throw Error('副盟主或指挥名单已变化，请刷新并重新确认');
+    const epoch=roleEpoch, rev=revision;
+    state.demotionRevision=expected+1;
+    persist();
+    let confirmed=0;
+    for(const id of p.ids){
+      if(rev!==revision || epoch!==roleEpoch || roster.role!==5 || !eligible(id))
+        throw Error('已确认降职 '+confirmed+' 人。身份或名单已变化，本批操作已停止');
+      try {
+        await write(id,2,'manual');
+        await refresh(); reconcile();
+      } catch(error) {
+        throw Error('已确认降职 '+confirmed+' 人，本批操作已停止。'+error.message);
+      }
+      if(known(id)?.title!==2)
+        return view('已确认降职 '+confirmed+' 人，当前成员尚未确认降为 R2，本批操作已停止');
+      confirmed++;
+    }
+    wake();
+    return view('已确认 '+confirmed+' 名副盟主降至 R2');
   }
   async function command(p,expectedRevision=revision,applicationRevision=application?.revision) {
     if(expectedRevision!==revision)throw Error('此操作已被取消，请刷新盟主页');
@@ -189,6 +236,7 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
       check(); await nominate(nominationPrefix+p.ids.join(' '),()=>alive() && roster.role===4); return view('提名已提交至联盟聊天，请由盟主端确认接收');
     }
     if(roster.role!==5)throw Error('仅本盟盟主可执行此操作');
+    if(p.action==='demoteBatch')return demoteBatch(p);
     if(p.action==='enable' && typeof p.value==='boolean'){
       if(p.value && !state.enabled){state.enabled=true;state.since=Math.floor(now()/1000);state.note='';persist();reconcile();}
       if(!p.value && state.enabled)stop('盟主管理已关闭');
@@ -205,7 +253,7 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
         admit(p.ids);
       }else if(p.action==='transfer'){
         if(!known(p.id)||p.id===roster.self)throw Error('请选择其他本盟成员接任盟主');
-        await write(p.id,5); await refresh(); reconcile(); return view(state.transfer?'转让已提交，等待职位确认':state.note);
+        await write(p.id,5,'transfer'); await refresh(); reconcile(); return view(state.transfer?'转让已提交，等待职位确认':state.note);
       }else throw Error('无效的盟主管理操作');
       persist();
     }
@@ -218,9 +266,12 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
 }
 
 export function leaderActions(client,protocol) {
-  return { change:(id,title,beforeSend)=>client.sendWatch('ChangeGuildMemberTitleRequest',{memberId:automationWireId(id),title},{window:600,beforeSend}),
+  const channel=guildChatChannel(protocol);
+  return { chatType:chatChannelType(channel), change:(id,title,beforeSend)=>client.sendWatch('ChangeGuildMemberTitleRequest',{memberId:automationWireId(id),title},{window:600,beforeSend}),
     privateChat:(id,text,beforeSend)=>client.sendWatch('PrivateChatSendRequest',{type:protocol.ChatContentType.TEXT,
       peerPlayerId:automationWireId(id),message:text},{window:600,beforeSend}),
-    nominate:(text,beforeSend)=>client.sendWatch('SendChatRequest',{channel:{type:protocol.ChatChannelType.CHAT_GUILD},
-      content:{type:protocol.ChatContentType.TEXT,text,attachment:{}}},{window:600,beforeSend}) };
+    nominate:(text,beforeSend)=>{
+      if (!channel) throw Object.assign(Error('当前协议缺少联盟聊天频道'),{notSent:true});
+      return client.sendWatch('SendChatRequest',{channel,content:{type:protocol.ChatContentType.TEXT,text,attachment:{}}},{window:600,beforeSend});
+    } };
 }

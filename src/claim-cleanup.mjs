@@ -124,7 +124,11 @@ export async function cleanupAfterClaim(client, config, settings, ledger, kind, 
       ledger.cancel({ id: record.id });
       protectedCount++;
     }
-    const ids = [...before.eligible].filter(id => fresh.eligible.has(id) && !blocked.has(id));
+    const reservedEquipment = new Set(equipment ? Object.entries(currentRecords).flatMap(([key, record]) => {
+      const run = key.startsWith('world-boss-loadout:') ? record.details : null;
+      return run && run.phase !== 'done' ? (run.steps ?? []).filter(step => step.type === 'equipment').map(step => step.key) : [];
+    }) : []);
+    const ids = [...before.eligible].filter(id => fresh.eligible.has(id) && !blocked.has(id) && !reservedEquipment.has(id));
     const entries = [];
     try {
       for (const id of ids) {

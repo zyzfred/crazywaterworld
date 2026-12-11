@@ -82,7 +82,7 @@ try {
     assert.deepEqual(preview.actions, []);
   });
   await check('钥匙开箱随总开关暂停，旧计划和消费保护也不能绕过', async () => {
-    const s = defaultSettings(); s.gather.diving = s.gather.keyOpen = true;
+    const s = defaultSettings(); s.league.autoClimb = false; s.gather.diving = s.gather.keyOpen = true;
     const snapshot = { notes: [], raids: [], world: { stock: new Map([['保险箱钥匙', 2]]), buildings: [], factories: [] }, now: 1000, player: { level: 24 } };
     const plan = planBaseAutomation(snapshot, { tables: {} }, s, {}, { diveCompleted: true });
     assert.equal(plan.actions.filter(a => a.kind === 'diveKey').length, 1); assert.equal(hasExtraWork(s), true);

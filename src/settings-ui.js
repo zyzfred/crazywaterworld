@@ -414,9 +414,16 @@ const configGroups = [
     configField('dailies.enabled', '日常总开关', 'switch', { help: '控制本组每日任务与奖励。基地页的付费点金独立设置。' }), configField('dailies.claimTasks', '领取每日任务奖励'),
     configField('dailies.claimDailyChest', '领取每日活跃宝箱'), configField('dailies.claimWeeklyChest', '领取每周活跃宝箱'), configField('dailies.claimGift', '领取每日免费赠礼'),
   ] },
+  { id: 'arena', title: '竞技场', category: 'daily', fields: [
+    configField('arena.maxPowerPercent', '对手战力上限', 'number', { unit: '%', help: '按自身竞技场战力计算。100% 只选战力不高于自己的对手，达标后优先挑战名次最高者。' }),
+  ] },
   { id:'worldBoss',title:'世界Boss',category:'world',fields:[
     configField('worldBoss.enabled','每日首战自动派遣'),
-    configField('worldBoss.fleetIds','首战可用舰队','multi',{catalog:'expeditionFleets',empty:'未选择，使用任意符合条件的空闲舰队',help:'每次仅派遣一队，遵守统一任务顺序和在途保护。'}),
+    configField('worldBoss.usePreset','使用专用阵容','switch',{help:'在备战时段内动态选择可应用已保存阵容的空闲舰队。'}),
+    configField('worldBoss.presetStart','开始备战（北京时间）','time',{parent:'worldBoss.usePreset'}),
+    configField('worldBoss.presetEnd','停止新出征（北京时间）','time',{parent:'worldBoss.usePreset'}),
+    configField('worldBoss.preset','Boss 专用阵容','bossPreset',{wide:true}),
+    configField('worldBoss.fleetIds','普通首战可用舰队','multi',{when:d=>!d.worldBoss.usePreset,catalog:'expeditionFleets',empty:'未选择，使用任意符合条件的空闲舰队',help:'此名单只在普通首战模式使用。'}),
     configField('worldBoss.minDurabilityPercent','最低耐久','number',{unit:'%',help:'0表示不设百分比门槛，仍须有耐久。'}),
     configField('worldBoss.petrolReserve','汽油保留量','number',{unit:'汽油',help:'0表示不保留，仍核对实际库存和其他任务待确认费用。'}),
   ]},
@@ -809,6 +816,8 @@ function configRenderField(spec) {
     control = configMultiselect(spec, id); box.append(control);
   } else if (spec.kind === 'cityWarRoles') {
     control = configCityWarRoles(spec, id); box.append(control);
+  } else if (spec.kind === 'bossPreset') {
+    control = configBossPreset(id); box.append(control);
   } else if (spec.kind === 'dispatchOrder') {
     control = el('div'); control.id=id;
     const paint=()=>{clear(control);const values=configGet(spec.key);values.forEach((value,index)=>{
@@ -1436,3 +1445,117 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('beforeunload', event => { if (configIsDirty() || configEditor.saving) { event.preventDefault(); event.returnValue = ''; } });
 window.addEventListener('online', () => { if (configIsDirty() && configEditor.saveError && !configEditor.saveError.fields) { configEditor.saveRetries = 0; configScheduleSave(0); } });
+
+function configBossPreset(id) {
+  const account = current;
+  const root = el('div', 'boss-preset-editor');
+  root.id = id;
+  const toolbar = el('div', 'boss-preset-toolbar');
+  const status = el('div', 'config-help');
+  status.setAttribute('role', 'status');
+  const body = el('div', 'boss-preset-roster');
+  const stored = configGet('worldBoss.preset');
+  let draft = stored ? structuredClone(stored) : null;
+  let data, source;
+  const gearDrafts = new Map();
+  const valid = () => current === account && configEditor.owner === account && root.isConnected;
+  status.textContent = stored ? '已保存 ' + stored.heroes.length + ' 名英雄' : '尚未保存 Boss 阵容';
+
+  function select(label, rows, value, change) {
+    const node = el('select', 'config-select');
+    node.setAttribute('aria-label', label);
+    for (const [key, name] of rows) {
+      const option = el('option', '', name);
+      option.value = key;
+      node.append(option);
+    }
+    if (value != null && !rows.some(([key]) => String(key) === String(value))) {
+      const missing = el('option', '', '已保存项目不可用 · ' + value);
+      missing.value = value;
+      node.append(missing);
+    }
+    node.value = value ?? '';
+    node.onchange = () => change(node.value);
+    return node;
+  }
+
+  function paint() {
+    clear(toolbar);
+    clear(body);
+    const load = configButton(data ? '刷新英雄与库存' : '载入英雄与库存', async () => {
+      if (!valid()) return;
+      load.disabled = true;
+      try {
+        const next = await call('/api/world-boss/preset');
+        if (!valid()) return;
+        data = next;
+        source = data.sources.some(fleet => fleet.id === source) ? source : data.sources[0]?.id;
+        paint();
+      } catch (error) { if (valid()) status.textContent = error.message; }
+      finally { load.disabled = false; }
+    });
+    toolbar.append(load);
+    if (!data) return;
+    if (data.sources.length) {
+      toolbar.append(select('读取来源舰队', data.sources.map(fleet => [fleet.id, fleet.id]), source, id => { source = id; }));
+      toolbar.append(configButton('读取当前舰队', () => {
+        if (draft && JSON.stringify(draft) !== JSON.stringify(configGet('worldBoss.preset'))
+            && !window.confirm('用所选舰队覆盖尚未保存的阵容草稿？')) return;
+        draft = structuredClone(data.sources.find(fleet => fleet.id === source).preset);
+        gearDrafts.clear();
+        status.textContent = source + '已读取，保存后用于后续备战';
+        paint();
+      }));
+    }
+    if (!draft) {
+      if (!data.presets.length || !data.heroes.length) return;
+      toolbar.append(configButton('新建阵容', () => { draft = { presetId: data.presets[0].id, heroes: [] }; paint(); }));
+      return;
+    }
+
+    const formations = select('阵法', data.presets.map(item => [item.id, item.name]), draft.presetId, () => {});
+    toolbar.append(formations);
+    const save = configButton('保存 Boss 阵容', async () => {
+      if (!valid()) return;
+      save.disabled = true;
+      status.textContent = '正在保存阵容';
+      configSet('worldBoss.preset', structuredClone(draft));
+      const saved = await configFlush();
+      if (valid()) {
+        status.textContent = saved ? 'Boss 阵容已保存' : (configEditor.saveError?.message || '保存失败，请检查游戏配置提示');
+        save.disabled = false;
+      }
+    });
+    save.disabled = !draft.heroes.length;
+    toolbar.append(save);
+
+    const gearHost = el('div', 'boss-preset-roster');
+    const board = leagueFormationBoard({
+      editor: { ...data, heroes: data.heroes.map(hero => ({ ...hero, optionLabel: hero.name + (hero.fleet ? ' · ' + hero.fleet : '') })) },
+      initial: draft.heroes.map(hero => ({ heroId: hero.heroId, pos: { x: hero.x, y: hero.y } })),
+      preset: formations, occupied: new Set(), canEdit: valid, maxHeroes: data.capacity,
+      boardId: id + '-hero', boardLabel: '世界 Boss 阵法站位',
+      onLimit: message => { status.textContent = message; },
+      onChange() {
+        for (const hero of draft.heroes) gearDrafts.set(hero.heroId, hero);
+        draft.presetId = Number(formations.value);
+        draft.heroes = board.chosen().map(({ heroId, pos }) => {
+          const previous = gearDrafts.get(heroId) ?? data.heroes.find(hero => hero.id === heroId)?.outfit;
+          return { ...structuredClone(previous ?? { heroId, equipment: [], badges: [], chips: [] }), x: pos.x, y: pos.y };
+        });
+        save.disabled = !draft.heroes.length;
+        status.textContent = '阵容有更改，保存后用于后续备战';
+        paintGear();
+      },
+    });
+    body.append(board.root, gearHost);
+    paintGear();
+    function paintGear() {
+      clear(gearHost).append(formationGearEditor({ model: data, choices: draft.heroes, isEditable: valid,
+        onChange: () => { status.textContent = '穿戴有更改，保存后用于后续备战'; } }));
+    }
+  }
+  root.append(toolbar, status, body);
+  paint();
+  return root;
+}

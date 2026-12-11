@@ -43,6 +43,7 @@ for (const [key,label,group,gates] of [
  ['alliance.enabled','联盟自动化','世界与挑战',[]],['guildShip.enabled','联盟商船','世界与挑战',['alliance.enabled']],
  ['guildFort.enabled','联盟工事捐赠','世界与挑战',['alliance.enabled']],['silicon.enabled','硅矿自动化','世界与挑战',[]],
  ['heroRaid.enabled','超凡英雄活动','活动',[]],
+ ['arena.rush','竞技场结算冲榜','世界与挑战',['loop.dailies','dailies.enabled']],
 ]) add(key,label,group,{gates});
 const nativeKeys = new Set(['trialPaidSweep','trialAdSweep','diveEnhance','autoDive','salvageEnhance','autoSalvage','autoFish','fishEnhance','floaters','antiqueFloaters','cargo','farm','collect','finishUpgrade','build','buildSupply','upgrade','finishOrder','startProduce','speedUp','denyOrder','paidGold','dailyRewards','chests','gift','tasks']);
 for (const task of automationTasks) {

@@ -74,6 +74,20 @@ async function check(name, run) {
   await run(); passed++; console.log('通过：' + name);
 }
 
+await check('世界 Boss 临时换装装备恢复前免于自动分解', async () => {
+  const key = 'world-boss-loadout:123';
+  const f = fixture('forge');
+  f.rows.push(f.item(2));
+  const run = { phase: 'restore', steps: [{ type: 'equipment', key: id(1) }] };
+  const ticket = f.ledger.reserve({}, {}, {}, { uniqueKey: key, details: run });
+  f.ledger.confirm(ticket);
+  await f.run();
+  assert.deepEqual(f.writes, [[id(2)]]);
+  f.ledger.resolveKey(key, true, { phase: 'done' });
+  await f.run();
+  assert.deepEqual(f.writes, [[id(2)], [id(1)]]);
+});
+
 for (const kind of ['forge', 'pet']) {
   await check(kind + ' 开关、品质、大 UID、占用和养成保护', async () => {
     const f = fixture(kind);

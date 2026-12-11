@@ -42,7 +42,7 @@ function fixture(id) {
   const f = {
     task, tickets: 3, connected: true, writes: [],
     reset: Math.floor(Date.now() / 1000) + 10_000,
-    arena: { myself: opponent(120, player.playerId, 100),
+    arena: { myself: opponent(120, player.playerId, 1000),
       top3: [1, 2, 3].map(rank => opponent(rank, rank, 1)), arenaPoint: 3, dailyChallengeTimes: 0,
       challenges: [opponent(80, bigId, 500), opponent(90, 112, 800), opponent(130, 113, 1)] },
     map: { sweepTimes: 0, pirates: [pirate(31, 2, 1), pirate(32, 1, 3), pirate(33, 1, 2), pirate(34, 1, 1)] },

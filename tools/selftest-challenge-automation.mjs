@@ -212,7 +212,7 @@ try {
       const page = await (await fetch(url)).text();
       assert(page.includes('data-auto-task="progression.enabled"')); assert(page.includes('data-auto-task="pirateHunt.enabled"'));
       assert(page.includes('失败停止次数')); assert(!page.includes('>次数</label>'));
-      const stageHtml = page.slice(page.indexOf('id="tab-stages"'), page.indexOf('id="tab-stages"') + 18000);
+      const stageHtml = page.slice(page.indexOf('id="tab-stages"'), page.indexOf('id="tab-inventory"'));
       assert.match(stageHtml, /<input[^>]*id="stage-failures"/);
       assert(stageHtml.includes('id="pirate-advance-start"'));
       const idleHtml = page.slice(page.indexOf('id="tab-idle"'), page.indexOf('id="tab-settings"'));

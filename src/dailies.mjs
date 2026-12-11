@@ -474,7 +474,7 @@ export async function runDailies(client, protocol, survey, { allowMutate = false
           }
           body = sweepResult?.body;
         } else if (action.request === 'ArenaChallengeRequest' && typeof arenaDailyDriver.run === 'function') {
-          const arenaResult = await arenaDailyDriver.run({ client, protocol, action, timeout, allowAction, performWrite });
+          const arenaResult = await arenaDailyDriver.run({ client, protocol, action, timeout, allowAction, settings, performWrite });
           if (arenaResult?.skipped) {
             await cancelAction?.(action, ticket, { notSent: !writeAttempted, error: new Error(arenaResult.reason) });
             const outcome = { id: entry.task.id, title: entry.task.title, request: action.request, note: action.note, skipped: true, reason: arenaResult.reason };

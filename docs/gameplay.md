@@ -764,3 +764,9 @@ node tools/selftest-describe.mjs    # 字段布局还原自检
 - 套装：`AntiqueSuitLevelUpRequest {id}`。普通套装激活需集齐本套装全部藏品，红色套装（`colorIndex >= 4`）至少激活 2 件；激活本身不消耗资源。升级消耗 `AntiqueSuitLvCfg` 中 `maxLevel >= 目标等级` 的首行，上限还要受 `AntiqueMasterLvCfg[masterLv].maxSuitLv` 限制。
 - 大师：`AntiqueMasterLevelUpRequest`（无参数）返回 `AntiqueMasterLevelUpResponse.masterLv`；目标等级要求 `AntiqueMasterLvCfg.totalStarNum` 不大于当前已激活藏品星级总和，消耗 `costArr`（通常为“藏品大师经验”）。
 - 当前协议没有激活、升星、套装升级的专属响应，成功时通过 `SCAntiqueUpdate` / `SCAntiqueSuitUpdate` 推送并回读 `AllAntiqueResponse` 确认。
+
+### 跨服积分赛控制台
+
+- `LeagueInfoResponse.ownFormations` 提供己方队伍及出战顺序，`LeagueSaveFormationRequest` 写入单队，`LeagueFormationSequenceRequest.index[]` 提交顺序。`LeagueOtherFormationRequest` 仅用于查询对手逐队数据（传本人 ID 会被服务端拒绝 `opponent not found`）；`DispPet` 不含战力字段，己方逐队战力按 `ownFormations` 顺序结合 `AllHeroResponse.heroes[].power` 汇总。服务端战报的逐队英雄与预览冲突时暂停该期自动挑战。
+- `LeagueRefreshRivalRequest{isRefresh:false}` 读取当前候选，`LeagueRankResponse.maxPage` 用于读取本组最后一页。降段只接受本组最后一名且在当前可挑战候选中。战果按 `LeagueFightResponse` 或匹配的新进攻战报确认。
+- 手动单张购券发送 `LeagueBuyPointRequest{count:1}`。`LeagueBuyPointCfg.times` 用作价格分档起点，末条作为计数上限。报价发送前复核，用当日 `dailyPointTimes` 和 `AllResourceResponse` 的钻石、积分赛券余额核对。频次、价档、调序和榜末实服行为仍需验证，目前覆盖真实协议编解码及隔离账号回归。

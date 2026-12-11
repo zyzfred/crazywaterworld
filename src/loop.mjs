@@ -12,6 +12,7 @@ import { merchantMonitorSeconds, watchMerchant } from './merchant-monitor.mjs';
 import {runPirateSweeps} from './pirate-sweeps.mjs';
 import {claimGuildTitleReward} from './guild-title-rewards.mjs';
 import {runWorldBoss,claimWorldBossDamage} from './world-boss.mjs';
+import { bindBossPresetFleets, bossPresetPending, bossPresetStatus, nextBossPresetCheck, tickBossPreset } from './world-boss-preset.mjs';
 import { claimOpenRank, claimFestivalActive, claimReportRewards, claimLeagueCollect, claimLeaguePass, claimWeekSupply } from './missing-rewards.mjs';
 import { dispatchOrder, reserveDispatch, dispatchReservationReason, bridgeFleetReservations, legacyFleetReservationReason } from './fleet-availability.mjs';
 import { runAllianceRadar } from './alliance-radar.mjs';
@@ -44,6 +45,9 @@ import { surveyDailies, runDailies } from './dailies.mjs';
 import { surveyWorld, planWorld, runWorldRound, displayBuilding, watchResidentRefreshes } from './world.mjs';
 import { createFactorySchedule } from './factory-schedule.mjs';
 import { createLoopScheduler } from './loop-scheduler.mjs';
+import { leagueOpenReason, leagueNow } from './league-state.mjs';
+import { nextLeagueRankCheck, runLeagueRankAutomation } from './league-sunday.mjs';
+import { arenaRushEnabled, arenaRushWindow, closeArenaRush, runArenaRush } from './arena-rush.mjs';
 import { createActionGuard, nativePreferenceEnabled, needsCargoDemand, exactAutomationId } from './automation-policy.mjs';
 import { surveyBaseAutomation, planBaseAutomation, observeBaseAutomationPlan, runBaseAutomation, baseDemands } from './base-automation.mjs';
 import { hasBaseWork } from './automation-settings.mjs';
@@ -80,6 +84,13 @@ const dailyActionKeys = {
   1002: ['freeRecruit', 'ticketRecruit'], 1005: ['arena'], 1006: ['freeGold', 'paidGold'],
   1007: ['shop'], 1010: ['pirate'],
 };
+const LEAGUE_RETRY_MS = 15_000;
+const LEAGUE_ERROR_BACKOFF_CAP_MS = 300_000;
+const LEAGUE_ERROR_LOG_THROTTLE_MS = 600_000;
+export function leagueRankErrorBackoffMs(failCount, error) {
+  const step = Math.max(1, failCount + (error?.prompt ? 1 : 0));
+  return Math.min(LEAGUE_ERROR_BACKOFF_CAP_MS, LEAGUE_RETRY_MS * 2 ** Math.min(step, 5));
+}
 
 export async function runLoop(client, protocol, {
   config = null,
@@ -100,7 +111,7 @@ export async function runLoop(client, protocol, {
   isStageBusy = () => false,
   isTrialBusy = () => false, isPirateBusy = () => false,
   challengeRun = createChallengeRun(),
-  getSettings = () => null, onFishBookComplete,
+  getSettings = () => null, getLeagueSettings = () => getSettings()?.league, onFishBookComplete,
   usageLedger = null,
   getEveryMs = () => everyMs,
   schedule = work => work(),
@@ -112,7 +123,10 @@ export async function runLoop(client, protocol, {
   const rejected = { tasks: new Set(), world: new Set() };
   const history = [];
   const rewards = isEnabled ? rewardSchedule(client) : null;
+  bindBossPresetFleets(client, usageLedger, player);
   bridgeFleetReservations(client, getSettings, usageLedger, exactAutomationId(player?.worldId));
+  let bossPresetAt = 0;
+  const bossPresetNext = () => usageLedger ? nextBossPresetCheck(client, player, getSettings()?.worldBoss, usageLedger, bossPresetAt) : Infinity;
   if (usageLedger) watchResidentRefreshes(client, usageLedger, player);
   let lastRecruitWait;
   const dailyWaitReasons = new Map();
@@ -175,6 +189,26 @@ export async function runLoop(client, protocol, {
   const merchantNext = () => merchantActive()
     ? Math.max(merchantRunAfter, merchantMonitor.nextCheckAt * 1000 - (client.serverClockOffsetMs || 0)) : Infinity;
   const scheduler = createLoopScheduler({ client, stop, schedule, sleep });
+  let arenaRushAt = 0, arenaClosedDay = null;
+  let leagueAt = 0, leagueVersion = 0, leagueLastNote;
+  let leagueFailCount = 0, leagueLastError = null, leagueLastErrorAt = 0;
+  const resetLeagueBackoff = () => {
+    leagueAt = 0; leagueVersion++; leagueFailCount = 0; leagueLastError = null; leagueLastErrorAt = 0;
+  };
+  const leagueConnected = () => Boolean(allowMutate && isEnabled && usageLedger && scheduler.active());
+  const leagueNext = () => {
+    if (!leagueConnected() || leagueOpenReason(config, player, leagueNow(client))) return Infinity;
+    return leagueAt > Date.now() ? leagueAt : nextLeagueRankCheck(client, getLeagueSettings(), usageLedger);
+  };
+  const arenaActive = () => Boolean(isEnabled && allowMutate && usageLedger && scheduler.active() && arenaRushEnabled(getSettings()));
+  const arenaNext = () => {
+    if (!arenaActive()) return Infinity;
+    const offset = client.serverClockOffsetMs || 0;
+    const serverNow = Date.now() + offset;
+    const { day, start, stop: cutoff, lock } = arenaRushWindow(serverNow);
+    if (serverNow >= cutoff) return arenaClosedDay === day ? start + 86_400_000 - offset : Math.max(arenaRushAt, lock - offset);
+    return Math.max(arenaRushAt, start - offset);
+  };
   const wakeTreasure = () => {
     treasureAt = 0; treasureRefreshAt = 0; treasureVersion++;
     scheduler.wake();
@@ -189,6 +223,11 @@ export async function runLoop(client, protocol, {
   };
   scheduler.listen(client, 'message', ({ name }) => {
     if (name === 'SCAllActivity' || name === 'SCServerTimeChanged') wakeActivities();
+    if (name === 'SCServerTimeChanged') {
+      if (arenaActive()) { arenaRushAt = 0; scheduler.wake(); }
+      const league = getLeagueSettings();
+      if (leagueConnected() && league && (league.autoClimb || league.mode !== 'off')) { resetLeagueBackoff(); scheduler.wake(); }
+    }
     if ((name === 'SCTreasureLootRefresh' || name === 'SCServerTimeChanged') && getSettings()?.treasure?.refreshWindowEnabled) wakeTreasure();
     if (doubleRewardActive() && ['SCGuildMemberTitleChange', 'SCServerTimeChanged', 'SCLeaveGuild', 'SCJoinGuild'].includes(name)) {
       doubleRewardAt = 0; doubleRewardVersion++; scheduler.wake();
@@ -203,10 +242,11 @@ export async function runLoop(client, protocol, {
   let maintenanceAt=0,maintenanceVersion=0;
   let siliconVersion = 0, dispatchSettingsPending = false;
   scheduler.addCleanup(watchSiliconMining(client).subscribe(() => {
-    if (stop.aborted || (!getSettings()?.silicon?.enabled && !warExclusiveActive())) return;
+    if (stop.aborted || (!getSettings()?.silicon?.enabled && !warExclusiveActive() && !bossPresetPending(usageLedger, player))) return;
+    if (bossPresetPending(usageLedger, player)) bossPresetAt = 0;
     siliconAt = 0; siliconVersion++; scheduler.wake();
   }));
-  const settingsWake = () => { siliconAt = 0; extendedAt = 0; homelandAt = 0; siliconVersion++; dispatchSettingsPending = true;
+  const settingsWake = () => { bossPresetAt = 0; siliconAt = 0; extendedAt = 0; homelandAt = 0; arenaRushAt = 0; resetLeagueBackoff(); if (arenaActive() || leagueConnected()) scheduler.wake(); siliconVersion++; dispatchSettingsPending = true;
     doubleRewardAt = 0; doubleRewardVersion++;
     rewards?.clearTask('guildShip'); rewards?.clearTask('guildFort'); wakeActivities(); wakeTreasure(); };
   const extendedPush = ({ name }) => {
@@ -284,7 +324,61 @@ export async function runLoop(client, protocol, {
       } catch (error) { phaseFailure('tasks', '城战奖励加倍', error); }
       finally { doubleRewardAt = version === doubleRewardVersion ? Math.max(Date.now() + 1000, next) : 0; }
     }
-    const allowDaily = (id, action) => !(getSettings() && action.request === 'ClickGoldRequest' && !action.body.free) && enabled(dailyTaskKey(id, action));
+    const allowDaily = (id, action) => !(id === 1005 && getSettings()?.arena?.rush)
+      && !(getSettings() && action.request === 'ClickGoldRequest' && !action.body.free) && enabled(dailyTaskKey(id, action));
+    async function checkArenaRush() {
+      if (arenaNext() > Date.now()) return;
+      let interval = 20_000;
+      try {
+        const serverNow = Date.now() + (client.serverClockOffsetMs || 0);
+        const { day, lock } = arenaRushWindow(serverNow);
+        if (serverNow >= lock) {
+          const final = await closeArenaRush(client, protocol, { ledger: usageLedger, day });
+          arenaClosedDay = day;
+          if (final) stepLog('dailies')({ title: '竞技场锁榜', taskKey: 'arena.rush', ok: true,
+            note: '锁榜读取第 ' + final.rank + ' 名，起始第 ' + final.beforeRank + ' 名，已确认用券 ' + final.spent + ' 张' + (final.pending ? '，仍有场次待确认' : '') });
+          return;
+        }
+        const result = await runArenaRush(client, protocol, { ledger: usageLedger, getSettings, enabled: arenaActive });
+        const entry = { id: 1005, title: '竞技场结算冲榜', taskKey: 'arena.rush', ...result };
+        summary.dailies.results.push(entry);
+        if (result.ok) { summary.dailies.planned++; interval = 5000; }
+        stepLog('dailies')(entry);
+      } catch (error) {
+        phaseFailure('dailies', '竞技场结算冲榜', error);
+      } finally {
+        const offset = client.serverClockOffsetMs || 0;
+        const now = Date.now();
+        const sweepAt = arenaRushWindow(now + offset).sweep - offset;
+        arenaRushAt = Math.min(now + interval, now < sweepAt ? sweepAt : Infinity);
+      }
+    }
+    async function checkLeagueRank() {
+      if (leagueNext() > Date.now()) return;
+      const version = leagueVersion;
+      let interval = LEAGUE_RETRY_MS;
+      try {
+        const result = await runLeagueRankAutomation(client, config, player, { ledger: usageLedger, getSettings: getLeagueSettings, connected: leagueConnected });
+        leagueFailCount = 0; leagueLastError = null; leagueLastErrorAt = 0;
+        if (result.ok || result.note !== leagueLastNote) {
+          const entry = { ...result, reason: result.skipped || result.pending ? result.note : undefined, title: '跨服积分赛排名策略' };
+          summary.dailies.results.push(entry);
+          if (result.ok) { summary.dailies.planned++; interval = 5000; }
+          stepLog('dailies')(entry);
+          leagueLastNote = result.note;
+        }
+      } catch (error) {
+        if (!client.connected) throw error;
+        leagueFailCount++;
+        interval = leagueRankErrorBackoffMs(leagueFailCount, error);
+        const now = Date.now();
+        const key = (error?.prompt ? 'prompt:' : '') + (error?.message || String(error));
+        if (key !== leagueLastError || now - leagueLastErrorAt >= LEAGUE_ERROR_LOG_THROTTLE_MS) {
+          leagueLastError = key; leagueLastErrorAt = now; leagueLastNote = undefined;
+          phaseFailure('dailies', '跨服积分赛排名策略', error);
+        }
+      } finally { leagueAt = version === leagueVersion ? Date.now() + interval : 0; }
+    }
     const allowWorld = kind => enabled(worldTaskKey(kind));
     const active = key => !stop.aborted && isActivityTaskAvailable(key, client) && nativePreferenceEnabled(getSettings(), key) && Boolean(isEnabled?.(key));
     const aliases = { vipDailyGift:['vipDaily'], worldOnlineRewards:['worldOnline'],
@@ -431,6 +525,7 @@ export async function runLoop(client, protocol, {
       // 城战时间窗先核实；其余任务按配置检查，空闲且无预留的舰队可共享。
       if(getSettings()?.cityWar.reserveDuringWar||getSettings()?.cityWar.exclusiveDuringWar)await checkCityWar();
       const exclusive = warExclusiveActive();
+      await checkBossPreset();
       if (exclusive) {
         await checkSilicon({ retreatOnly: true });
       } else {
@@ -445,7 +540,7 @@ export async function runLoop(client, protocol, {
             if (treasureAutomationEnabled(getSettings())) await checkTreasure();
             else if (treasureNext() <= Date.now()) await checkLegacyTreasure();
           }
-          if (task === 'worldBoss'&&getSettings()?.worldBoss.enabled) await checkBoss();
+          if (task === 'worldBoss' && getSettings()?.worldBoss.enabled && !getSettings().worldBoss.usePreset && !bossPresetPending(usageLedger, player)) await checkBoss();
           if (task === 'silicon') await checkSilicon();
         }
       }
@@ -515,6 +610,20 @@ export async function runLoop(client, protocol, {
         onView:onMaintenance,onStep:entry=>{summary.world.planned++;summary.world.results.push(entry);stepLog('world')({...entry,category:'战后维修',taskKey:'舰队战后维修'});}});}
       catch(error){onMaintenance?.({enabled:true,rows:[],reason:error.message});phaseFailure('world','战后维修',error);}
       finally{maintenanceAt=version!==maintenanceVersion?0:Date.now()+fleetMaintenanceInterval(getSettings());}
+    }
+    async function checkBossPreset() {
+      if (stop.aborted || bossPresetNext() > Date.now()) return;
+      try {
+        await tickBossPreset(client, protocol, config, player, { getSettings, ledger: usageLedger,
+          enabled: () => !stop.aborted && client.connected,
+          report: entry => { summary.world.results.push(entry); stepLog('world')({ ...entry, title: entry.label, taskKey: 'worldBoss' }); } });
+      } catch (error) { phaseFailure('world', '世界Boss专用阵容', error); }
+      finally {
+        const state = bossPresetStatus(usageLedger, player);
+        bossPresetAt = Date.now() + (['apply', 'challenge', 'restore'].includes(state?.phase) ? 3000 : 12000);
+        const next = bossPresetNext();
+        if (Number.isFinite(next)) rewards?.expect('worldBoss', Math.ceil((next + (client.serverClockOffsetMs || 0)) / 1000));
+      }
     }
     async function checkBoss(){
       if(stop.aborted||!getSettings()?.worldBoss.enabled||!rewards?.due('worldBoss'))return;
@@ -630,6 +739,8 @@ export async function runLoop(client, protocol, {
     } }));
     await scheduler.run(async () => {
       if (stop.aborted) return;
+      await checkArenaRush();
+      await checkLeagueRank();
       beginAdRound(client);
       await checkFactoryDue({ checkpoint: true });
       if (!isEnabled && enabled('tasks')) {
@@ -644,7 +755,7 @@ export async function runLoop(client, protocol, {
       await checkFactoryDue({ checkpoint: true });
       if (groupEnabled('日常')) {
         try {
-           const includeTask = id => id === 1010 && settings
+           const includeTask = id => (id === 1010 && settings || id === 1005 && settings?.arena?.rush)
              ? false : !isEnabled || dailyActionKeys[id]?.some(enabled);
           const survey = await surveyDailies(client, protocol, { config, player, includeTask, probeGift: !isEnabled, idle: !!isEnabled, settings });
           for (const entry of survey.tasks) for (const key of dailyActionKeys[entry.task.id]??[]) rewards?.observe(key, entry.reason || (Number.isFinite(entry.task.progress)&&Number.isFinite(entry.task.targetProgress)?entry.task.progress+'/'+entry.task.targetProgress+(entry.task.progress>=entry.task.targetProgress?' · 今日目标已完成':' · 等待执行'):'已读取任务状态'));
@@ -1126,6 +1237,14 @@ export async function runLoop(client, protocol, {
     history.push(summary);
     if (!Number.isFinite(total) && history.length > 50) history.shift();
     onRound?.(summary);
+    if (round >= total) {
+      while (scheduler.active() && bossPresetPending(usageLedger, player)) {
+        const due = bossPresetNext();
+        if (!Number.isFinite(due)) break;
+        await scheduler.waitUntil(Math.max(Date.now() + 100, due));
+        await scheduler.runDue('bossPresetFinish', bossPresetNext, checkBossPreset);
+      }
+    }
     if (round < total && !stop.aborted) {
       try {
         const nextRound = Date.now() + getEveryMs();
@@ -1134,7 +1253,7 @@ export async function runLoop(client, protocol, {
           const activityAt = activityVersion !== roundActivityVersion ? 0
             : nextActivityBoundary(client, activityConfigured, roundStartedMs);
           const afkAt = isEnabled && enabled('afk') ? (afkDeadline ?? Date.now() + 60_000) : Infinity;
-          const wakeAt = Math.min(nextRound, activityAt, factorySchedule.nextAt(), siliconNext(), extendedNext(), homelandNext(), merchantNext(), stationNext(), doubleRewardNext(),
+          const wakeAt = Math.min(nextRound, activityAt, factorySchedule.nextAt(), siliconNext(), extendedNext(), homelandNext(), merchantNext(), stationNext(), doubleRewardNext(), arenaNext(), leagueNext(), bossPresetNext(), dispatchSettingsPending ? 0 : Infinity,
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             isEnabled && enabled('upgrade') ? upgradeAt : Infinity,
@@ -1149,6 +1268,8 @@ export async function runLoop(client, protocol, {
             break;
           }
           // 推送或保存设置可能早于原定时间唤醒；必须重读当前到期时间与开关。
+          await scheduler.runDue('arenaRush', arenaNext, checkArenaRush);
+          await scheduler.runDue('leagueRank', leagueNext, checkLeagueRank);
           const checkUpgrade = !!isEnabled && enabled('upgrade') && upgradeAt <= Date.now();
           if (factorySchedule.due() || checkUpgrade) {
             await scheduler.runDue('factory', () => Math.min(factorySchedule.nextAt(),
@@ -1159,7 +1280,7 @@ export async function runLoop(client, protocol, {
           await scheduler.runDue('worldOnlineDouble', doubleRewardNext, checkDoubleReward);
           await scheduler.runDue('extended', extendedNext, checkExtended);
           await scheduler.runDue('homeland', homelandNext, checkHomeland);
-          const dispatchNext = () => Math.min(siliconNext(), stationNext(),
+          const dispatchNext = () => Math.min(siliconNext(), stationNext(), bossPresetNext(),
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             cityWarEnabled(getSettings()) ? cityWarAt : Infinity,

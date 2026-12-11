@@ -1,3 +1,4 @@
+import { inspectGameFrame } from './frame-header.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { EventEmitter } from 'node:events';
@@ -247,8 +248,9 @@ export class GameClient extends EventEmitter {
     return this.readGate !== null && readScope.getStore() !== this;
   }
 
-  request(name, body, responseName = `${name.slice(0, -7)}Response`, timeout = 15000) {
-    if (this.heldByRead()) return this.readGate.then(() => this.request(name, body, responseName, timeout));
+  request(name, body, responseName = `${name.slice(0, -7)}Response`, timeout = 15000, { beforeSend } = {}) {
+    if (this.heldByRead()) return this.readGate.then(() => this.request(name, body, responseName, timeout, { beforeSend }));
+    if (beforeSend && !beforeSend()) return Promise.reject(Object.assign(new Error('发送前授权已变化'), { notSent: true, request: name }));
     return new Promise((resolve, reject) => {
       const entry = { name, responseName, resolve, reject, timer: null, order: this.sendOrder };
       entry.timer = setTimeout(() => {
@@ -346,7 +348,9 @@ export class GameClient extends EventEmitter {
     try {
       decoded = this.codec.decode(data);
     } catch (error) {
-      this.failConnection(`服务器消息解码失败：${error.message}`, 'protocol');
+      const frame = inspectGameFrame(data);
+      const message = frame ? '（'+frame.name+'）' : '';
+      this.failConnection(`服务器消息解码失败${message}：${error.message}`, 'protocol');
       return;
     }
     this.lastResponseAt = Date.now();

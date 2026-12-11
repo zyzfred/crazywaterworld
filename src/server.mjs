@@ -20,6 +20,14 @@ import {watchFleetMaintenance,fleetMaintenanceEnabled} from './fleet-maintenance
 import {readPirateSweeps} from './pirate-sweeps.mjs';
 import {readWorldTarget} from './world-target.mjs';
 import {readWorldBoss} from './world-boss.mjs';
+import { bossEditorView, readBossLoadout } from './world-boss-loadout.mjs';
+import { bindBossPresetFleets, bossPresetPending, formationWearProtected, bossPresetStatus, bossPresetWindow, previewBossPreset } from './world-boss-preset.mjs';
+import { readArenaRushView } from './arena-rush.mjs';
+import { leagueBalances, leagueBattleReason, leagueId, leagueNow, leagueOpenReason, leagueTicketPrice, leagueVersion,
+  previewLeagueFight, readLeagueEditor, readLeagueInfo, readLeagueReports, readLeagueRivals } from './league-state.mjs';
+import { buyLeagueTicket, editLeagueFormation, leagueFightOnce, pendingLeagueFight, pendingLeagueTicket, reconcileLeagueFight } from './league-operations.mjs';
+import { readLeagueHistory } from './league-sunday.mjs';
+import { arenaTicketPrice, buyArenaTicket, pendingArenaTicket } from './arena-tickets.mjs';
 import { readWeekCalendar, claimReportRewards, rewardData } from './missing-rewards.mjs';
 import { readWorldOverview } from './world-overview.mjs';
 import { readAllianceRadar } from './alliance-radar.mjs';
@@ -44,6 +52,7 @@ import { readTrialSweeps, executeTrialSweep } from './trial-sweeps.mjs';
 import { readHeroEquipment, equipHeroEmptySlots, enhanceHeroEquipment, uidText } from './hero-equipment.mjs';
 import { readEquipmentCrafting, startEquipmentCraft, collectEquipmentCraft } from './equipment-crafting.mjs';
 import { readLineups, applyLineup } from './lineups.mjs';
+import { readExpedition, runExpeditionStep } from './expedition.mjs';
 import { pirateBoard } from './pirate-board.mjs';
 import { createLeaderApplication, readApplicationIdentity } from './guild-leader-application.mjs';
 import { createLeaderService, leaderScope, newLeaderState, surveyLeader, leaderActions } from './guild-leader.mjs';
@@ -587,7 +596,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       guildChat:actions.nominate,privateChat:actions.privateChat});
     const service=createLeaderService({scope,state,now,alive,save,application,
       survey:()=>surveyLeader(client,player,scope,alive),...actions,
-      chatType:protocol.ChatChannelType?.CHAT_GUILD,textType:protocol.ChatContentType?.TEXT,wake:()=>arm(0),report:note=>emit(session,'info','盟主管理 · '+note)});
+      textType:protocol.ChatContentType?.TEXT,wake:()=>arm(0),report:note=>emit(session,'info','盟主管理 · '+note)});
     function arm(ms) {
       if(!alive() || !service.active())return;
       due=Math.min(due,now()+ms); clearTimeout(timer);
@@ -605,8 +614,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       try {await service.step();lastError='';}
       catch(error){if(alive()){if(lastError!==error.message)emit(session,'warn','盟主轮换 · '+error.message);lastError=error.message;}}
       if(alive() && service.active()){
-        const remaining=Object.values(state.leases).map(t=>t-now()).filter(n=>n>0);
-        arm(lastError?4000:Math.min(state.queue.length||state.transfer||Object.keys(state.pending).length||Object.keys(state.leases).length?3000:15000,...remaining));
+        const remaining=Object.values(state.rotationDeadlines).map(t=>t-now()).filter(n=>n>0);
+        arm(lastError?4000:Math.min(state.queue.length||state.transfer||Object.keys(state.pending).length||Object.keys(state.rotationDeadlines).length?3000:15000,...remaining));
       }
     }
     const receive=({name,body})=>{
@@ -748,7 +757,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     });
     instance.on('state', (event) => {
       trace(session, 'state', event);
-      emit(session, 'state', STATE_TEXT[event.state] ?? event.state);
+      emit(session, 'state', STATE_TEXT[event.state] ?? event.state,
+        session.client===instance && ['READY','CLOSED','FAILED','REJECTED','STOPPED'].includes(event.state) ? { connectionChanged:true } : undefined);
     });
     instance.on('frame', ({ dir, name, seq, bytes, body }) => trace(session,
       `${dir === 'out' ? '->' : '<-'} [${name}] seq=${seq} ${bytes.byteLength}B`,
@@ -1195,6 +1205,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   async function ensureConnected(session, account, options) {
     if (session.paused) throw new Error('账号已暂停，请先恢复托管');
     if (session.connecting || !session.client?.connected || !session.player) await connect(session, account, options);
+    bindBossPresetFleets(session.client, usageFor(session), session.player);
     bridgeFleetReservations(session.client, () => session.preferences, usageFor(session), exactAutomationId(session.player?.worldId));
     return session.client;
   }
@@ -1215,6 +1226,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       reconnecting: session.loginBlocked && loginRecoveryActive(session),
       loginRecovery: session.loginRecovery,
       connected: Boolean(session.client?.connected),
+      connectionIssue: session.client?.closeReason==='protocol' ? '游戏消息解码失败，连接已断开。请核对游戏协议包后重新连接。' : null,
       state: session.client?.snapshot?.().state ?? 'IDLE',
       busy: session.busy,
       looping: session.loop.running,
@@ -1496,7 +1508,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       scoped = found.session;
       if (req.method === 'POST' && found.session.syncingProduction
         && !['/api/accounts/pause', '/api/disconnect', '/api/loop/stop', '/api/stages/stop', '/api/pirates/advance/stop',
-          '/api/guild/mutual/stop', '/api/settings', '/api/settings/validate', '/api/login-settings', '/api/week-order/settings', '/api/hero-raid/settings', '/api/merchant/settings', '/api/activities/settings', '/api/logs/clear'].includes(parsed.pathname)) {
+          '/api/guild/mutual/stop', '/api/settings', '/api/settings/validate', '/api/login-settings', '/api/week-order/settings', '/api/hero-raid/settings', '/api/merchant/settings', '/api/activities/settings', '/api/league/settings', '/api/logs/clear'].includes(parsed.pathname)) {
         throw new Error('正在自动同步手动操作后的生产状态，请等待同步完成后操作');
       }
       if (longRunning) found.session.busy = route;
@@ -1737,6 +1749,16 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         json(settingsView(session));
         return;
       }
+      if (route === 'GET /api/world-boss/preset') {
+        const { account, session } = scoped_(parsed);
+        if (!session.client?.connected || session.paused) throw new Error('请先连接当前账号，再读取舰队与穿戴');
+        json(await progressionJob(session, account, route, null, async client => {
+          const config = loadConfigSafe();
+          if (!config) throw new Error('缺少游戏配置，暂时不能编辑 Boss 阵容');
+          return bossEditorView(await readBossLoadout(client, config, session.player, protocol.EnhanceAttr), config);
+        }, { read: true }));
+        return;
+      }
       if (route === 'POST /api/settings/preview') {
         const { session } = scoped_(parsed);
         const payload = jsonBody();
@@ -1780,6 +1802,19 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             return output({actions:!state.reason&&settings.schedule.pirate?[{kind:'pirateSweep',label:'扫荡'+state.name+' '+state.level+'级（本次最多使用剩余 '+state.left+' 次；逐次回读确认）',costs:[]}]:[],notes},{remaining:state.left},'海盗日常扫荡');
           }
           if(category==='worldBoss'){
+            if (settings.worldBoss.usePreset) {
+              const ledger = usageFor(session);
+              const result = await previewBossPreset(client, config, session.player, settings, ledger, { cityReservedFleetIds: previewCityReserved });
+              const now = Date.now() + (client.serverClockOffsetMs || 0);
+              const window = bossPresetWindow(now, settings.worldBoss);
+              const notes = [result.reason || '已找到可承载完整 Boss 阵容的舰队', ...result.summary];
+              if (!settings.worldBoss.enabled) notes.push('世界 Boss 自动首战未开启');
+              if (!window.active) notes.push('当前不在北京时间备战时段');
+              const actions = !result.reason && settings.worldBoss.enabled && window.active
+                ? [{ kind: 'worldBoss', label: result.fleet + '应用专用阵容并挑战', costs: [{ id: '汽油', num: result.state.cost }] }] : [];
+              return { ...output({ actions, notes }, { fleets: result.state.fleets.length }, '世界 Boss 专用阵容'),
+                dispatch: { fleets: result.state.fleets, fuel: result.state.fuel, pending: pendingPetrol(ledger) } };
+            }
             const state=await readWorldBoss(client,config,session.player,settings,usageFor(session),{cityReservedFleetIds:previewCityReserved});
             const plan={actions:[],notes:[state.reason||'当前可执行每日首战派遣']};
             if(!settings.worldBoss.enabled)plan.notes.push('世界Boss自动首战未开启');
@@ -2475,6 +2510,10 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const key = JSON.stringify([route, payload.techId, payload.heroId, payload.uid, payload.expectedLevel, payload.maxCost, payload.targetKey, payload.fleetKey, payload.buildingId, payload.previewKey]);
         json(await progressionJob(session, account, key, label, async (client, enabled) => {
           const config = loadConfigSafe(), player = session.player;
+          const affected = route === 'POST /api/equipment/wear' ? { heroId: payload.heroId }
+            : route === 'POST /api/equipment/enhance' ? { equipmentUid: payload.uid }
+            : route === 'POST /api/fleets/formation' ? { fleetId: payload.buildingId } : null;
+          if (affected && formationWearProtected(usageFor(session), player, affected)) throw Error('自动挑战正在使用该阵容或装备，请等待还原');
           if(route==='POST /api/guild/tech/upgrade'){const result=await upgradeGuildTech(client,config,player,{...payload,enabled,ledger:usageFor(session)});emit(session,'info',result.label);return result;}
           if (route === 'POST /api/equipment/wear') {
             const result = await equipHeroEmptySlots(client, config, player.level, payload.heroId, enabled);
@@ -2506,6 +2545,29 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             prepareDispatch:()=>refreshFleetReservations(session,settingsView(session).settings),
             report: entry => emit(session, 'info', typeof entry === 'string' ? entry : entry.label) });
           emit(session, 'info', result.label);
+          return result;
+        }));
+        return;
+      }
+      if (route === 'GET /api/expedition' || route === 'POST /api/expedition/step') {
+        const { account, session } = scoped_(parsed);
+        const hpAttr = protocol.BattleAttr?.attri_healthPoint ?? 1;
+        const enhanceAttr = protocol.EnhanceAttr;
+        if (req.method === 'GET') {
+          json(await progressionJob(session, account, route, null, client => readExpedition(client, loadConfigSafe(), session.player,
+            { ledger: usageFor(session), hpAttr, enhanceAttr }), { read: true }));
+          return;
+        }
+        const payload = jsonBody();
+        needConfirm(payload);
+        const { action, version, heroIds, buffId } = payload;
+        if (!['start', 'challenge', 'buff', 'reconcile'].includes(action)) throw Error('请选择有效的远征操作');
+        const key = JSON.stringify([route, action, version, heroIds, buffId]);
+        json(await progressionJob(session, account, key, operationLabels[parsed.pathname], async (client, enabled) => {
+          if (action === 'challenge' && formationWearProtected(usageFor(session), session.player)) throw Error('自动挑战正在切换穿戴，请在阵容还原后挑战远征');
+          const result = await runExpeditionStep(client, loadConfigSafe(), session.player, { ledger: usageFor(session), hpAttr, enhanceAttr,
+            action, version, heroIds, buffId, enabled, report: line => emit(session, 'info', '远征换装 · ' + line) });
+          emit(session, 'info', result.message);
           return result;
         }));
         return;
@@ -2599,6 +2661,143 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       if (route === 'GET /api/dailies') {
         const { account, session } = scoped_(parsed);
         json(await dailies(session, account));
+        return;
+      }
+      if (route === 'GET /api/league') {
+        const { session, account } = scoped_(parsed);
+        const config = loadConfigSafe(), ledger = usageFor(session);
+        const { settings, revision, baseRevision, running } = settingsView(session);
+        const base = { settings: settings.league, revision, baseRevision, running, ...readLeagueHistory(ledger),
+          purchasePending: Boolean(pendingLeagueTicket(ledger)), fightPending: Boolean(pendingLeagueFight(ledger)) };
+        if (!session.client?.connected || session.paused || session.productionSyncRequired) {
+          json({ ...base, reason: '请先连接并同步当前账号' });
+          return;
+        }
+        const open = leagueOpenReason(config, session.player, leagueNow(session.client));
+        if (open) { json({ ...base, reason: open }); return; }
+        // Entering LeagueInfo may initialize the weekly group. Keep it on the account queue.
+        const data = await progressionJob(session, account, route, null, async client => {
+          const state = await readLeagueInfo(client, config);
+          const balance = await leagueBalances(client).catch(() => ({ tickets: null, diamonds: null }));
+          const unresolved = pendingLeagueTicket(ledger);
+          const pendingPrice = unresolved?.[1].details.price;
+          return { ...state, ...balance, version: leagueVersion(state), now: leagueNow(client),
+            battleReason: leagueBattleReason(state, session.player, leagueNow(client)),
+            buyPrice: pendingPrice ?? (state.period && state.mine?.id ? leagueTicketPrice(config, state.buys) : null) };
+        });
+        json({ ...base, ...data });
+        return;
+      }
+      if (route === 'POST /api/league/settings') {
+        const { session } = scoped_(parsed);
+        const payload = jsonBody();
+        needConfirm(payload);
+        const current = settingsView(session);
+        if (!Number.isSafeInteger(payload.revision) || payload.revision !== current.revision
+          || !current.revision && payload.baseRevision !== current.baseRevision) throw new SettingsError({ revision: '积分赛设置已变化，请刷新后保存' });
+        if (Object.keys(payload).some(key => !['confirm', 'autoClimb', 'mode', 'startTime', 'revision', 'baseRevision'].includes(key))) throw Error('积分赛策略参数无效');
+        const next = { ...current.settings, league: { autoClimb: Object.hasOwn(payload, 'autoClimb') ? payload.autoClimb : current.settings.league.autoClimb,
+          mode: payload.mode, startTime: payload.startTime } };
+        const saved = saveAutomationSettings(session.id, next, { revision: current.revision, catalog: current.catalog });
+        adoptPreferences(session, saved);
+        emit(session, 'info', '积分赛策略已保存');
+        json({ ok: true, message: '积分赛策略已保存' });
+        return;
+      }
+      if (route === 'GET /api/league/editor' || route === 'GET /api/league/reports') {
+        const { session, account } = scoped_(parsed);
+        if (!session.client?.connected || session.paused) throw Error('请先连接当前账号');
+        const config = loadConfigSafe();
+        const reason = leagueOpenReason(config, session.player, leagueNow(session.client));
+        if (reason) throw Error(reason);
+        const result = await progressionJob(session, account, route, null, client => route.endsWith('/editor')
+          ? readLeagueEditor(client, config, session.player) : readLeagueReports(client), { read: true });
+        json(result);
+        return;
+      }
+      if (route === 'POST /api/league/opponents' || route === 'POST /api/league/preview') {
+        const { session, account } = scoped_(parsed);
+        if (!session.client?.connected || session.paused) throw Error('请先连接当前账号');
+        const config = loadConfigSafe(), target = leagueId(jsonBody().target);
+        const open = leagueOpenReason(config, session.player, leagueNow(session.client));
+        if (open) throw Error(open);
+        if (route.endsWith('/preview') && !target) throw Error('请选择有效的积分赛对手');
+        const data = await progressionJob(session, account, route + ':' + (target ?? ''), null, async client => {
+          const state = await readLeagueInfo(client, config);
+          const reason = leagueBattleReason(state, session.player, leagueNow(client));
+          if (reason) return { reason, rivals: [] };
+          if (target) return previewLeagueFight(client, config, session.player, target, { state });
+          return { rivals: await readLeagueRivals(client) };
+        });
+        json(data);
+        return;
+      }
+      if (['POST /api/league/formation', 'POST /api/league/ticket', 'POST /api/league/fight', 'POST /api/league/reconcile'].includes(route)) {
+        const payload = jsonBody();
+        needConfirm(payload);
+        const { session, account } = scoped_(parsed);
+        if (!session.client?.connected || session.paused) throw Error('请先连接当前账号');
+        const config = loadConfigSafe(), ledger = usageFor(session);
+        const open = leagueOpenReason(config, session.player, leagueNow(session.client));
+        if (open) throw Error(open);
+        const isToken = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+        const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+        const action = parsed.pathname.split('/').at(-1);
+        if (['ticket', 'fight'].includes(action) && !isToken(payload.token)) throw Error('请求编号无效，请刷新重试');
+        if (action === 'ticket' && Object.keys(payload).some(key => !['confirm', 'token', 'price'].includes(key))) throw Error('积分赛购券每次只能购买一张');
+        if (action === 'fight' && (!isHash(payload.quote) || !leagueId(payload.target))) throw Error('请先预览当前积分赛对位');
+        if (action === 'formation' && (!isHash(payload.version) || Boolean(payload.formation) === Boolean(payload.order))) throw Error('请刷新阵容后保存一项修改');
+        const key = route + ':' + (payload.token ?? (action === 'formation' ? JSON.stringify([payload.version, payload.formation, payload.order, payload.releasePetFrom]) : ''));
+        const result = await progressionJob(session, account, key, operationLabels[parsed.pathname], (client, enabled) => {
+          if (action === 'ticket') return buyLeagueTicket(client, config, { ledger, enabled, token: payload.token, price: payload.price,
+            getSettings: () => settingsView(session).settings, getConfig: loadConfigSafe });
+          if (action === 'reconcile') return reconcileLeagueFight(client, config, { ledger, enabled });
+          if (action === 'formation') return editLeagueFormation(client, config, session.player, { ...payload, ledger, enabled });
+          return leagueFightOnce(client, config, session.player, { ledger, enabled, target: leagueId(payload.target), token: payload.token, quote: payload.quote });
+        });
+        session.activityStatistics = null;
+        emit(session, result.ok ? 'info' : 'warn', result.message);
+        json(result);
+        return;
+      }
+      if (route === 'GET /api/arena') {
+        const { session } = scoped_(parsed);
+        const { settings, revision, running } = settingsView(session);
+        const ledger = usageFor(session);
+        const pending = pendingArenaTicket(ledger);
+        const base = { revision, running, daily: settings.schedule.arena, rush: settings.arena.rush,
+          gatesOpen: settings.loop.dailies && settings.dailies.enabled, maxPowerPercent: settings.arena.maxPowerPercent,
+          buyPrice: pending?.[1].details.price ?? arenaTicketPrice(loadConfigSafe(), protocol), purchasePending: Boolean(pending) };
+        const client = session.client;
+        if (!client?.connected || session.paused || session.productionSyncRequired) {
+          json({ ...base, reason: '请先连接并同步当前账号' });
+          return;
+        }
+        const generation = session.generation;
+        const data = await readJob(session, () => {
+          if (session.client !== client || session.generation !== generation || session.paused) throw new Error('账号连接已变化，请刷新');
+          return readArenaRushView(client, protocol, settings, ledger);
+        }).catch(error => ({ reason: '当前无法读取竞技场：' + error.message }));
+        json({ ...base, ...data });
+        return;
+      }
+      if (route === 'POST /api/arena/ticket') {
+        const payload = jsonBody();
+        needConfirm(payload);
+        if (typeof payload.token !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(payload.token)
+          || !Number.isSafeInteger(payload.price) || payload.price <= 0
+          || Object.keys(payload).some(key => !['confirm', 'token', 'price'].includes(key))) {
+          throw new Error('购买参数无效，请刷新竞技场');
+        }
+        const { session, account } = scoped_(parsed);
+        if (!session.client?.connected || session.paused) throw new Error('请先连接当前账号');
+        const result = await progressionJob(session, account, route + ':' + payload.token, '手动买竞技场挑战券',
+          (client, enabled) => buyArenaTicket(client, protocol, {
+            ledger: usageFor(session), enabled, token: payload.token, price: payload.price,
+            getSettings: () => settingsView(session).settings, getConfig: loadConfigSafe,
+          }));
+        emit(session, result.confirmed ? 'info' : 'warn', result.message);
+        json(result);
         return;
       }
       if (route === 'GET /api/tasks') {
@@ -2727,7 +2926,16 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       }
       if(route==='GET /api/guild/leader' || route==='POST /api/guild/leader'){
         const {session}=scoped_(parsed), leader=leaderFor(session);
-        if(!leader)throw Error('请连接已加入联盟的角色并恢复托管');
+        if(!leader){
+          const status=accountStatus(session);
+          const reason = status.paused ? '账号已暂停，请先恢复托管' :
+            status.connectionIssue || (status.state==='REJECTED' ? '游戏服务器拒绝登录，请在账号页重新验证' :
+            !status.connected ? '游戏连接已断开，请先连接当前账号' :
+            session.productionSyncRequired ? '正在等待托管数据同步' :
+            !session.player ? '游戏角色数据尚未就绪' : '尚未确认本号的联盟身份，请核对联盟成员身份后刷新');
+          if(req.method==='GET'){json({available:false,connected:status.connected,reason});return;}
+          throw Error(reason);
+        }
         if(req.method==='GET'){
           if(!leader.service.ready || parsed.searchParams.get('refresh')==='1')await readJob(session,()=>leader.service.refresh());
           json(leader.view());return;
@@ -2900,7 +3108,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const { account, session } = scoped_(parsed);
         json(await progressionJob(session, account, route + ':' + payload.token, '完成单项日常', async (client, enabled) => {
           const result = await runDailySingle(client, protocol, { state: session.dailySingle, token: payload.token, paid: payload.paid === true,
-            config: loadConfigSafe(), player: session.player, settings: session.preferences, guard: actionGuard(session, client), enabled });
+            config: loadConfigSafe(), player: session.player, settings: session.preferences, guard: actionGuard(session, client), enabled,
+            allowAction: action => action.request !== 'ArenaChallengeRequest' || !session.preferences?.arena?.rush });
           emit(session, result.ok ? 'info' : 'warn', result.label);
           return result;
         }));
@@ -2918,6 +3127,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const results = await runDailies(instance, protocol, survey, {
           allowMutate: true,
           allowPaid: payload.paid === true,
+          allowAction: id => id !== 1005 || !session.preferences?.arena?.rush,
           settings: session.preferences, beforeAction: guard.before, afterAction: guard.after, cancelAction: guard.cancel,
           onStep: (entry) => {
             if (entry.skipped) emit(session, 'warn', `日常「${entry.title}」跳过：${entry.reason}`);
@@ -3116,7 +3326,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           session.loop.tasks = tasks;
         }
         if (session.client && payload.enabled) rewardSchedule(session.client).clearTask(task.key);
-        if (!Object.values(session.loop.tasks).some(Boolean) && !hasExtraWork(session.preferences) && !(session.preferences?.radar?.runEnabled !== false && session.preferences?.radar?.enabled) && !session.preferences?.worldBoss?.enabled && !treasureAutomationEnabled(session.preferences) && !antiqueEnabled(session.preferences)) stopLoop(session, '全部自动项目已暂停');
+        if (!Object.values(session.loop.tasks).some(Boolean) && !hasExtraWork(session.preferences) && !(session.preferences?.radar?.runEnabled !== false && session.preferences?.radar?.enabled) && !session.preferences?.worldBoss?.enabled && !bossPresetPending(usageFor(session), session.player) && !treasureAutomationEnabled(session.preferences) && !antiqueEnabled(session.preferences)) stopLoop(session, '全部自动项目已暂停');
         emit(session, 'info', task.label + (payload.enabled ? nativePreferenceEnabled(session.preferences, task.key) ? '已启用' : '已保存为开启，当前分组总开关仍暂停此动作' : '已暂停'));
         json(loopView(session));
         return;
@@ -3160,7 +3370,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const everySeconds = options.everySeconds ?? current.settings.loop.everySeconds;
     if (!Number.isSafeInteger(rounds) || rounds < 0 || rounds > 100000) throw new Error('轮数必须是 0–100000 的整数');
     if (!Number.isSafeInteger(everySeconds) || everySeconds < 1 || everySeconds > 86400) throw new Error('间隔秒数需要为 1–86400 的整数');
-    if (!Object.values(loop.tasks).some(Boolean) && !hasExtraWork(session.preferences) && !(session.preferences?.radar?.runEnabled !== false && session.preferences?.radar?.enabled) && !session.preferences?.worldBoss?.enabled && !treasureAutomationEnabled(session.preferences) && !cityWarEnabled(session.preferences) && !forgeEnabled(session.preferences) && !antiqueEnabled(session.preferences)) throw new Error('请至少启用一个自动项目');
+    if (!Object.values(loop.tasks).some(Boolean) && !current.settings.league.autoClimb && !hasExtraWork(session.preferences) && !(session.preferences?.radar?.runEnabled !== false && session.preferences?.radar?.enabled) && !session.preferences?.worldBoss?.enabled && !bossPresetPending(usageFor(session), session.player) && !treasureAutomationEnabled(session.preferences) && !cityWarEnabled(session.preferences) && !forgeEnabled(session.preferences) && !antiqueEnabled(session.preferences)) throw new Error('请至少启用一个自动项目');
     // Persist only continuous runs for restart. Reserve this account before login awaits.
     if (current.revision && (current.settings.loop.rounds !== rounds || current.settings.loop.everySeconds !== everySeconds)) {
       const next = structuredClone(current.settings);
@@ -3217,6 +3427,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           getFishingGoldReserve: () => loop.fishingGoldReserve,
           getCompassSpinCount: () => loop.compassSpinCount,
           onGuildLeaderCheckpoint: () => session.leader?.checkpoint(),
+          getLeagueSettings: () => session.preferences?.league ?? current.settings.league,
           isStageBusy: () => session.stages.view().running,
           isTrialBusy: id => session.trials.get(id)?.view().running === true,
           isPirateBusy: () => session.pirateAdvance.view().running,
@@ -3366,6 +3577,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const treasureReward = observedReward && observedReward.day === displayUsage.day ? observedReward.text : '今日奖励未同步';
     return {
       runVersion: RUN_VERSION,
+      bossPreset: bossPresetStatus(usageFor(session), session.player),
       fleetMaintenance:{...(loop.fleetMaintenance??{rows:[],reason:'等待首次检查'}),enabled:loop.running&&!!session.client?.connected&&fleetMaintenanceEnabled(settingsView(session).settings)},
       singleTasks: {pirate:session.pirateAdvance.view(), stages:session.stages?.view?.(), mutual:session.mutualAid?.view?.()},
       challenges: { mainline: loop.challengeRun?.mainline ?? {}, trials: loop.challengeRun?.trials ?? {}, pirate: loop.challengeRun?.pirate?.state ?? {} },

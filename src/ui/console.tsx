@@ -5,6 +5,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from "./card"
 import { Input } from "./input"
 import { Switch } from "./switch"
 import { HelpTip } from "./help-tip"
+import { LeaguePanel } from "./league"
 
 type AutoTask = { key: string; label: string; group: string; help?: string; idleGroup?: string; configTarget?: string; idleLabel?: string }
 
@@ -62,6 +63,37 @@ export function action(id: string, label: string, variant: React.ComponentProps<
 export function stagePanel() {
   return renderToStaticMarkup(
     <div className="grid gap-3">
+    <Card>
+      <CardHeader>
+        <CardTitle className="title-with-help">竞技场<HelpTip title="竞技场">北京时间 23:40 起使用已有挑战券冲榜，有券就打。同一个高位对手确认三次战败后换人。23:55 后无合适对手时扫荡余券，23:58 停止发起新战斗。</HelpTip></CardTitle>
+        <CardAction className="self-center"><Button id="arena-refresh" variant="outline" size="sm">刷新状态</Button></CardAction>
+      </CardHeader>
+      <CardContent>
+        <dl className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div><dt className="dim">当前名次</dt><dd id="arena-rank" className="font-semibold">—</dd></div>
+          <div><dt className="dim">挑战券</dt><dd id="arena-tickets" className="font-semibold">—</dd></div>
+          <div><dt className="dim">冲榜前名次</dt><dd id="arena-before" className="font-semibold">—</dd></div>
+          <div><dt className="dim">今日冲榜耗券</dt><dd id="arena-spent" className="font-semibold">—</dd></div>
+        </dl>
+        <div className="bar">
+          <label htmlFor="arena-daily">日常挑战</label><Switch id="arena-daily" disabled />
+          <label htmlFor="arena-rush">结算冲榜</label><Switch id="arena-rush" disabled />
+          <a href="#config-group-arena">设置对手战力上限</a>
+          <Button id="arena-buy" variant="outline" size="sm" disabled>购买 1 张挑战券</Button>
+        </div>
+        <p id="arena-state" className="dim" role="status">尚未同步</p>
+        <p id="arena-last-result" className="dim" hidden />
+        <p id="arena-purchase-status" className="dim" role="status" hidden />
+      </CardContent>
+    </Card>
+    <LeaguePanel />
+    <Card>
+      <CardHeader>
+        <CardTitle className="title-with-help">远征<HelpTip title="远征">开局从已拥有的英雄里选满 10 人。每次执行一关，按预案调配本轮英雄和仓库的装备，再布阵、挑战、核对结果和选择增益。</HelpTip></CardTitle>
+        <CardAction className="self-center"><Button id="expedition-refresh" variant="outline" size="sm">刷新远征</Button></CardAction>
+      </CardHeader>
+      <CardContent><div id="expedition-view" className="progression-view expedition-view" /></CardContent>
+    </Card>
     <Card>
       <CardHeader>
         <CardTitle className="title-with-help">主线 / 闯关<HelpTip title="主线 / 闯关">点击开始后连续挑战，每场间隔5秒，同一关连续战败达到本页设置后停止，通关清零。这里的手动参数独立于挂机配置，不会开启每轮挂机。</HelpTip><span id="stage-view" className="heading-status" role="status" aria-live="polite">未同步</span></CardTitle>

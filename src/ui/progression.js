@@ -1,6 +1,7 @@
 // Loaded into the console page alongside its shared account, table and log helpers.
 const progressionViews = [
   { id:'guild-tech',tab:'guild',path:'/api/guild/tech',render:renderGuildTech },
+  { id: 'expedition', tab: 'stages', path: '/api/expedition', render: renderExpedition },
   { id: 'trial', tab: 'stages', path: '/api/trials', render: renderTrialProgress },
   { id: 'equipment', tab: 'heroes', path: '/api/equipment', render: renderEquipment },
   { id: 'crafting', tab: 'heroes', path: '/api/equipment/crafting', render: renderCrafting },
@@ -57,11 +58,11 @@ async function refreshProgression(only) {
         if(focused)[...box.querySelectorAll('[aria-label]')].find(e=>e.getAttribute('aria-label')===focused)?.focus({preventScroll:true});
       }
       box.progressSnapshot=signature;
-    }catch(error){if(valid()){reportError(error);if(!box.progressSnapshot)box.textContent='读取失败，详情见运行日志';}}
+    }catch(error){if(valid()){reportError(error);if(view.id==='expedition') { clear(box); delete box.progressSnapshot; box.textContent='读取失败：'+error.message; } else if(!box.progressSnapshot)box.textContent='读取失败，详情见运行日志';}}
     finally{if(valid())box.removeAttribute('aria-busy');}
   }));
 }
-for(const id of ['trial','guild','guild-tech','equipment','crafting','lineup'])$(id+'-refresh').onclick=()=>refreshProgression(id);
+for(const id of ['expedition','trial','guild','guild-tech','equipment','crafting','lineup'])$(id+'-refresh').onclick=()=>refreshProgression(id);
 
 function progressionAction(label, path, payload, account, reason, group) {
   const key = JSON.stringify(group ? [account, group] : [account, path, payload]);

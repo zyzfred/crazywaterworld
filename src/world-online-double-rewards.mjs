@@ -1,3 +1,4 @@
+import { guildChatChannel } from './guild-chat-channel.mjs';
 import { automationWireId, exactAutomationId } from './automation-policy.mjs';
 import { toNumber } from './client.mjs';
 import { claimWorldOnlineReward, readWorldOnlineReward, worldOnlineRewardKey } from './world-online-rewards.mjs';
@@ -24,10 +25,10 @@ function rewardMultiplier(config, stage, received) {
 export async function runWorldOnlineDoubleReward(client, protocol, config, player, { ledger, enabled, code = '1', scheduler }) {
   const world = exactAutomationId(player?.worldId), owner = exactAutomationId(player?.playerId), guild = exactAutomationId(player?.guildId);
   const roles = protocol?.GuildMemberTitle;
-  const channelType = protocol?.ChatChannelType?.CHAT_GUILD, textType = protocol?.ChatContentType?.TEXT;
+  const channel = guildChatChannel(protocol), textType = protocol?.ChatContentType?.TEXT;
   if (!enabled() || active.has(client)) return wait('城战奖励加倍已暂停或正在检查');
   if (!world || !owner || !guild || BigInt(guild) % 1000n === 0n) return wait('当前联盟或角色未确认');
-  if (!ledger || !roles || !channelType || !textType || !protocol?.SendChatRequest || !protocol?.GuildMemberRequest ||
+  if (!ledger || !roles || !channel || !textType || !protocol?.SendChatRequest || !protocol?.GuildMemberRequest ||
       !protocol?.ChangeGuildMemberTitleRequest || !protocol?.GotWorldOnlineRwdRequest) return wait('奖励加倍所需协议或任务账本未确认');
   const stillEnabled = () => enabled() && client.connected && exactAutomationId(player.worldId) === world &&
     exactAutomationId(player.playerId) === owner && exactAutomationId(player.guildId) === guild;
@@ -147,7 +148,7 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
     }
     defer(job.lastChatAt + resendSeconds);
     try {
-      await client.sendWatch('SendChatRequest', { channel: { type: channelType }, content: { type: textType, text: code, attachment: {} } }, { window: 600 });
+      await client.sendWatch('SendChatRequest', { channel, content: { type: textType, text: code, attachment: {} } }, { window: 600 });
       return { title: `第 ${job.stage} 档可领，已提交联盟暗号并等待副盟主`, ok: true };
     } catch (error) {
       const rejected = requestRejected(error, 'SendChatRequest');

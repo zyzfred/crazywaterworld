@@ -62,6 +62,16 @@ try {
     f.state.positions[5000][0].player.rewardTimes = 1; await run(f, s, ledger); assert.equal(f.client.writes.length, 1); assert.equal(f.client.writes[0].name, 'ChipMineRetreatRequest');
     await run(f, s, ledger); assert.equal(f.client.writes.length, 1);
   });
+  await test('定向备战撤回仅处理阻塞阵容的指定舰队', async () => {
+    const f = siliconFixture(), s = siliconSettings(), ledger = usage(f);
+    f.occupy('1远征船', 5000, 0, 1);
+    f.occupy('2远征船', 5000, 1, 1);
+    await run(f, s, ledger, { retreatOnly: true, retreatFleetIds: ['1远征船'] });
+    assert.deepEqual(f.client.writes.map(row => [row.name, row.body.fleetId]), [['ChipMineRetreatRequest', '1远征船']]);
+    assert.equal(f.state.fleets[1].state, 5);
+    await run(f, s, ledger, { retreatOnly: true, retreatFleetIds: [] });
+    assert.equal(f.client.writes.length, 1);
+  });
   await test('三日服务器奖励上限无视自定0无限，依旧停止并撤回', async () => {
     const f = siliconFixture(), s = siliconSettings(), ledger = usage(f); f.state.reward.myRewardTimes = 100; f.occupy('1远征船', 5000, 0, 1);
     await run(f, s, ledger); assert.deepEqual(f.client.writes.map(row => row.name), ['ChipMineRetreatRequest']);

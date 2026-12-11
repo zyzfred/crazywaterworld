@@ -35,7 +35,7 @@ function fixture(saved) {
   s.chat('SCChatReceive',msg('11',2,'副盟提名 15 16'));await s.step();
   assert.deepEqual(writes,[['15',4],['16',4]]);
   s.chat('SCChatReceive',msg('17',3));await s.step();assert.equal(s.view().seats.filter(x=>x.id).length,4);
-  time.ms+=60000;await s.step();assert.deepEqual(writes.slice(-4).map(x=>x[1]),[2,2,2,2]);
+  time.ms+=60000;await s.step();assert.deepEqual(writes.filter(([,title])=>title===2),[['15',2],['16',2],['17',2]]);assert.equal(roles.get('11'),4);
   await assert.rejects(cmd('batch',{ids:['12','12']}));await assert.rejects(cmd('batch',{ids:['12','13','14','15','16']}));
   await assert.rejects(cmd('transfer',{id:'10'}));await cmd('transfer',{id:'20'});assert.equal(roles.get('20'),5);
   assert.equal(s.view().enabled,false);await assert.rejects(cmd('enable',{value:true}));
@@ -85,4 +85,49 @@ function fixture(saved) {
   allowed=false;client.readGate=null;release();await assert.rejects(call,e=>e.notSent===true);assert.equal(sent,false);
 }
 
+{
+  const writes=[];
+  const legacy=leaderActions({sendWatch:(...args)=>writes.push(args)}, {ChatChannel:{CHAT_GUILD:2},ChatContentType:{TEXT:1}});
+  await legacy.nominate('领奖',()=>true);
+  assert.equal(writes[0][1].channel,2);
+  const {s,roles,enable,settings,msg}=fixture();
+  await enable();await settings();
+  const guild=msg('12',1), world=msg('13',2);
+  guild.channel=2;world.channel=1;
+  s.chat('SCBatchChatReceive',{messages:[world,guild]});await s.step();
+  assert.equal(roles.get('12'),4);assert.equal(roles.get('13'),2);
+}
+
+// Legacy leases could have been created simply by opening management.
+{
+  const legacy={...newLeaderState(),enabled:true,leases:{11:1,12:1,13:1,14:1},pending:{11:{to:4,at:1}}};
+  delete legacy.rotationDeadlines;
+  const {s,roles,writes,cmd,time}=fixture(legacy);
+  for(const id of ['11','12','13','14'])roles.set(id,4);
+  s.authorityChanged(5);await s.refresh();await s.step();time.ms+=120000;await s.step();
+  assert.deepEqual(writes,[]);assert(s.view().seats.every(seat=>seat.deadline==null));
+  await cmd('commander',{id:'11'});await cmd('commander',{id:''});await s.step();
+  time.ms+=60000;await s.step();assert.deepEqual(writes,[]);
+}
+{
+  const {s,roles,writes,cmd,time,enable}=fixture();
+  for(const id of ['11','12','13','14'])roles.set(id,4);
+  await enable();await cmd('commander',{id:'11'});await cmd('batch',{ids:['15']});time.ms+=120000;await s.step();
+  assert.deepEqual(writes,[]);
+  const demote=(ids,overrides={})=>cmd('demoteBatch',{ids,confirm:true,demotionRevision:s.view().demotionRevision,...overrides});
+  await assert.rejects(demote(['11']));await assert.rejects(demote(['12','99']));
+  await assert.rejects(demote(['12'],{confirm:false}));assert.deepEqual(writes,[]);
+  const initial=s.view().demotionRevision;
+  await demote(['12','13','14']);assert.deepEqual(writes,[['12',2],['13',2],['14',2]]);
+  await assert.rejects(demote(['11'],{commanderId:'11',demotionRevision:initial}));
+  await s.step();assert.equal(roles.get('15'),4);assert.equal(roles.get('11'),4);
+  await demote(['11'],{commanderId:'11'});await s.step();assert.equal(roles.get('11'),2);assert.equal(s.view().commander,null);
+}
+{
+  const {s,cmd,roles,writes,f,enable,state}=fixture();roles.set('11',4);roles.set('12',4);await enable();f.silent=true;
+  await cmd('demoteBatch',{ids:['11','12'],demotionRevision:0,confirm:true});await s.step();
+  assert.deepEqual(writes,[['11',2]]);assert.equal(roles.get('12'),4);
+  const restored=fixture(structuredClone(state));restored.roles.set('11',4);restored.roles.set('12',4);
+  restored.time.ms+=120000;await restored.s.step();assert.deepEqual(restored.writes,[]);
+}
 console.log('盟主轮换专项通过（独立时限、四席 FIFO、放权、暗号、提名、转让、未知结果恢复、精确 ID 与 R2 分页）');

@@ -5,6 +5,10 @@ import { chrome, journal, dialogs, templates, giftCodesPage, overviewPage, manua
 const componentCss = readFileSync(new URL('./ui/dist/theme.css', import.meta.url), 'utf8');
 const consoleCss = readFileSync(new URL('./console.css', import.meta.url), 'utf8');
 const guildLeaderScript = readFileSync(new URL('./ui/guild-leader.js', import.meta.url), 'utf8');
+const leagueBoardScript = readFileSync(new URL('./ui/league-board.js', import.meta.url), 'utf8');
+const formationGearScript = readFileSync(new URL('./ui/formation-gear.js', import.meta.url), 'utf8');
+const leagueScript = readFileSync(new URL('./ui/league.js', import.meta.url), 'utf8');
+const expeditionScript = readFileSync(new URL('./ui/expedition.js', import.meta.url), 'utf8');
 const progressionScript = readFileSync(new URL('./ui/progression.js', import.meta.url), 'utf8');
 const settingsScript = readFileSync(new URL('./settings-ui.js', import.meta.url), 'utf8');
 const activitiesScript = readFileSync(new URL('./ui/activities.js', import.meta.url), 'utf8');
@@ -429,7 +433,7 @@ function subscribe() {
     if (account !== current) return;
     const entry = JSON.parse(event.data);
     appendLog(entry);
-    if ((entry.extra?.pauseChanged || entry.extra?.loginBlocked) && entry.account === current) void loadAccounts(false);
+    if ((entry.extra?.pauseChanged || entry.extra?.loginBlocked || (entry.extra?.connectionChanged && Date.now()-entry.t<5000)) && entry.account === current) void loadAccounts(false);
     if (entry.extra?.worldUpdated && entry.account === current && Date.now() - entry.t < 10_000) refreshManualWorld();
   };
 }
@@ -496,6 +500,7 @@ async function loadAccounts(reload) {
   snapshot = accounts.find(a => a.id === current)?.status ?? {};
   renderAccountSelect();
   if (previous !== current || reload) refreshProgression();
+  if (previous !== current) { void refreshArena(); leaguePanel.accountChanged(); }
   if (previous !== current) refreshManualWorld();
   if (previous !== current) {configAccountChanged();giftAccountChanged();loginSettingsAccountChanged();}
   if (reload) {
@@ -515,6 +520,8 @@ function selectLoadedAccount(next) {
   refreshManualWorld();
   refreshActivities();
   refreshStages();
+  void refreshArena();
+  leaguePanel.accountChanged();
   refreshLoop();
   subscribe();
   refreshOverview();
@@ -652,6 +659,92 @@ const HERO_STATUS = { ready: '可做', done: '已完成', blocked: '不可做' }
 
 let stageVersion = 0;
 let stageAccount = null;
+let arenaPanelVersion = 0;
+let arenaPanelData = null;
+let arenaPanelOwner = null;
+const arenaPurchaseAccounts = new Set();
+const arenaControlAccounts = new Set();
+function renderArena(data) {
+  if (arenaPanelOwner !== current) $('arena-purchase-status').hidden = true;
+  arenaPanelData = data;
+  arenaPanelOwner = current;
+  const formatRank = rank => rank == null ? '—' : '第 ' + rank + ' 名';
+  $('arena-rank').textContent = formatRank(data.rank);
+  $('arena-before').textContent = formatRank(data.beforeRank);
+  $('arena-tickets').textContent = data.tickets == null ? '—' : data.tickets + ' 张';
+  $('arena-spent').textContent = data.spent ?? '—';
+  const final = data.latestFinal;
+  $('arena-last-result').hidden = !final;
+  $('arena-last-result').textContent = final ? '最近锁榜记录 · 第 ' + final.beforeRank + ' 名 → 第 ' + final.rank
+    + ' 名 · 已确认用券 ' + final.spent + ' 张' + (final.pending ? ' · 有场次待确认' : '') : '';
+  for (const [id, checked] of [['arena-daily', data.daily], ['arena-rush', data.rush]]) {
+    setTaskSwitch($(id), checked === true);
+    $(id).disabled = data.revision == null || arenaControlAccounts.has(current);
+  }
+  $('arena-buy').textContent = data.purchasePending ? '核对购券' : '购买 1 张挑战券' + (data.buyPrice ? ' · ' + data.buyPrice + ' 钻石' : '');
+  $('arena-buy').disabled = arenaPurchaseAccounts.has(current) || data.tickets == null || !data.buyPrice;
+  $('arena-state').textContent = data.revision == null ? data.reason
+    : !data.gatesOpen ? '日常总开关已关闭，请在挂机 → 日常与活动中开启'
+    : data.rush && !data.running ? '冲榜已开启，请在挂机页开始挂机'
+    : data.rush ? data.reason
+    : (data.daily ? '日常挑战已开启' : '竞技场自动操作已关闭') + ' · 对手战力上限 ' + data.maxPowerPercent + '%';
+}
+async function refreshArena() {
+  if ($('tab-stages').classList.contains('hidden')) return;
+  const version = ++arenaPanelVersion, account = current;
+  $('arena-refresh').disabled = true;
+  if (arenaPanelOwner !== account || !arenaPanelData) renderArena({ reason: account ? '正在读取竞技场' : '请先选择账号' });
+  try {
+    if (!account) return;
+    const data = await call('/api/arena');
+    if (current === account && version === arenaPanelVersion) renderArena(data);
+  } catch (error) {
+    if (current === account && version === arenaPanelVersion) renderArena({ reason: error.message });
+  } finally {
+    if (version === arenaPanelVersion) $('arena-refresh').disabled = !account;
+  }
+}
+$('arena-refresh').onclick = refreshArena;
+$('arena-buy').onclick = async () => {
+  const data = arenaPanelData, account = current;
+  if (!account || arenaPanelOwner !== account || arenaPurchaseAccounts.has(account) || data?.tickets == null || !data.buyPrice) return;
+  arenaPurchaseAccounts.add(account);
+  $('arena-buy').disabled = true;
+  const status = $('arena-purchase-status');
+  status.hidden = false;
+  status.textContent = data.purchasePending ? '正在核对上次购券' : '正在购买 1 张挑战券';
+  try {
+    const result = await call('/api/arena/ticket', { method: 'POST', body: JSON.stringify({
+      confirm: true, token: crypto.randomUUID(), price: data.buyPrice,
+    }) });
+    if (current === account) {
+      status.textContent = result.message;
+      if (result.tickets != null) $('arena-tickets').textContent = result.tickets + ' 张';
+    }
+  } catch (error) {
+    if (current === account) status.textContent = error.message;
+  } finally {
+    arenaPurchaseAccounts.delete(account);
+    if (current === account) await refreshArena();
+  }
+};
+for (const [id, key, field] of [['arena-daily', 'schedule.arena', 'daily'], ['arena-rush', 'arena.rush', 'rush']]) {
+  $(id).onclick = async () => {
+    const data = arenaPanelData, account = current;
+    if (!account || arenaPanelOwner !== account || data?.revision == null || arenaControlAccounts.has(account)) return;
+    arenaControlAccounts.add(account);
+    $('arena-daily').disabled = $('arena-rush').disabled = $('arena-refresh').disabled = true;
+    try {
+      await call('/api/loop/control', { method: 'POST', body: JSON.stringify({
+        confirm: true, key, enabled: !data[field], revision: data.revision,
+      }) });
+    } catch { /* call displays the error; reload possibly changed settings. */ }
+    finally {
+      arenaControlAccounts.delete(account);
+      if (current === account) await refreshArena();
+    }
+  };
+}
 function stagePreferences() {
   return { maxFailures: Number($('stage-failures').value) };
 }
@@ -836,7 +929,12 @@ function renderLoop(data) {
     input.closest('.task-setting').dataset.blocked=String(task?.enabled&&!!task?.blockedBy?.length);
     input.title=task?.blockedBy?.length?'需先开启：'+task.blockedBy.join('、'):'';
     const note=input.closest('.task-setting').querySelector('[data-module-note]');
-    if(note){note.textContent=task?.configurationNote||(task?.enabled&&task?.blockedBy?.length?'需先开启：'+task.blockedBy.join('、'):'');note.hidden=!note.textContent;}
+    if(note){
+      const bossRun = input.dataset.autoTask === 'worldBoss.enabled' ? data.bossPreset : null;
+      note.textContent = bossRun ? bossRun.text + (bossRun.damage == null ? '' : ' · 本场伤害 ' + Number(bossRun.damage).toLocaleString('zh-CN'))
+        : task?.configurationNote || (task?.enabled && task?.blockedBy?.length ? '需先开启：' + task.blockedBy.join('、') : '');
+      note.hidden = !note.textContent;
+    }
     input.disabled = !task;
   }
   if (loopAccount !== current || data.running) {
@@ -1798,7 +1896,11 @@ $('cap-stop').onclick = async () => {
 ${phoneLoginScript}
 
 // ---- 启动 ------------------------------------------------------------------
+${expeditionScript}
 ${progressionScript}
+${leagueBoardScript}
+${formationGearScript}
+${leagueScript}
 ${guildLeaderScript}
 ${helpTipsScript}
 ${mapMotionPosition.toString()}
@@ -1938,7 +2040,7 @@ function activateConsolePage(button, resource = selectedResource) {
     if (button.dataset.tab === 'login-settings') void loginSettingsLoad();
     if(target==='giftcodes')void refreshGiftCodes();
     if (target === 'activities') refreshActivities();
-    if (button.dataset.tab === 'stages') refreshStages();
+    if (button.dataset.tab === 'stages') { refreshStages(); void refreshArena(); leaguePanel.open(); }
 }
 document.querySelectorAll('#tabs button').forEach(button => { button.onclick = () => activateConsolePage(button); });
 for(const link of document.querySelectorAll('a[href^="#config-group-"]'))link.onclick=event=>{if(location.hash===link.getAttribute('href')){event.preventDefault();activateConsolePage(document.querySelector('#tabs [data-tab="settings"]'));configApplyHash();}};

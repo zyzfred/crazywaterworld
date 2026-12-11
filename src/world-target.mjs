@@ -6,6 +6,7 @@ import {inspectHunt} from './pirates.mjs';
 import {selectPirateAdvance} from './pirate-advance.mjs';
 import {fleetRecordReason,dispatchReservationReason,fleetDispatchView} from './fleet-availability.mjs';
 import {readWorldBoss} from './world-boss.mjs';
+import { bossPresetWindow, previewBossPreset } from './world-boss-preset.mjs';
 import {exactAutomationId} from './automation-policy.mjs';
 
 // 目标详情仅使用已保存设置和局部快照；不写预留、设置或用量。
@@ -23,7 +24,15 @@ export async function readWorldTarget(client,protocol,config,player,settings,led
   view.fleets=fleetDispatchView(client,settings,ledger,own.fleets??[],exactAutomationId(player.worldId)).filter(f=>'fleet-'+f.buildingId===key).map(f=>({name:f.buildingId,reason:[f.reason,...f.reserved.map(r=>'预留给'+r),'允许任务顺序：'+(f.intents.map(i=>i.label+(i.key==='cityWar'?'（'+((settings.cityWar.defenceFleetIds??[]).includes(f.buildingId)?'防守':'进攻')+'）':'')).join(' → ')||'无'),'当前目标格：'+(f.targetGrid??'主城')].filter(Boolean).join('；')}));return view;
  }
  if(layer==='boss'){
-  const state=await readWorldBoss(client,config,player,settings,ledger,{cityReservedFleetIds:reserved});view.fuel=state.fuel;view.cost=state.cost;view.fleets=state.fleets.map(f=>({name:f.buildingId,reason:reserved.includes(f.buildingId)?'城战时段预留':f.reason}));view.notes.push(state.reason||'今日首战尚未派遣');if(!settings.worldBoss.enabled)view.notes.push('世界Boss自动首战未开启');return view;
+  const options={cityReservedFleetIds:reserved};
+  const planned=settings.worldBoss.usePreset?await previewBossPreset(client,config,player,settings,ledger,options):null;
+  const state=planned?.state??await readWorldBoss(client,config,player,settings,ledger,options);
+  view.fuel=state.fuel;view.cost=state.cost;
+  view.fleets=state.fleets.map(f=>({name:f.buildingId,reason:reserved.includes(f.buildingId)?'城战时段预留':f.reason}));
+  view.notes.push(planned?.reason||state.reason||(planned?.fleet ? '候选出战舰队：'+planned.fleet : '今日首战尚未派遣'));
+  if(!settings.worldBoss.enabled)view.notes.push('世界Boss自动首战未开启');
+  if(planned&&!bossPresetWindow(Date.now()+(client.serverClockOffsetMs||0),settings.worldBoss).active)view.notes.push('当前不在北京时间备战时段');
+  return view;
  }
  if(layer==='pirates'){
   const state=await inspectHunt(client,config,player),target=state.view.targets.find(t=>'pirate-'+String(t.uid)===key);

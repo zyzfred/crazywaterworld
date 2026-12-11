@@ -18,7 +18,11 @@ async function ok(body){const r=await query(body);assert.equal(r.status,200,JSON
 const names=['盟主','海鸥','青屿','白帆','星河','云舟','远岸','逐浪'];
 const roles=new Map(names.map((n,i)=>[String(10+i),i===0?5:2])),writes=[];
 try{
-  assert.notEqual((await query()).status,200);
+  const offline=await ok();
+  assert.equal(offline.available,false);
+  assert.equal(offline.connected,false);
+  assert.match(offline.reason,/连接/);
+  assert.notEqual((await query({action:'enable',value:true})).status,200);
   const session=app.sessions.get('fixture'),client=new EventEmitter();client.connected=true;client.stop=()=>{client.connected=false;client.emit('close');};
   client.request=async name=>{
     if(name==='GuildInfoRequest')return {guild:{guildId:101,name:'潮汐联盟',president:{playerId:[...roles].find(([,t])=>t===5)?.[0],nickname:'现任盟主'}},myTitle:roles.get('10')};
@@ -31,6 +35,15 @@ try{
   assert.equal((await ok()).enabled,false);
   assert.notEqual((await query({action:'enable',value:true,confirm:false})).status,200);
   assert.notEqual((await query({action:'enable',value:true,scope:'8.10.102'})).status,200);
+  roles.set('17',4);
+  const manual={action:'demoteBatch',ids:['17'],demotionRevision:0};
+  assert.notEqual((await query({...manual,confirm:false})).status,200);
+  assert.equal(roles.get('17'),4);
+  const done=await ok(manual);assert.equal(roles.get('17'),2);
+  assert.match(done.message,/已确认 1 名副盟主降至 R2/);
+  roles.set('17',4);
+  assert.notEqual((await query(manual)).status,200);assert.equal(roles.get('17'),4);
+  roles.set('17',2);
   await ok({action:'enable',value:true});await ok({action:'commander',id:'11'});
   await ok({action:'settings',code:'1',distribute:true,nominations:true});
   const deadline=async predicate=>{for(let i=0;i<240 && !predicate();i++)await wait(25);assert(predicate());};
@@ -49,6 +62,7 @@ try{
   assert.notEqual((await query({action:'batch',ids:['17'],originRole:5})).status,200);
   await ok({action:'batch',ids:['17'],originRole:4});assert.equal(writes.at(-1)[0],'SendChatRequest');
   assert.equal(roles.get('17'),2);assert.notEqual((await query({action:'transfer',id:'17'})).status,200);
+  assert.notEqual((await query({action:'demoteBatch',ids:['10'],demotionRevision:1})).status,200);
   const before=writes.length;
   const appView=await ok({action:'apply',text:'请转让盟主',previousRound:null});
   assert.equal(appView.application.status,'waiting');

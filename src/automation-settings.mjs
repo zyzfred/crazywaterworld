@@ -1,3 +1,4 @@
+import { normalizeBossPreset } from './world-boss-loadout.mjs';
 import { automationControlFields, automationControls, idleControlFields } from './automation-controls.mjs';
 import path from 'node:path';
 import { atomicJson, readJson, withFileLock } from './json-store.mjs';
@@ -54,12 +55,14 @@ export const DEFAULT_SETTINGS = {
   gold: { enabled: false, times: 3 },
   heroes: { enabled: true, level: true, star: true, skill: true, heroIds: [], universal: true, keepExp: 0, targetLevel: 0, targetStar: 0 },
   dailies: { enabled: true, claimTasks: true, claimDailyChest: true, claimWeeklyChest: true, claimGift: true },
+  arena: { rush: false, maxPowerPercent: 100 },
+  league: { autoClimb: true, mode: 'off', startTime: '22:00' },
   tasks: { main: true, branch: true, achievements: true },
   progression: { enabled: true, mainline: false, trials: false, raidIds: ['1','2','3'], maxFailures: 3 },
   trials: { paid: false, ads: false, raidIds: ['1','2','3'], paidPerRaidLimit: 1, dailyDiamondBudget: 450, maxSingleCost: 50 },
   fleetDispatch: { priority: ['cityWar','pirateHunt','worldBoss','follow','treasure','radar','silicon'] },
   fleetStation: { enabled: false },
-  worldBoss: { enabled: false, fleetIds: [], minDurabilityPercent: 80, petrolReserve: 0 },
+  worldBoss: { enabled: false, fleetIds: [], minDurabilityPercent: 80, petrolReserve: 0, usePreset: false, presetStart: '21:00', presetEnd: '21:30', preset: null },
   radar: { runEnabled:true, enabled:false, fleetIds:[], types:['pirate','collect','refugee','spy','fixed'], allowMaterials:false, minDurabilityPercent:80, petrolReserve:1000, dailyPetrolLimit:10000, checkEverySeconds:30 },
   pirateSweep: { type: '1' },
   pirateHunt: { enabled: false, maxFailures: 3, fleetIds: [], types: [], maxLevel: 0, minDurabilityPercent: 80, petrolReserve: 0, fuelBudget: 10000, checkEverySeconds: 15 },
@@ -103,10 +106,14 @@ const constraints = {
   'merchant.upgradeMinReturnPercent': int(10000, 100), 'merchant.upgradeMaxLevel': int(5, 1), 'merchant.upgradeDailyDiamondLimit': int(100000),
   'ads.waitSeconds':int(120,5),
   'fleetDispatch.priority': {...strings(7),values:['cityWar','pirateHunt','worldBoss','follow','treasure','radar','silicon']},
+  'worldBoss.presetStart': { kind: 'time' }, 'worldBoss.presetEnd': { kind: 'time' }, 'worldBoss.preset': { kind: 'bossPreset' },
   'worldBoss.fleetIds': strings(10), 'worldBoss.minDurabilityPercent': int(100), 'worldBoss.petrolReserve': int(),
   'events.otherOption': int(2,1), 'radar.fleetIds': strings(10), 'radar.types': {...strings(5),values:['pirate','collect','refugee','spy','fixed']},
   'radar.minDurabilityPercent':int(100), 'radar.petrolReserve':int(), 'radar.dailyPetrolLimit':int(), 'radar.checkEverySeconds':int(300,10),
   'loop.rounds': int(100000), 'loop.everySeconds': int(86400, 1),
+  'arena.maxPowerPercent': int(300, 1),
+  'league.mode': { kind: 'choice', values: ['off', 'promote', 'hold', 'drop'] },
+  'league.startTime': { kind: 'time' },
   'building.keepBlueprints': int(), 'building.maxBuilds': int(100), 'building.maxUpgrades': int(100),
   'building.disabledTypes': strings(), 'factory.disabledTypes': strings(), 'factory.keepStock': int(100000), 'factory.checkEverySeconds': int(300, 1),
   'factory.demandPriority': { ...strings(12), values: DEMAND_SOURCES.map(([id]) => id) },
@@ -214,7 +221,8 @@ export function nativeTaskValues(settings, current) {
 export function hasExtraWork(settings) {
   if (settings?.alliance?.enabled || settings?.heroRaid?.enabled || settings?.silicon?.enabled || settings?.homeland?.enabled) return true;
   return !!settings && ((settings.loop.world && (settings.museum.runEnabled !== false && (settings.museum.enabled || settings.museum.upgrade) || settings.events.enabled || settings.pet.enabled || (settings.gather.enabled !== false && settings.gather.diving && settings.gather.keyOpen))) || (settings.loop.heroes && settings.heroes.enabled)
-    || (settings.progression?.enabled && (settings.progression.mainline || settings.progression.trials)) || settings.pirateHunt?.enabled);
+    || (settings.progression?.enabled && (settings.progression.mainline || settings.progression.trials)) || settings.pirateHunt?.enabled
+    || (settings.arena?.rush && settings.loop.dailies && settings.dailies.enabled) || (settings.league?.autoClimb || (settings.league?.mode && settings.league.mode !== 'off')));
 }
 export function hasBaseWork(settings) {
   return !!settings && ((settings.loop.world && (settings.museum.runEnabled !== false && (settings.museum.enabled || settings.museum.upgrade) || settings.events.enabled ||
@@ -252,6 +260,8 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
       } else if (rule?.kind === 'time') {
         if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) errors[name] = '请输入有效时间（HH:mm）';
         else output[group][key] = value;
+      } else if (rule?.kind === 'bossPreset') {
+        try { output[group][key] = normalizeBossPreset(value); } catch (error) { errors[name] = error.message; }
       } else if (rule?.kind === 'chatText') {
         if (typeof value !== 'string' || !value.trim() || value.length > 150 || /[\u0000-\u001f\u007f]/.test(value)) errors[name] = '请输入 1–150 个字符的单行联盟暗号';
         else output[group][key] = value.trim();
@@ -284,6 +294,7 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
       }
     }
   }
+  if (output.worldBoss.usePreset && output.worldBoss.presetStart === output.worldBoss.presetEnd) errors['worldBoss.presetEnd'] = '备战结束时间必须与开始时间不同';
   if (output.progression.trials && !output.progression.raidIds.length) errors['progression.raidIds'] = '请选择自动推关的试炼副本';
   if (output.pirateHunt.enabled && !output.pirateHunt.fleetIds.length) errors['pirateHunt.fleetIds'] = '请选择自动讨伐海盗的舰队';
   if(output.forge.decompose && !output.forge.decomposeQualities.length)errors['forge.decomposeQualities']='请选择可自动分解的装备品质';
@@ -437,11 +448,11 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
   if (source === 'stored') return input;
 
   const addedGroups = ['login', 'treasure', 'cityWar', 'fleetStation', 'forge', 'antique', 'trials', 'pirateHunt',
-    'radar', 'worldBoss', 'pirateSweep', 'eventActions', 'activityAutomation', 'merchant', 'weekOrder', 'ads', ...Object.keys(EXTENDED_DEFAULTS)];
+    'radar', 'worldBoss', 'pirateSweep', 'eventActions', 'activityAutomation', 'merchant', 'weekOrder', 'ads', 'arena', 'league', ...Object.keys(EXTENDED_DEFAULTS)];
   for (const group of addedGroups) {
     if (!Object.hasOwn(input, group)) input[group] = copy(DEFAULT_SETTINGS[group]);
   }
-  for (const group of ['login', 'merchant', 'activityAutomation', 'antique', 'pirateHunt', ...Object.keys(EXTENDED_DEFAULTS)]) {
+  for (const group of ['login', 'merchant', 'activityAutomation', 'antique', 'pirateHunt', 'league', ...Object.keys(EXTENDED_DEFAULTS)]) {
     if (plain(input[group])) input[group] = { ...copy(DEFAULT_SETTINGS[group]), ...input[group] };
   }
   const addedFields = {

@@ -47,7 +47,8 @@ export function addDailyOptions(survey, state) {
   return { tasks, chests: survey.chests, gift: survey.gift, ruby: survey.ruby };
 }
 
-export async function runDailySingle(client, protocol, { state, token, paid = false, config, player, settings, guard, enabled = () => true, wait = delay } = {}) {
+export async function runDailySingle(client, protocol, { state, token, paid = false, config, player, settings, guard,
+  enabled = () => true, allowAction = () => true, wait = delay } = {}) {
   const quote = state.quotes.get(token);
   if (!quote || quote.expires < Date.now()) throw new Error('此项操作已过期，请刷新日常后再试');
   if (quote.used) throw new Error('此项操作已经提交，请刷新查看结果');
@@ -74,11 +75,13 @@ export async function runDailySingle(client, protocol, { state, token, paid = fa
       allowed.splice(approved, 1);
     }
     if (state.attempted.has(current.fingerprint)) break;
+    if (!allowAction(action)) throw new Error('结算冲榜已接管竞技场，挑战券留给冲榜');
     if (!enabled()) throw new Error('操作已暂停，已发送动作请刷新核对');
     const ticket = await guard.before({ kind: 'manualDaily', ...action });
     let dispatched = false, writePending = false;
     try {
       if (!enabled()) throw new Error('操作已暂停');
+      if (!allowAction(action)) throw new Error('结算冲榜已接管竞技场，挑战券留给冲榜');
       quote.used = true;
       state.attempted.add(current.fingerprint);
       const before = entry.task.progress;

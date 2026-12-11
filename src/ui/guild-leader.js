@@ -2,17 +2,18 @@
 {
   const panel = $('guild-leader-panel'), view = $('leader-view'), feedback = $('leader-feedback');
   const tabs = [$('guild-general-tab'), $('guild-leader-tab')];
-  let owner, scope, data, serial = 0, saving = false, loading = false, skew = 0, selected = [], draft = {}, formKey, boardKey, nextRosterRead = 0;
+  let owner, scope, data, serial = 0, saving = false, loading = false, skew = 0, selected = [], draft = {}, formKey, boardKey, nextRosterRead = 0, nextAttempt = 0;
   const visible = () => !document.hidden && !panel.hidden && !$('tab-guild').classList.contains('hidden');
   const online = () => current && snapshot.connected && !snapshot.paused && !disconnected.has(current);
-  function reset() {
+  function reset(reason = snapshot.connectionIssue || (snapshot.paused ? '账号已暂停，请先恢复托管' : snapshot.state==='REJECTED' ? '游戏服务器拒绝登录，请在账号页重新验证' : '')) {
+    nextAttempt=0;
     serial++; loading = saving = false; data = scope = formKey = boardKey = null; selected = []; draft = {};
-    const empty = el('div'); empty.append(makeForm({role:0,members:[],queue:[],application:null},online()?'正在核对身份':'请先连接已加入联盟的账号'));
-    view.replaceChildren(el('div','leader-live'),empty); view.inert = false; feedback.textContent = ''; $('leader-role').textContent = online() ? '等待核对身份' : '请先连接当前账号';
+    const empty = el('div'); empty.append(makeForm({role:0,members:[],queue:[],application:null},reason || (online()?'正在核对身份':'请先连接已加入联盟的账号')));
+    view.replaceChildren(el('div','leader-live'),empty); view.inert = false; feedback.textContent = ''; $('leader-role').textContent = reason || (online() ? '等待核对身份' : '请先连接当前账号');
     $('leader-refresh').disabled = !online();
   }
   window.syncLeaderAccount = () => {
-    const next = [current, Boolean(online())].join('/');
+    const next = [current, Boolean(online()),snapshot.state,snapshot.paused,snapshot.connectionIssue].join('/');
     if (next !== owner) { owner = next; reset(); if (visible() && online()) void refresh(true); }
   };
   function activate(i) {
@@ -30,14 +31,20 @@
   function field(label, input) { const wrap = el('label','guild-mutual-field'); wrap.append(el('span','',label), input); return wrap; }
   const nameOf = id => data?.members?.find(m => m.id === id)?.name || id;
   async function refresh(fresh = false) {
-    if (!visible() || !online() || saving || (!fresh && loading)) return;
+    if (!visible() || !online() || saving || (!fresh && (loading || Date.now()<nextAttempt))) return;
     const version = ++serial, account = current; loading = true;
     try {
       const readRoster = fresh || !data || (!data.enabled && !data.transfer && data.application?.status!=='waiting' && Date.now()>=nextRosterRead);
       const result = await call('/api/guild/leader' + (readRoster ? '?refresh=1' : ''));
       if (readRoster && version===serial) nextRosterRead=Date.now()+15000;
-      if (version !== serial || current !== account) return; paint(result);
-    } catch (err) { if (version === serial) { reset(); feedback.textContent = err.message; } }
+      if (version !== serial || current !== account) return;
+      if (result.available===false) {
+        reset(result.reason); nextAttempt=Date.now()+30000;
+        if (!result.connected) await loadAccounts(false);
+        return;
+      }
+      paint(result);
+    } catch (err) { if (version === serial) { reset(); nextAttempt=Date.now()+10000; feedback.textContent = err.message; } }
     finally { if (version === serial) loading = false; }
   }
   function command(action, args, title, message) {
@@ -50,6 +57,7 @@
           {method:'POST', body:JSON.stringify({action,scope:expected,...args,confirm:true})});
         if (account !== current || scope !== expected) return;
         if (action === 'batch') { selected = []; formKey = null; }
+        if (action === 'demoteBatch') formKey=null;
         if (action === 'settings') { delete draft.code; delete draft.intake; delete draft.nominations; }
         if (action === 'commander') delete draft.commander;
         paint(result); feedback.textContent = result.message || '已保存';
@@ -102,7 +110,7 @@
       const admin = group('盟主管理');
       const toggle = component('config-switch-template');
       toggle.onclick = () => command('enable',{value:!data.enabled},'切换盟主管理',
-        data.enabled ? '关闭后清空候补，停止任免。已在位成员保留当前职位。' : '开启后开始管理四个席位。现任副盟主从首次核对起计时，满 60 秒仍在位会直接降至 R2。可指定一名指挥免计时。');
+        data.enabled ? '关闭后清空候补，停止任免。已在位成员保留当前职位。' : '现任副盟主保留职位。只有候补队列新晋升的成员计时 60 秒，到期仍在位才降至 R2。');
       toggle.dataset.state=data.enabled?'checked':'unchecked'; toggle.setAttribute('aria-checked',String(data.enabled)); toggle.setAttribute('aria-label','盟主管理'); toggle.disabled=Boolean(data.transfer);
       const line=el('div','bar'); line.append(toggle,el('span','dim',data.enabled?'已开启 · 关闭网页后继续轮换':'未开启 · 仅查看席位')); admin.append(line);
       controls.append(lock(admin,needsLeader));
@@ -143,6 +151,32 @@
       search.oninput=()=>{draft.search=search.value;choices();}; choices(); batch.append(el('p','dim','盟主可直接任命，副盟主可向盟主提名。'),search,list,summary,submit); controls.append(lock(batch,isDeputy?(data.transfer?'正在确认转让':''):needsManagement));
     }
     {
+      const section=group('手动降至 R2');
+      const members=data.members.filter(m=>m.title===4);
+      const checks=members.map(m=>{
+        const input=el('input');
+        input.type='checkbox';
+        const label=field(m.name+' · '+m.id+(m.id===data.commander?'（指挥，降职后解除固定）':''),input);
+        return {member:m,input,label};
+      });
+      const demote=btn('核对降职名单…',()=>{
+        const targets=checks.filter(row=>row.input.checked).map(row=>row.member);
+        if(!targets.length)return;
+        const ids=targets.map(m=>m.id);
+        const commanderId=ids.includes(data.commander)?data.commander:null;
+        const names=targets.map(m=>m.name+'（'+m.id+'）').join('、');
+        command('demoteBatch',{ids,commanderId,demotionRevision:data.demotionRevision},'确认降至 R2',
+          '将以下 '+ids.length+' 名副盟主降至 R2：'+names+'。'+(commanderId?'本次包含团战指挥，将解除固定。':''));
+      });
+      const update=()=>{demote.disabled=!checks.some(row=>row.input.checked);};
+      const selectAll=btn('全选非指挥',()=>{for(const row of checks)row.input.checked=row.member.id!==data.commander;update();});
+      selectAll.disabled=!members.some(m=>m.id!==data.commander);
+      section.append(el('p','dim',members.length?'勾选本次要降职的成员，再核对名单。':'当前没有可降职的副盟主。'));
+      for(const row of checks){row.input.onchange=update;section.append(row.label);}
+      update();section.append(selectAll,demote);
+      controls.append(lock(section,needsLeader || (data.transfer?'正在确认转让':'')));
+    }
+    {
       const transfer = group('转让盟主'), pick = el('select','config-input');
       pick.add(new Option('请选择接任盟主','')); for (const m of data.members.filter(m=>m.id!==data.self)) pick.add(new Option(m.name+' · R'+m.title+' · '+m.id,m.id));
       const send = btn('转让盟主…',()=>command('transfer',{id:pick.value},'确认转让盟主','将盟主转让给 '+nameOf(pick.value)+'（'+pick.value+'）。转让成功后本号立即失去管理权限，轮换停止。'));
@@ -168,7 +202,7 @@
       board.append(seats,el('p','',result.queue.length?'候补 '+result.queue.length+' 人 · '+result.queue.map((id,i)=>(i+1)+'. '+nameOf(id)).join('　'):'候补队列为空'));
       if(result.note)board.append(el('p','warn',result.note));
     }
-    const key=JSON.stringify([result.role,result.enabled,result.transfer,result.members,result.commander,result.code,result.distribute,result.nominations,result.queue,result.application?.id,result.application?.status,result.application?.guild,result.application?.private,result.application?.recipient,result.application?.lastError]);
+    const key=JSON.stringify([result.role,result.enabled,result.transfer,result.members,result.commander,result.demotionRevision,result.code,result.distribute,result.nominations,result.queue,result.application?.id,result.application?.status,result.application?.guild,result.application?.private,result.application?.recipient,result.application?.lastError]);
     if (formKey!==key) { formKey=key; forms.replaceChildren(makeForm(result)); }
     tick();
   }

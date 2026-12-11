@@ -205,7 +205,7 @@ function miningCandidates(snapshot, policy, settings, state, fleet, used, planne
   candidates.sort((a, b) => (policy.huntEnabled ? -1 : 1) * (Number(Boolean(a.opponent)) - Number(Boolean(b.opponent))) || (a.opponent && b.opponent ? (policy.opponentOrder === 'powerAsc' ? 1 : -1) * (a.opponent.power - b.opponent.power) : 0) || a.mine.gridId - b.mine.gridId || a.index - b.index);
   return candidates;
 }
-export function planSiliconMining(snapshot, settings, ledger, client, { retreatOnly = false, retreatReason = '盟战期间独占调度，撤回采矿舰队' } = {}) {
+export function planSiliconMining(snapshot, settings, ledger, client, { retreatOnly = false, retreatReason = '盟战期间独占调度，撤回采矿舰队', retreatFleetIds = null } = {}) {
   const p = settings.silicon, result = { checkedAt: snapshot.checkedAt, dailyRewards: snapshot.dailyRewards, reward: snapshot.reward, actions: [], rows: [], notes: [...snapshot.notes], reason: snapshot.reason, hasMiningFleets: false };
   if (!retreatOnly && !p.enabled) { result.reason = '硅矿总开关已关闭'; return result; }
   if (snapshot.reason || !snapshot.reward) return result;
@@ -224,6 +224,7 @@ export function planSiliconMining(snapshot, settings, ledger, client, { retreatO
     ? [...p.fleets, ...snapshot.fleets.filter(fleet => fleetNumber(fleet.buildingId) && !p.fleets.some(row => row.id === fleet.buildingId)).map(fleet => ({ id: fleet.buildingId, enabled: true }))]
     : p.fleets;
   for (const policy of policies) {
+    if (retreatOnly && retreatFleetIds && !retreatFleetIds.includes(policy.id)) continue;
     const own = ownSlot(snapshot, policy.id), fleet = snapshot.fleets.find(row => row.buildingId === policy.id), row = { id: policy.id, enabled: retreatOnly ? Boolean(own) : policy.enabled, reason: '', target: null, mining: Boolean(own) }; result.rows.push(row);
     if (own) result.hasMiningFleets = true;
     if (!retreatOnly && !policy.enabled) { row.reason = '舰队未启用'; continue; }
@@ -356,7 +357,7 @@ async function sendAndCheck(client, protocol, player, options, snapshot, step, c
   let sent = false;
   try {
     sent = true;
-    await client.sendWatch(step.request, step.body, { window: 500 });
+    await client.sendWatch(step.request, step.body, { window: 500, beforeSend: () => allowed() && (!options.authorizeRetreat || options.authorizeRetreat(step)) });
     const fresh = await readSiliconMining(client, protocol, options.config, player, { settings: getSettings(), ledger });
     if (who !== identity(player)) throw Error('写入后账号已切换，保留待确认记录');
     await reconcile(client, protocol, fresh, ledger);
@@ -409,11 +410,11 @@ async function maintenance(client, protocol, config, player, options, snapshot) 
 }
 
 export async function runSiliconMining(client, protocol, config, player, options = {}) {
-  const { getSettings, ledger, enabled = () => true, report = () => {}, retreatOnly = false, retreatReason } = options;
+  const { getSettings, ledger, enabled = () => true, report = () => {}, retreatOnly = false, retreatReason, retreatFleetIds } = options;
   if (!enabled() || (!retreatOnly && !getSettings?.()?.silicon?.enabled) || active.has(client)) return null;
   if (!ledger) throw Error('硅矿自动化缺少持久化账本');
   const who = identity(player); active.add(client); watchSiliconMining(client); installReservations(client, ledger, exactAutomationId(player.worldId));
-  const planOptions = { retreatOnly, ...(retreatReason ? { retreatReason } : {}) };
+  const planOptions = { retreatOnly, retreatFleetIds, ...(retreatReason ? { retreatReason } : {}) };
   try {
     let settings = getSettings(), snapshot = await readSiliconMining(client, protocol, config, player, { settings, ledger });
     if (who !== identity(player) || !enabled()) return null;
