@@ -1,3 +1,4 @@
+import { militaryHold } from './military-reservations.mjs';
 import { displayMaterial } from './config.mjs';
 import { readOrderReservedStock, beginOrderMaterialSpend, cancelOrderMaterialSpend, confirmOrderMaterialOperation, refreshOrderMaterialSpends } from './order-reservations.mjs';
 import { toNumber } from './client.mjs';
@@ -135,6 +136,7 @@ export async function serviceGuildOrders(client, protocol, config, { player, ena
   const skip = reason => finish({ skipped: true, reason });
   const delay = seconds => scheduler?.defer(key, scheduler.now() + seconds);
   if (!enabled()) return skip('已暂停');
+  if (militaryHold(client, 'FinishGuildOrderRequest')) return skip('联盟订单已交由军备周计划执行');
   if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 0) return skip('联盟募兵每日上限无效');
   if (scheduler && !scheduler.due(key)) return skip('等待下次检查');
   if (busy.has(client)) return skip('正在核对联盟订单');

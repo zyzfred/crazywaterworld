@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { toNumber } from './client.mjs';
+import { militaryHold } from './military-reservations.mjs';
 import { planHeroes, runHeroPlan } from './heroes.mjs';
 import { runStages } from './stages.mjs';
 
@@ -52,7 +53,7 @@ export async function serviceHeroGrowth(client, protocol, config, { player, enab
     const counts = new Map();
     for (const item of items) counts.set(item.itemId, (counts.get(item.itemId) ?? 0) + toNumber(item.num));
     const plan = planHeroes({ config, heroes, itemNum: id => counts.get(id) ?? 0, playerLevel: player?.level ?? 1,
-      allowUniversal: false, heroIds });
+      allowUniversal: false, heroIds, allowStars: !militaryHold(client, 'HeroStarUpRequest') });
     const steps = limitHeroSteps(plan.steps);
     if (!steps.length) { later(1800); return finish({ skipped: true, reason: '主线阵容暂无可用的养成材料' }); }
     if (!enabled()) return;

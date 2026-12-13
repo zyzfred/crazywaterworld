@@ -1,7 +1,10 @@
+import { militaryHold, withReviewedMilitaryStep } from './military-reservations.mjs';
 import { readWeekOrder } from './activities.mjs';
 import { displayMaterial } from './config.mjs';
 import { normalize } from './worlds.mjs';
 import { SPEED_UP_ITEM, SPEED_UP_ITEM_TYPE } from './world.mjs';
+
+const noGoldReward = assets => Array.isArray(assets) && assets.length > 0 && assets.every(a => a?.id && a.id !== 'GOLD');
 
 export async function serviceCargo(client, config, { enabled, log, testSpeedUp = false, getSettings, ledger, beforeAction, afterAction, cancelAction, dryRun = false }) {
   const active = () => {
@@ -58,6 +61,7 @@ export async function serviceCargo(client, config, { enabled, log, testSpeedUp =
       for (const [i, slot] of (state.orderItem ?? []).entries()) {
         const { id, num } = slot.asset ?? {};
         if (slot.filled || !(num > 0) || (available.get(id) ?? 0) < num) continue;
+        if (militaryHold(client, 'FillCargoShipRequest') && !noGoldReward(slot.reward?.asset)) continue;
         slots.push(i + 1);
         labels.push(displayMaterial(config, id) + ' ×' + num);
         available.set(id, available.get(id) - num);
@@ -66,11 +70,13 @@ export async function serviceCargo(client, config, { enabled, log, testSpeedUp =
         const action = { kind: 'cargoLoad', scope: 'base', setting: 'cargo.enabled', request: 'FillCargoShipRequest', body: { shipIndex: index, cargoIndex: slots },
           costs: slots.map(slot => ({ id: state.orderItem[slot - 1].asset.id, num: Number(state.orderItem[slot - 1].asset.num) })), counters: { cargoLoads: 1 }, label: label + '装货' };
         if (dryRun) { plannedLoads++; log(action.label + '：' + labels.join('、'), { planned: true, action: { ...action, label: action.label + '：' + labels.join('、') } }); continue; }
-        const outcome = await perform(action, () => client.request(action.request, action.body), async reply => {
+        const load = () => perform(action, () => client.request(action.request, action.body), async reply => {
           state = (await ships()).find(s => s.index === index);
           if (pref && (!state || ((state.status ?? 0) === 0 && slots.some(slot => !state.orderItem?.[slot - 1]?.filled)))) throw new Error('服务器尚未确认本批装货，额度暂时保留');
           return { ok: true, body: reply };
         });
+        const outcome = slots.every(slot => noGoldReward(state.orderItem[slot-1].reward?.asset))
+          ? await withReviewedMilitaryStep(client, action, load) : await load();
         if (!outcome) break;
         log(label + '交货：' + labels.join('、'));
       }
@@ -93,7 +99,11 @@ export async function serviceCargo(client, config, { enabled, log, testSpeedUp =
     }
     if (state?.status === 2 && active()) {
       if (dryRun) { log(label + '收货', { planned: true, action: { kind: 'cargoReward', label: label + '领取到港货物', costs: [] } }); continue; }
-      const result = normalize(await client.request('DrawShipRewardRequest', { index }));
+      const action = { request: 'DrawShipRewardRequest', body: { index } };
+      const collect = () => client.request(action.request, action.body);
+      const freeOfGold = noGoldReward(state.reward);
+      if (!freeOfGold && militaryHold(client, action.request)) continue;
+      const result = normalize(freeOfGold ? await withReviewedMilitaryStep(client, action, collect) : await collect());
       const rewards = (result.reward?.asset ?? []).map(a => displayMaterial(config, a.id) + ' ×' + a.num);
       log(label + '已收货' + (rewards.length ? '：' + rewards.join('、') : ''));
     }

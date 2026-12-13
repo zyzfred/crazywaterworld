@@ -18,6 +18,7 @@ import path from 'node:path';
 import { SERVER, assetUrl } from '../tools/sync-art.mjs';
 import { activeResources } from './resource-store.mjs';
 import { randomUUID, createHash } from 'node:crypto';
+import { militaryHold } from './military-reservations.mjs';
 import { normalize } from './worlds.mjs';
 import { residentFilter, resourceReserve, worldPreferenceEnabled, worldActionAllowed, exactAutomationId, AutomationSkip, createActionGuard } from './automation-policy.mjs';
 import { readWeekOrder } from './activities.mjs';
@@ -750,7 +751,9 @@ export function planWorld(survey, {
     ...(settings.alliance.recruit && settings.alliance.recruitProduction ? ['guildRecruit'] : []),
     ...(settings.guildShip?.enabled && settings.guildShip.produceMissing ? ['guildShip'] : []),
   ] : [];
-  const demandPriority = settings ? [...new Set([...settings.factory.demandPriority, ...independentSources])] : [];
+  const expedite = settings?.museum?.smart && extraDemand.some(d=>d.museumSupply) &&
+    settings.factory.demandFirst && settings.factory.demandPriority.includes('museum');
+  const demandPriority = settings ? [...new Set([...(expedite ? ['museum'] : []), ...settings.factory.demandPriority, ...independentSources])] : [];
   const detailedNeeds = settings ? settingDemands(survey, config, [
     { source: 'merchant', requirements: weeklyNeeds.map(([id, num]) => ({ id, num })) },
     { source: 'cargo', requirements: [...(survey.cargoOrder ?? [])].map(([id, num]) => ({ id, num })) },
@@ -1304,7 +1307,7 @@ export async function runWorld(client, protocol, plan, {
   };
   for (let stepIndex = 0; stepIndex < plan.actions.length; stepIndex++) {
     const step = plan.actions[stepIndex];
-    if (!enabled(step.kind)) continue;
+    if (!enabled(step.kind) || militaryHold(client, step.request, step.body)) continue;
     const currentSettings = getSettings?.() ?? settings;
     if (!step.manualCheck && !worldActionAllowed(currentSettings, step, config)) {
       const entry = { step, ok: false, skipped: true, error: '此动作已在设置中关闭或禁用' };

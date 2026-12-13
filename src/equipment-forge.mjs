@@ -1,3 +1,4 @@
+import { militaryHold } from './military-reservations.mjs';
 import { cleanupAfterClaim } from './claim-cleanup.mjs';
 // 正常装备锻造：读取配方和库存后下单，确认工厂状态，产出入库后才安排下一件。
 import { exactAutomationId } from './automation-policy.mjs';
@@ -245,6 +246,7 @@ export async function runEquipmentForge(client, protocol, config, player, { getS
     const plan = planEquipmentForge(snapshot, config, getSettings(), { usage: ledger.snapshot(), keys: ledger.keyRecords() });
     const balances = new Map(snapshot.stock);
     for (const proposed of plan.actions) {
+      if (militaryHold(client, proposed.request, proposed.body)) continue;
       if (!current() || !forgeEnabled(getSettings())) break;
       const settings = getSettings(), fresh = await read(), actualStock = new Map(fresh.stock);
       for (const [id, amount] of balances) fresh.stock.set(id, Math.min(fresh.stock.get(id) ?? 0, amount));

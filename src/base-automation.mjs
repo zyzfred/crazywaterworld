@@ -1,3 +1,5 @@
+import { museumWaitKey, planMuseumTrips, saveMuseumClock } from './museum-planner.mjs';
+import { militaryHold } from './military-reservations.mjs';
 import { cleanupAfterClaim } from './claim-cleanup.mjs';
 import { collectAntiqueFloaters } from './antique-floaters.mjs';
 import { normalize } from './worlds.mjs';
@@ -100,9 +102,24 @@ export async function surveyBaseAutomation(client, protocol, config, player, set
     try { guildShipDemand = guildShipDemands(await readGuildShips(client, protocol, config, { player, getSettings: () => settings, enabled }), settings, ledger); }
     catch (error) { notes.push('联盟商船补产：' + error.message); }
   }
-  return { now: waterSurvey.serverNow ?? waterSurvey.now, player, world: waterSurvey, museum, heroes: heroes?.heroes ?? [], pets: pets?.pets ?? [], gold,
+  const snapshot = { now: waterSurvey.serverNow ?? waterSurvey.now, player, world: waterSurvey, museum, heroes: heroes?.heroes ?? [], pets: pets?.pets ?? [], gold,
     guildOrder, guildRecruitDemand, guildShip, guildShipDemand, heroRaidDemand: heroRaidDemands(client, config, player, settings, { ledger }),
     radar, choices: [...state.choices.values()], raids: [...state.raids.values()], choiceObserved: state.choiceObserved, notes, notesBySetting };
+  if (settings.museum.smart && museum?.exploreStages?.length && snapshot.heroes.length) {
+    const targetIds = [...new Set(museum.exploreStages.flatMap(stage => stage.expedition?.cost?.asset?.map(row=>row.id) ?? []))];
+    try {
+      const stock = await readOrderReservedStock(client, protocol, config, { player, enabled, itemIds:targetIds });
+      snapshot.museumAvailable = stock.available;
+      snapshot.museumReserved = stock.reserved;
+    } catch (error) {
+      snapshot.museumBlocked = true;
+      note('museum.enabled','订单预留待核对，暂不派遣：' + error.message);
+    }
+    snapshot.museumDeadlines = ledger?.keyRecords?.()[museumWaitKey(player)]?.details?.deadlines;
+    snapshot.trips = planMuseumTrips(snapshot, config, settings);
+    for (const line of snapshot.trips.notes) note('museum.enabled',line);
+  }
+  return snapshot;
 }
 
 function museumFactor(stage, snapshot, config, settings) {
@@ -124,7 +141,11 @@ function stageAvailable(stage, snapshot, config, settings) {
 export function baseDemands(snapshot, config, settings) {
   const demands = [];
   const add = (source, requirements) => { const items = quantities(requirements); if (validCosts(items)) demands.push({ source, requirements: items }); };
-  for (const stage of snapshot.museum?.exploreStages ?? []) {
+  if (settings.museum.smart) {
+    const trips = snapshot.trips ?? planMuseumTrips(snapshot,config,settings);
+    for (const requirements of trips.demands) demands.push({source:'museum', requirements, museumSupply:trips.waits.length>0,
+      reserved: requirements.map(r=>({id:r.id,num:snapshot.museumReserved?.get(r.id)??0}))});
+  } else for (const stage of snapshot.museum?.exploreStages ?? []) {
     if (settings.museum.runEnabled === false || !settings.museum.enabled || stage.expedition?.endTime > 0 || !stageAvailable(stage, snapshot, config, settings)) continue;
     const { factor, costs } = museumFactor(stage, snapshot, config, settings);
     add('museum', costs.map(item => ({ ...item, num: item.num * factor })));
@@ -197,6 +218,7 @@ export function planBaseAutomation(snapshot, config, settings, usage = {}, { div
   const note = (setting, text) => addBaseNote(notes, notesBySetting, setting, text);
   const { world, now, player } = snapshot;
   const working = new Map(world.stock);
+  const trips = settings.museum.smart ? snapshot.trips ?? planMuseumTrips(snapshot,config,settings) : null;
   const free = id => (working.get(id) ?? 0) - resourceReserve(settings, id);
   const add = step => {
     if ((step.costs ?? []).some(item => !Number.isSafeInteger(item.num) || item.num < 0 || free(item.id) < item.num)) { note(step.setting, `${step.label}：现有材料不足或需保留`); return false; }
@@ -241,7 +263,7 @@ export function planBaseAutomation(snapshot, config, settings, usage = {}, { div
   for (const [setting, values] of Object.entries(checked.notesBySetting)) {
     (notesBySetting[setting] ??= []).push(...values);
   }
-  return { actions: checked.actions, notes: [...notes, ...checked.notes], notesBySetting, demands: baseDemands(snapshot, config, settings) };
+  return { actions: checked.actions, notes: [...notes, ...checked.notes], notesBySetting, trips, demands: baseDemands(trips ? {...snapshot,trips} : snapshot, config, settings) };
 
   function planMuseum() {
     const pref = settings.museum, data = snapshot.museum;
@@ -268,23 +290,27 @@ export function planBaseAutomation(snapshot, config, settings, usage = {}, { div
             costs: [{ id: '博物馆加速', num: useNum }], counters: { museumGuides: useNum }, verify: { endTime: stage.expedition.endTime }, label: `地图 ${stage.stageId} 使用 ${useNum} 本探险指南` });
         }
       }
-      const occupied = (data.exploreStages ?? []).filter(stage => stage.expedition?.endTime > 0);
-      const maxTeams = Math.max(0, ...rows(config, 'MuseumExpeditionTeamCfg').filter(row => row.playerLevel <= (player?.level ?? 0)).map(row => row.teamCount));
-      let freeTeams = Math.max(0, maxTeams - occupied.length);
-      const busy = new Set(occupied.flatMap(stage => stage.expedition.heroIds ?? []));
-      const candidates = (data.exploreStages ?? []).filter(stage => !(stage.expedition?.endTime > 0) && stageAvailable(stage, snapshot, config, settings))
-        .map(stage => ({ stage, ...museumFactor(stage, snapshot, config, settings) })).sort((a, b) => Number(a.matched) - Number(b.matched) || a.stage.stageId - b.stage.stageId);
-      for (const { stage, factor, costs } of candidates) {
-        if (!freeTeams) break;
-        if (!validCosts(costs)) { note('museum.enabled', `地图 ${stage.stageId}：服务器尚未下发派遣材料，本轮不派遣`); continue; }
-        const requirements = costs.map(item => ({ ...item, num: item.num * factor }));
-        const condition = rows(config, 'MuseumExpeditionConditionCfg').find(r => r.conditionId === stage.expedition?.conditionId);
-        const count = condition?.heroCount ?? 3;
-        const heroes = snapshot.heroes.filter(hero => !busy.has(hero.heroId)).sort((a, b) => Number(b.power ?? 0) - Number(a.power ?? 0)).slice(0, count);
-        if (!(count > 0) || heroes.length !== count) { note('museum.enabled', `地图 ${stage.stageId}：没有足够的空闲英雄`); continue; }
-        if (add({ kind: 'museumStart', setting: 'museum.enabled', request: 'MuseumStartExploreRequest', response: 'MuseumStartExploreResponse',
-          body: { stageId: stage.stageId, heroIds: heroes.map(hero => hero.heroId), factor }, costs: requirements, label: `派遣地图 ${stage.stageId}，${factor} 倍探宝` })) {
-          freeTeams--; for (const hero of heroes) busy.add(hero.heroId);
+      if (trips) {
+        for (const step of trips.starts) add(step);
+      } else {
+        const occupied = (data.exploreStages ?? []).filter(stage => stage.expedition?.endTime > 0);
+        const maxTeams = Math.max(0, ...rows(config, 'MuseumExpeditionTeamCfg').filter(row => row.playerLevel <= (player?.level ?? 0)).map(row => row.teamCount));
+        let freeTeams = Math.max(0, maxTeams - occupied.length);
+        const busy = new Set(occupied.flatMap(stage => stage.expedition.heroIds ?? []));
+        const candidates = (data.exploreStages ?? []).filter(stage => !(stage.expedition?.endTime > 0) && stageAvailable(stage, snapshot, config, settings))
+          .map(stage => ({ stage, ...museumFactor(stage, snapshot, config, settings) })).sort((a, b) => Number(a.matched) - Number(b.matched) || a.stage.stageId - b.stage.stageId);
+        for (const { stage, factor, costs } of candidates) {
+          if (!freeTeams) break;
+          if (!validCosts(costs)) { note('museum.enabled', `地图 ${stage.stageId}：服务器尚未下发派遣材料，本轮不派遣`); continue; }
+          const requirements = costs.map(item => ({ ...item, num: item.num * factor }));
+          const condition = rows(config, 'MuseumExpeditionConditionCfg').find(r => r.conditionId === stage.expedition?.conditionId);
+          const count = condition?.heroCount ?? 3;
+          const heroes = snapshot.heroes.filter(hero => !busy.has(hero.heroId)).sort((a, b) => Number(b.power ?? 0) - Number(a.power ?? 0)).slice(0, count);
+          if (!(count > 0) || heroes.length !== count) { note('museum.enabled', `地图 ${stage.stageId}：没有足够的空闲英雄`); continue; }
+          if (add({ kind: 'museumStart', setting: 'museum.enabled', request: 'MuseumStartExploreRequest', response: 'MuseumStartExploreResponse',
+            body: { stageId: stage.stageId, heroIds: heroes.map(hero => hero.heroId), factor }, costs: requirements, label: `派遣地图 ${stage.stageId}，${factor} 倍探宝` })) {
+            freeTeams--; for (const hero of heroes) busy.add(hero.heroId);
+          }
         }
       }
     }
@@ -407,8 +433,10 @@ export function observeBaseAutomationPlan(rewards, plan, settings, everyMs) {
 
 export async function runBaseAutomation(client, protocol, config, plan, { player = null, getSettings, ledger, enabled = () => true, onStep } = {}) {
   const guard = createActionGuard(client, getSettings, ledger, { enabled, player });
+  if (enabled() && getSettings().museum?.smart) saveMuseumClock(ledger, player, plan.trips);
   const results = [];
   for (const step of plan.actions) {
+    if (militaryHold(client, step.request, step.body)) continue;
     if (!enabled()) break;
     let ticket = null, choiceTicket = null, prepared = false, sent = false, writePending = false, entry, petBefore, waterSnapshot;
     try {
@@ -522,6 +550,7 @@ export async function runBaseAutomation(client, protocol, config, plan, { player
       entry = { step, ok: false, ...(error.code === 'AUTOMATION_SKIP' ? { skipped: true } : {}), error: error.message };
     }
     results.push(entry); onStep?.(entry);
+    if (plan.trips && step.kind === 'museumStart' && (!entry.ok || entry.materialsPending)) break;
   }
   const pref = getSettings();
   const cleanup = await cleanupAfterClaim(client, config, pref, ledger, 'pet',

@@ -1,3 +1,4 @@
+import { militaryRoom } from './military-plan.mjs';
 // 活动统计只读：真实条件、实际进度和领取状态分别展示，不触发领取、购买或战斗。
 import {rewardData,weekActivityNames} from './missing-rewards.mjs';
 import {openRankWindows} from './activity-rankings.mjs';
@@ -104,9 +105,8 @@ export async function readActivityStatistics(client,config,player,ledger,setting
  if(unlocked('周活动')){
   const row=add('cross','军备竞赛');row.rankKey='week-cross';
   await capture(row,async()=>{const s=await ask('CrossRankInfo');row.endTime=s.settleTime||null;if(s.grouping){row.status='分组中';row.progress='等待分组';row.rank='未分组';return;}
-   const mine=s.rankList?.find(t=>exactAutomationId(t.playerId)===exactAutomationId(player.playerId));row.progress=mine?text(mine.score)+' 分':'未同步';row.rank=mine?ranking(mine.rank):'未返回本人名次';
-   const choices=rows(config,'CrossRankDailyRwdCfg').filter(t=>t.subjectId===s.subjectId&&t.level<=s.roomLevel),level=Math.max(0,...choices.map(t=>t.level));
-   const tiers=choices.filter(t=>t.level===level).sort((a,b)=>a.needScore-b.needScore).map((t,i)=>({...t,idx:i+1}));
+   const {mine,tiers:dailyTiers}=militaryRoom(config,s,player);row.progress=mine?text(mine.score)+' 分':'未同步';row.rank=mine?ranking(mine.rank):'未返回本人名次';
+   const tiers=dailyTiers.map((t,i)=>({...t,idx:i+1}));
    row.rewards=valid(mine?.score)&&valid(s.gotDailyRewardIdx)?activityRewardState(tiers,t=>t.needScore<=mine.score,t=>t.idx<=s.gotDailyRewardIdx):'未同步';
    const packs=rows(config,'LimitedPackCfg').filter(t=>t.type==='日礼包'&&t.price===0&&t.weekDay>0&&t.limitedTimes>0),shop=await ask('LimitedShop',{type:1});
    row.welfare=Array.isArray(shop.shopItem)&&packs.length?packs.every(t=>(shop.shopItem.find(i=>i.id===t.id)?.gotTimes??0)>=t.limitedTimes)?'免费补给已领':'免费补给可领':'免费补给未同步';});

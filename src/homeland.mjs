@@ -4,7 +4,9 @@ import { normalize } from './worlds.mjs';
 import { planWorkshop, workshopBoardCounts, workshopRecipes } from './dual-combine.mjs';
 
 const COIN = '家园币';
-const COIN_COUNTER = 'HOMELAND_COIN';
+const SPENT_COIN_COUNTER = 'HOMELAND_COIN';
+const DAILY_CHEST = '宝箱1';
+const observedChestClaims = new WeakMap();
 const STAMINA = 8; // DisplayResource enum DUAL_COMBINE_STAMINA
 const rows = (config, name) => config?.tables?.[name]?.data ?? [];
 const validCount = n => Number.isSafeInteger(n) && n >= 0;
@@ -44,7 +46,8 @@ function planWorkshopAction(state, recipes, options, now) {
       const counts = workshopBoardCounts(workshop.cells);
       const before = [...next.needs].map(([id, count]) => [id, counts.get(id), count]);
       const { slot, orderId, expireTs = 0 } = next.order;
-      return action('orders', 'DualCombineSubmitOrderRequest', { slot }, '提交家园工坊订单',
+      const items = [...next.needs].map(([id, count]) => name(id) + '×' + count).join('、');
+      return action('orders', 'DualCombineSubmitOrderRequest', { slot }, '提交家园工坊订单（' + items + '）',
         { kind: 'submit', slot, orderId, expireTs, before });
     }
     case 'merge':
@@ -67,11 +70,11 @@ function planWorkshopAction(state, recipes, options, now) {
       return action(next.reward ? 'collectRewards' : 'orders', 'DualCombineTakeFromWarehouseRequest', { pieceUid: next.piece.uid },
         '从工坊仓库取出 ' + name(next.piece.pieceCfgId), { kind: 'retrieve', uid: next.piece.uid }, 0, 'DualCombineTakeFromWarehouseResponse');
     case 'store':
-      return action('orders', 'DualCombinePutToWarehouseRequest', { cellId: next.cell.cellId },
+      return action(next.reward ? 'collectRewards' : 'orders', 'DualCombinePutToWarehouseRequest', { cellId: next.cell.cellId },
         '将 ' + name(next.cell.piece.pieceCfgId) + ' 暂存工坊仓库',
         { kind: 'store', cellId: next.cell.cellId, uid: next.cell.piece.uid }, 0, 'DualCombinePutToWarehouseResponse');
     case 'chest':
-      return action('orders', 'DualCombineTakeFromChestRequest', {}, '取出工坊奖励区棋子',
+      return action(next.reward ? 'collectRewards' : 'orders', 'DualCombineTakeFromChestRequest', {}, '取出工坊奖励区棋子',
         { kind: 'chest', before: workshop.chestCount });
   }
   return null;
@@ -127,7 +130,7 @@ function planFurniture(state, config, readyFloors, capacity, spendable) {
       || home.level < Math.max(offer.unlockLevel ?? 0, product.homelandLv ?? 0)
       || !validCount(product.buyTimes ?? 0)
       || (product.asset && product.asset.id !== offer.furnitureId)
-      || (product.price && (![COIN, COIN_COUNTER].includes(product.price.id) || product.price.num !== cost))
+      || (product.price && (product.price.id !== COIN || product.price.num !== cost))
       || (product.limitBuyTimes > 0 && (product.buyTimes ?? 0) >= product.limitBuyTimes)
       || (offer.limitCount > 0 && (product.buyTimes ?? 0) >= offer.limitCount)
       || !placementFor(cfg, floors, shapes)) return [];
@@ -138,7 +141,7 @@ function planFurniture(state, config, readyFloors, capacity, spendable) {
   return action('furniture', 'HomelandShopBuyRequest', { id: next.product.id, num: 1 },
     '购买 ' + next.cfg.name + '（' + next.cost + ' 家园币）',
     { kind: 'buy', id: next.product.id, item: next.cfg.furnitureId, count: items.get(next.cfg.furnitureId) ?? 0,
-      buyTimes: next.product.buyTimes ?? 0, coins: state.coins, cost: next.cost }, next.cost);
+      buyTimes: next.product.buyTimes ?? 0, balanceBefore: state.coins, cost: next.cost }, next.cost);
 }
 
 export function planHomeland(state, config, player, options) {
@@ -165,19 +168,18 @@ export function planHomeland(state, config, player, options) {
       { kind: 'floor', level: nextFloor.floor });
   }
   const next = options.upgradeHome ? levels.find(cfg => cfg.level === home.level + 1) : null;
-  const upgradeReady = levelPrerequisites(next, state, player);
-  const afterRenovation = spendable - (cleaningCost ?? 0);
-  if (upgradeReady && afterRenovation >= next.cost) {
+  if (levelPrerequisites(next, state, player) && state.totalCoinsSpent >= next.cost) {
     return action('upgradeHome', 'HomelandLevelUpRequest', {}, '家园升级至 ' + next.level + ' 级',
-      { kind: 'level', before: home.level }, next.cost);
+      { kind: 'level', before: home.level });
   }
-  const available = afterRenovation - (upgradeReady ? next.cost : 0);
+  const available = spendable - (cleaningCost ?? 0);
   if (options.upgradeTech) {
-    const tech = rows(config, 'HomelandTechCfg').find(cfg => cfg.level === home.techLevel + 1);
+    const techLevel = home.techLevel ?? 0;
+    const tech = rows(config, 'HomelandTechCfg').find(cfg => cfg.level === techLevel + 1);
     const cost = tech?.unlockCost?.[1];
     if (tech && tech.homelandLevel <= home.level && tech.unlockCost?.[0] === COIN && validCount(cost) && available >= cost) {
       return action('upgradeTech', 'HomelandTechUpRequest', {}, '升级家园科技 ' + tech.name + ' 至第 ' + tech.level + ' 项',
-        { kind: 'tech', before: home.techLevel }, cost);
+        { kind: 'tech', before: techLevel }, cost);
     }
   }
   if (options.furniture && validCount(current?.capacity) && Array.isArray(state.shop)) {
@@ -210,7 +212,7 @@ function proofConfirmed(proof, state) {
       && !workshop.warehouse?.pieces?.some(piece => piece.uid === proof.uid);
     case 'store': return boardPiece(workshop, proof.cellId)?.uid !== proof.uid
       && !!workshop.warehouse?.pieces?.some(piece => piece.uid === proof.uid);
-    case 'chest': return workshop.chestCount < proof.before;
+    case 'chest': return (workshop.chestCount ?? 0) < proof.before;
     case 'level': return home.level > proof.before;
     case 'floor': return home.floor >= proof.level;
     case 'renovate': return home.floor >= proof.floor && home.task.includes(proof.taskId);
@@ -219,7 +221,8 @@ function proofConfirmed(proof, state) {
       && orna.pos === proof.pos && !proof.before.includes(ornaKey(orna)));
     case 'buy': return (items.get(proof.item) ?? 0) > proof.count
       && (shop.some(product => product.id === proof.id && product.buyTimes > proof.buyTimes)
-        || proof.cost > 0 && state.coins <= proof.coins - proof.cost);
+        || proof.cost > 0 && (validCount(proof.balanceBefore) ? state.coins <= proof.balanceBefore - proof.cost
+          : validCount(proof.coins) && state.totalCoinsSpent >= proof.coins + proof.cost)); // Older tickets recorded the counter.
     default: return false;
   }
 }
@@ -227,6 +230,54 @@ function proofConfirmed(proof, state) {
 function requireList(value, name) {
   if (!Array.isArray(value)) throw Error(name + '未完整同步');
   return value;
+}
+
+async function claimDailyChest(client, protocol, ledger, records, who, now, enabled, report) {
+  const today = day(now());
+  const prefix = 'homelandChest:' + who + ':';
+  const key = prefix + today;
+  const previous = records[key];
+  if (previous?.confirmed || observedChestClaims.get(client) === key) return null;
+  const type = protocol?.ShopType?.DUAL_COMBINE_SHOP;
+  const label = '领取工坊商店每日免费宝箱';
+  const request = 'BuyShopProductRequest';
+  const canSend = () => enabled() && day(now()) === today;
+  const products = async () => requireList(normalize(await client.request('ShopInfoRequest', { type }, 'ShopInfoResponse')).product, '工坊商店');
+  const claimed = (offers, id) => day(now()) === today && offers.some(offer =>
+    offer.id === id && offer.asset?.id === DAILY_CHEST && validCount(offer.buyTimes) && offer.buyTimes > 0);
+  let ticket;
+  try {
+    if (!validCount(type) || !protocol.ShopInfoRequest || !protocol.ShopInfoResponse || !protocol[request]) {
+      throw Error('当前客户端缺少工坊商店定义');
+    }
+    for (const [oldKey, entry] of Object.entries(records)) {
+      if (oldKey.startsWith(prefix) && entry.confirmed && entry.details?.day < today) ledger.releaseCompletedKey(oldKey);
+    }
+    const offers = await products();
+    if (previous) {
+      if (claimed(offers, previous.details.id)) ledger.resolveKey(key, true);
+      else report({ label, skipped: true, reason: '今日宝箱已发送领取，等待商店次数确认' });
+      return null;
+    }
+    const box = offers.find(offer => offer.asset?.id === DAILY_CHEST && validCount(offer.asset.num) && offer.asset.num > 0
+      && validCount(offer.id) && offer.id > 0 && (offer.price == null || offer.price.num === 0)
+      && validCount(offer.buyTimes ?? 0) && validCount(offer.limitBuyTimes) && offer.limitBuyTimes > 0);
+    if (!box || !canSend()) return null;
+    if (box.buyTimes > 0) {
+      observedChestClaims.set(client, key);
+      return null;
+    }
+    ticket = ledger.reserve({}, {}, {}, { uniqueKey: key, details: { kind: 'homelandDailyChest', day: today, id: box.id } });
+    await client.sendWatch(request, { type, id: box.id, num: 1 }, { beforeSend: canSend });
+    if (!claimed(await products(), box.id)) throw Error('已发送，商店领取次数尚未确认');
+    ledger.confirm(ticket);
+    report({ label, ok: true });
+    return { ok: true };
+  } catch (error) {
+    if (ticket && error.request === request && (error.notSent || error.prompt)) ledger.cancel(ticket);
+    report({ label, ok: false, error: error.message });
+    return ticket ? { ok: false } : null;
+  }
 }
 
 export async function runHomelandAutomation(client, protocol, config, player, {
@@ -260,23 +311,37 @@ export async function runHomelandAutomation(client, protocol, config, player, {
       state.stamina = value;
     } else state.stamina = 0;
   }
+  async function readWallet() {
+    const bag = requireList((await read('AllItem')).items, '道具库存');
+    state.items = new Map();
+    for (const { itemId, num } of bag) {
+      const total = (state.items.get(itemId) ?? 0) + num;
+      if (!validCount(num) || !validCount(total)) throw Error('道具库存数量无效');
+      state.items.set(itemId, total);
+    }
+    state.coins = state.items.get(COIN) ?? 0;
+  }
   async function readHome(needsShop) {
     state.home = await read('Homeland');
     requireList(state.home.orna, '家具放置清单');
     requireList(state.home.task, '楼层装修进度');
     if (!validCount(state.home.level) || !validCount(state.home.floor)) throw Error('家园等级或楼层无效');
-    const counters = requireList((await read('CounterInfo')).counters, '家园币计数');
-    state.coins = counters.find(counter => counter.type === COIN_COUNTER)?.num ?? 0;
-    if (!validCount(state.coins)) throw Error('家园币余额无效');
+    await readWallet();
+    if (settings().upgradeHome || homePending.some(([, entry]) => entry.details.proof.kind === 'buy' && 'coins' in entry.details.proof)) {
+      const counters = requireList((await read('CounterInfo')).counters, '家园累计消费');
+      state.totalCoinsSpent = counters.find(counter => counter.type === SPENT_COIN_COUNTER)?.num ?? 0;
+      if (!validCount(state.totalCoinsSpent)) throw Error('家园累计消费无效');
+      if (settings().upgradeHome && !state.heroes && rows(config, 'HomelandLevelCfg').find(row => row.level === state.home.level + 1)?.desc2) {
+        state.heroes = requireList((await read('AllHero')).heroes, '英雄星级');
+      }
+    }
     if (needsShop) {
-      const bag = requireList((await read('AllItem')).items, '道具库存');
-      state.items = new Map(bag.filter(item => validCount(item.num)).map(item => [item.itemId, item.num]));
       state.shop = requireList((await read('HomelandShop')).product, '家园商城');
     }
   }
-  const outstanding = () => Object.entries(ledger.keyRecords()).filter(([, entry]) =>
+  const records = ledger.keyRecords();
+  const pending = Object.entries(records).filter(([, entry]) =>
     !entry.confirmed && entry.details?.kind === 'homelandAction' && entry.details.identity === who);
-  const pending = outstanding();
   const workshopEnabled = current => current.orders || current.freeStamina || current.collectRewards;
   const homeEnabled = current => current.upgradeTech || current.furniture || current.upgradeHome;
   const workshopPending = pending.filter(([, entry]) => workshopOperations.has(entry.details.proof.kind));
@@ -284,17 +349,16 @@ export async function runHomelandAutomation(client, protocol, config, player, {
   let workshopAvailable = workshopEnabled(settings()) || workshopPending.length > 0;
   let homeAvailable = homeEnabled(settings()) || homePending.length > 0;
   const needsShop = () => settings().furniture || homePending.some(([, entry]) => entry.details.proof.kind === 'buy');
+  const canCollect = () => canRun() && settings().collectRewards;
+  const dailyChest = maxSteps > 0 && canCollect()
+    ? await claimDailyChest(client, protocol, ledger, records, who, now, canCollect, report) : null;
   if (workshopAvailable) {
     try { await readWorkshop(); }
     catch (error) { workshopAvailable = false; report({ label: '家园工坊读取', ok: false, error: error.message }); }
   }
   if (homeAvailable && canRun()) {
-    try {
-      await readHome(needsShop());
-      if (settings().upgradeHome && rows(config, 'HomelandLevelCfg').find(row => row.level === state.home.level + 1)?.desc2) {
-        state.heroes = requireList((await read('AllHero')).heroes, '英雄星级');
-      }
-    } catch (error) { homeAvailable = false; report({ label: '家园状态读取', ok: false, error: error.message }); }
+    try { await readHome(needsShop()); }
+    catch (error) { homeAvailable = false; report({ label: '家园状态读取', ok: false, error: error.message }); }
   }
   for (const [key, entry] of pending) {
     const available = workshopOperations.has(entry.details.proof.kind) ? workshopAvailable : homeAvailable;
@@ -309,9 +373,15 @@ export async function runHomelandAutomation(client, protocol, config, player, {
   }
 
   const recipes = workshopAvailable ? workshopRecipes(config) : null;
-  let worked = false;
+  let worked = dailyChest?.ok === true;
   let prioritizeHome = false;
-  for (let index = 0; index < maxSteps && canRun(); index++) {
+  let walletChanged = false;
+  for (let index = dailyChest ? 1 : 0; index < maxSteps && canRun(); index++) {
+    if (walletChanged && homeAvailable) {
+      try { await readWallet(); }
+      catch (error) { homeAvailable = false; report({ label: '家园余额读取', ok: false, error: error.message }); }
+      walletChanged = false;
+    }
     const options = settings();
     const workshop = () => workshopAvailable && workshopEnabled(options) ? planWorkshopAction(state, recipes, options, now()) : null;
     const home = () => homeAvailable && homeEnabled(options) ? planHomeland(state, config, player, options) : null;
@@ -322,33 +392,36 @@ export async function runHomelandAutomation(client, protocol, config, player, {
     if (!protocol?.[step.request] || step.response && !protocol[step.response]) throw Error('当前客户端缺少 ' + step.request + ' 定义');
     const key = 'homeland:' + createHash('sha256').update(JSON.stringify([who, step.proof])).digest('hex');
     const budget = step.cost ? { [fromWorkshop ? 'homelandStamina' : 'homelandCoins']: step.cost } : {};
-    if (!canRun() || !settings()[step.feature]) break;
-    if (step.proof.kind === 'submit' && step.proof.expireTs && step.proof.expireTs <= now() + 1) break;
+    const canSend = () => canRun() && settings()[step.feature]
+      && (fromWorkshop || !step.cost || state.coins - (settings().coinReserve ?? 0) >= step.cost)
+      && (step.proof.kind !== 'submit' || !step.proof.expireTs || step.proof.expireTs > now() + 1);
+    if (!canSend()) break;
     const ticket = ledger.reserve(budget, {}, {}, { uniqueKey: key,
       details: { kind: 'homelandAction', identity: who, proof: step.proof, label: step.label } });
     try {
-      if (!canRun() || !settings()[step.feature]) {
-        ledger.cancel(ticket);
-        break;
-      }
-      if (step.response) await client.request(step.request, step.body, step.response);
-      else await client.sendWatch(step.request, step.body);
+      if (step.response) await client.request(step.request, step.body, step.response, undefined, { beforeSend: canSend });
+      else await client.sendWatch(step.request, step.body, { beforeSend: canSend });
       if (fromWorkshop) await readWorkshop();
       else await readHome(needsShop() || step.proof.kind === 'buy');
       if (!proofConfirmed(step.proof, state)) throw Error('已发送，游戏状态暂未确认');
       ledger.confirm(ticket);
       ledger.releaseCompletedKey(key);
       worked = true;
+      walletChanged = ['submit', 'use'].includes(step.proof.kind);
       report({ label: step.label, ok: true });
     } catch (error) {
-      if (error.notSent === true || error.prompt && error.request === step.request) ledger.cancel(ticket);
+      if (error.request === step.request && (error.notSent === true || error.prompt)) ledger.cancel(ticket);
       report({ label: step.label, ok: false, error: error.message });
       if (fromWorkshop) workshopAvailable = false;
       else homeAvailable = false;
     }
   }
   if (!worked && (homeAvailable || workshopAvailable)) {
-    report({ label: '家园', skipped: true, reason: '暂无满足条件的家园操作，等待体力、棋盘、装修进度、家园币或升级条件变化' });
+    const nextLevel = rows(config, 'HomelandLevelCfg').find(row => row.level === state.home?.level + 1);
+    const wallet = homeAvailable ? '，背包 ' + state.coins + ' 家园币，保留 ' + (settings().coinReserve ?? 0) : '';
+    const progress = homeAvailable && settings().upgradeHome && nextLevel && validCount(state.totalCoinsSpent)
+      ? '，下一级累计消费 ' + state.totalCoinsSpent + '/' + nextLevel.cost : '';
+    report({ label: '家园', skipped: true, reason: '暂无满足条件的家园操作' + wallet + progress });
   }
   return worked;
 }

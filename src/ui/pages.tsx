@@ -139,7 +139,7 @@ export function heroesPage() {
 
 export function dailiesPage() {
   return renderToStaticMarkup(<div className="grid gap-3">
-    <Panel title="每日任务" help="先“探测”查看当前能做哪些任务及不能执行的原因。点金与折扣店默认跳过，勾选允许花钻石才会消费。">
+    <Panel title="每日任务" help="先“探测”查看当前能做哪些任务及不能执行的原因。手动花钻须勾选授权。挂机的每日折扣购买有独立授权，默认开启，每天最多一件。">
 <div className="bar">
       <Button id="dailies-plan" variant="outline">探测</Button>
       <Button id="dailies-run" variant="default">一键完成</Button>
@@ -148,6 +148,11 @@ export function dailiesPage() {
     </div>
 
     <div id="dailies-table"></div></Panel>
+    <Panel title="军备竞赛" help="按本组当前榜单估算。自动追分时按当天允许的动作使用资源，结算前按剩余预算重新判断。">
+      <div className="bar"><Button id="military-refresh" variant="outline">刷新军备预估</Button>
+        <span id="military-status" role="status"></span></div>
+      <div id="military-today"></div><div id="military-policy"></div>
+    </Panel>
 
   </div>)
 }

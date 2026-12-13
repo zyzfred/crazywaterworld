@@ -46,19 +46,29 @@ export async function readWorldOnlineReward(client, config, player) {
   } catch (error) { return { ...state, ready: false, reason: '在线奖励状态未确认：' + error.message }; }
 }
 
-export async function claimWorldOnlineReward(client, config, player, { ledger, enabled = () => true, scheduler, authorize } = {}) {
+export function reconcileWorldOnlineClaims(ledger, player, state, records = ledger.keyRecords()) {
+  if (!valid(state.startTime) || !valid(state.claimed) || !valid(state.claimedAt) || state.claimedAt < state.startTime) return;
+  const prefix = `worldOnline:${exactAutomationId(player.worldId)}:${exactAutomationId(player.playerId)}:${state.startTime}:`;
+  for (const [key, record] of Object.entries(records)) {
+    const details = record.details;
+    if (!key.startsWith(prefix) || record.confirmed || !valid(details?.stage) || details.stage > state.claimed) continue;
+    if (details.doubleReward && (!valid(details.sentAt) || state.claimedAt < details.sentAt)) continue;
+    ledger.resolveKey(key, true);
+  }
+}
+
+export async function claimWorldOnlineReward(client, config, player, {
+  ledger, enabled = () => true, scheduler, scheduleKey = 'worldOnlineRewards', authorize, doubleReward = Boolean(authorize),
+} = {}) {
   const title = '城战在线奖励';
   if (!enabled() || active.has(client)) return { title, skipped: true, reason: '领取已暂停或正在检查' };
   if (!ledger?.reserve || !ledger?.keyRecords) throw new Error('缺少在线奖励确认记录，未发送领取');
   active.add(client);
   try {
     const state = await readWorldOnlineReward(client, config, player);
-    const prefix = `worldOnline:${exactAutomationId(player.worldId)}:${exactAutomationId(player.playerId)}:${state.startTime}:`;
-    if (valid(state.claimed)) for (const [key, record] of Object.entries(ledger.keyRecords())) {
-      if (key.startsWith(prefix) && !record.confirmed && valid(record.details?.stage) && record.details.stage <= state.claimed) ledger.resolveKey(key, true);
-    }
+    reconcileWorldOnlineClaims(ledger, player, state);
     if (!state.ready) {
-      if (state.nextAt > nowOf(client)) scheduler?.defer('worldOnlineRewards', state.nextAt);
+      if (state.nextAt > nowOf(client)) scheduler?.defer(scheduleKey, state.nextAt);
       return { title, skipped: true, reason: state.reason };
     }
     const world = exactAutomationId(player.worldId), owner = exactAutomationId(player.playerId);
@@ -66,20 +76,22 @@ export async function claimWorldOnlineReward(client, config, player, { ledger, e
     const key = worldOnlineRewardKey(player, state);
     if (ledger.keyRecords()[key]) return { title, skipped: true, reason: '本档已发送领取，等待服务器计数更新，不重复提交' };
     const fresh = await readWorldOnlineReward(client, config, player);
-    if (!enabled() || !client.connected || !fresh.ready || fresh.stage !== state.stage || fresh.startTime !== state.startTime || nowOf(client) >= fresh.endTime || exactAutomationId(player.worldId) !== world || exactAutomationId(player.playerId) !== owner) return { title, skipped: true, reason: '领取前状态已变化，下次重新核对' };
-    if (authorize && !await authorize(fresh)) return { title, skipped: true, reason: '领取前副盟主职位或奖励档位已变化' };
+    const canSend = () => enabled() && client.connected && nowOf(client) < fresh.endTime &&
+      exactAutomationId(player.worldId) === world && exactAutomationId(player.playerId) === owner;
+    if (!fresh.ready || fresh.stage !== state.stage || fresh.startTime !== state.startTime || !canSend()) return { title, skipped: true, reason: '领取前状态已变化，下次重新核对' };
+    if (authorize && !await authorize(fresh)) return { title, skipped: true, reason: '领取前本人职位或奖励档位已变化' };
     const ticket = ledger.reserve({}, {}, {}, { uniqueKey: key, details: { kind: 'worldOnlineReward', stage: fresh.stage, startTime: fresh.startTime,
-      ...(authorize ? { doubleReward: true, sentAt: nowOf(client) } : {}) } });
-    if (!enabled() || !client.connected || nowOf(client) >= fresh.endTime) { ledger.cancel(ticket); return { title, skipped: true, reason: '领取已暂停或本次城战已结束' }; }
+      ...(doubleReward ? { doubleReward: true, sentAt: nowOf(client) } : {}) } });
+    if (!canSend()) { ledger.cancel(ticket); return { title, skipped: true, reason: '领取已暂停或本次城战已结束' }; }
     try {
       let receipt;
-      if (authorize) receipt = await client.request('GotWorldOnlineRwdRequest', {}, ['GotRewardResponse', 'OkResponse'], 8000);
-      else await client.sendWatch('GotWorldOnlineRwdRequest', {}, { window: 600 });
+      if (doubleReward) receipt = await client.request('GotWorldOnlineRwdRequest', {}, ['GotRewardResponse', 'OkResponse'], 8000, { beforeSend: canSend });
+      else await client.sendWatch('GotWorldOnlineRwdRequest', {}, { window: 600, beforeSend: canSend });
       const after = await readWorldOnlineReward(client, config, player);
       if (after.startTime === fresh.startTime && after.claimed >= fresh.stage) {
         ledger.confirm(ticket);
-        if (after.nextAt > nowOf(client)) scheduler?.defer('worldOnlineRewards', after.nextAt);
-        return { title: `城战在线奖励第 ${fresh.stage} 档已领取`, ok: true, ...(authorize ? { receipt: receipt?.reward?.asset } : {}) };
+        if (after.nextAt > nowOf(client)) scheduler?.defer(scheduleKey, after.nextAt);
+        return { title: `城战在线奖励第 ${fresh.stage} 档已领取`, ok: true, ...(doubleReward ? { receipt: receipt?.reward?.asset } : {}) };
       }
       return { title, ok: false, pending: true, error: '请求已发送，档位变化尚未确认；保留记录，不重复领取' };
     } catch (error) {

@@ -89,10 +89,10 @@ const edictFestival = () => [{ activityId: '9007199254740993', type: '捞尸人�
   subActivity: [{ subActivityType: 29, openTime: now() - 100, closeTime: now() + 100 }] }];
 
 await test('法旨战令用类型 11 只领已达标档位，重复检查不重领，活动未开放不发请求', async () => {
-  const got = [];
+  const got = [], endTime = now() + 100;
   const f = fixture((name, body) => {
     assert.equal(body.type, 11);
-    if (name === 'BattlePassRequest') return { score: 25, activePay: false, endTime: now() + 100, got };
+    if (name === 'BattlePassRequest') return { score: 25, activePay: false, endTime, got };
     assert.equal(name, 'BattlePassGotRewardRequest');
     got.push({ id: 1, freeGot: true, payGot: false }, { id: 2, freeGot: true, payGot: false });
     return reward;
@@ -108,9 +108,9 @@ await test('法旨战令用类型 11 只领已达标档位，重复检查不重�
 });
 
 await test('法旨战令在活动面板可手动执行', async () => {
-  const got = [];
+  const got = [], endTime = now() + 100;
   const f = fixture((name) => {
-    if (name === 'BattlePassRequest') return { score: 25, activePay: false, endTime: now() + 100, got };
+    if (name === 'BattlePassRequest') return { score: 25, activePay: false, endTime, got };
     got.push({ id: 1, freeGot: true, payGot: false }, { id: 2, freeGot: true, payGot: false });
     return reward;
   });
@@ -483,11 +483,11 @@ await test('赛季宝箱明确被拒释放记录并停止本轮', async () => {
 await test('四项经过真实整轮入口；赛季宝箱默认关闭时不读取也不开箱', async () => {
   const comic = comicServer();
   const chest = chestServer();
-  const got = [];
+  const got = [], endTime = now() + 100;
   const f = fixture((name, body) => {
     if (name.startsWith('Comic') || name === 'MainTaskInfoRequest') return comic.handler(name, body);
     if (name === 'TournamentClaimDailyGiftRequest') return reward;
-    if (name === 'BattlePassRequest') return { score: 25, activePay: false, endTime: now() + 100, got };
+    if (name === 'BattlePassRequest') return { score: 25, activePay: false, endTime, got };
     if (name === 'BattlePassGotRewardRequest') {
       got.push({ id: 1, freeGot: true, payGot: false }, { id: 2, freeGot: true, payGot: false });
       return reward;

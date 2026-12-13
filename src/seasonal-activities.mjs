@@ -1,3 +1,4 @@
+import { militaryRoom } from './military-plan.mjs';
 import { claimOnce } from './extra-free-rewards.mjs';
 import { exactAutomationId } from './automation-policy.mjs';
 import { adAccess, takeAdSlot, prepareAd, coolAd, isAdNotFinished, AD_PACED_REASON, AD_NOT_FINISHED_REASON, AD_PAUSED_REASON } from './ad-shop.mjs';
@@ -18,7 +19,7 @@ import {
   windowOpen
 } from './activity-actions.mjs';
 
-function rankWindow(client, config, player) {
+export function rankWindow(client, config, player) {
   if (!moduleOpen(config, player, '每日跨服比拼')) return false;
   const world = exactAutomationId(player.worldId);
   const season = world ? Number((BigInt(world) / 1000000n) % 1000n) : 0;
@@ -35,7 +36,7 @@ function rankWindow(client, config, player) {
 
 export async function militaryRewards(client, config, ctx) {
   if (!rankWindow(client, config, ctx.player)) return waiting(ctx, '军备竞赛尚未开放');
-  const state = await read(client, 'CrossRankInfo');
+  const state = ctx.crossState ?? await read(client, 'CrossRankInfo');
   if (
     state.grouping ||
     !positive(state.subjectId) ||
@@ -45,14 +46,7 @@ export async function militaryRewards(client, config, ctx) {
     return waiting(ctx, '等待军备竞赛分组或下一场');
   const today = dayOf(clock(client));
   const allowed = () => ctx.enabled() && dayOf(clock(client)) === today && clock(client) < state.settleTime;
-  const levels = table(config, 'CrossRankDailyRwdCfg').filter(
-    (t) => t.subjectId === state.subjectId && t.level <= state.roomLevel
-  );
-  const room = Math.max(0, ...levels.map((t) => t.level));
-  const tiers = levels.filter((t) => t.level === room).sort((a, b) => a.needScore - b.needScore);
-  const mine = state.rankList?.find(
-    (t) => exactAutomationId(t.playerId) === exactAutomationId(ctx.player.playerId)
-  );
+  const { tiers, mine } = militaryRoom(config, state, ctx.player);
   const eligible = tiers.filter((t) => natural(mine?.score) && mine.score >= t.needScore).length;
   if (natural(state.gotDailyRewardIdx) && eligible > state.gotDailyRewardIdx) {
     await claimOnce(client, {
@@ -62,10 +56,15 @@ export async function militaryRewards(client, config, ctx) {
       key: 'arms-score:' + state.settleTime + ':' + state.gotDailyRewardIdx,
       title: '军备竞赛 · 达成积分奖励',
       request: 'GetDailyRewardRequest',
-      verify: async (reply) =>
-        hasReward(reply) && (await read(client, 'CrossRankInfo')).gotDailyRewardIdx > state.gotDailyRewardIdx
+      verify: async (reply) => {
+        if (!hasReward(reply)) return false;
+        const next = await read(client, 'CrossRankInfo');
+        return next.settleTime === state.settleTime && next.subjectId === state.subjectId &&
+          next.gotDailyRewardIdx > state.gotDailyRewardIdx;
+      }
     });
   }
+  if (ctx.scoresOnly || !allowed()) return;
   // 原客户端军备礼包页显示所有 weekDay>0 的零元日礼包，付费条目的星期规则另算。
   const packs = table(config, 'LimitedPackCfg').filter(
     (r) => r.type === '日礼包' && r.price === 0 && r.weekDay > 0 && positive(r.limitedTimes)

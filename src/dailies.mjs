@@ -15,6 +15,7 @@
 //   WeeklyActivityRewardCfg 120/240/360/480/600。
 
 import { displayMaterial } from './config.mjs';
+import { militaryHold } from './military-reservations.mjs';
 import { normalize } from './worlds.mjs';
 import { FREE_DAILY_PACK_ID } from './actions.mjs';
 import { arenaDailyDriver } from './arena.mjs';
@@ -303,8 +304,8 @@ export const DAILY_DRIVERS = {
 
   1011: { id: 1011, title: '累计联盟情报', probes: [], evaluate: automationReason('联盟情报领奖与派舰') },
   1012: { id: 1012, title: '累计联盟订单', probes: [], evaluate: automationReason('提交联盟订单') },
-  1013: { id: 1013, title: '累计联盟互助', probes: [['GuildAidListRequest', { type: 0 }]], evaluate: lockedReason('联盟互助') },
-  1014: { id: 1014, title: '累计请求帮助', probes: [], evaluate: lockedReason('联盟求助') },
+  1013: { id: 1013, title: '累计联盟互助', probes: [['GuildAidListRequest', { type: 0 }]], evaluate: automationReason('帮助盟友') },
+  1014: { id: 1014, title: '累计请求帮助', probes: [], evaluate: automationReason('请求帮助') },
   1015: { id: 1015, title: '城战获得功勋', probes: [], evaluate: automationReason('城战接续（20:00-21:00 限时）', '世界与挑战') },
   1016: { id: 1016, title: '博物馆探险', probes: [], evaluate: automationReason('派遣博物馆探险队', '博物馆') },
   1017: { id: 1017, title: '参与积分赛', probes: [['LeagueInfoRequest', {}]], evaluate: lockedReason('跨服积分赛') },
@@ -409,7 +410,7 @@ export async function surveyDailies(client, protocol, { config = null, player = 
   }
   const gold = probe('ClickGoldInfoRequest')?.info;
   const freeLimit = config?.tables?.OfflineParamCfg?.data?.find(row => row.paramName === '免费点金次数')?.paramValue;
-  return { daily, tasks: evaluations, chests: planChests(daily, config), gift, ruby, config, player,
+  return { daily, discountShop: probe('DiscountShopRequest'), tasks: evaluations, chests: planChests(daily, config), gift, ruby, config, player,
     freeRecruitAt: probe('RecruitInfoRequest')?.hero?.freeEndTimeSeconds,
     freeGoldAt: freeLimit > 0 && gold?.freeTimes >= freeLimit ? gold.resetTime : undefined,
   };
@@ -442,6 +443,11 @@ export async function runDailies(client, protocol, survey, { allowMutate = false
     }
     for (const action of entry.actions) {
       if (!allowAction(entry.task.id, action)) continue;
+      const heldFor = militaryHold(client, action.request, action.body);
+      if (heldFor) {
+        const outcome = { id: entry.task.id, title: entry.task.title, request: action.request, skipped: true, reason: '已为军备「'+heldFor+'」保留' };
+        results.push(outcome); onStep?.(outcome); continue;
+      }
       if (!allowPaid && action.costs?.some(item => item.id === 'RUBY' && item.num > 0)) {
         const outcome = { id: entry.task.id, title: entry.task.title, skipped: true, reason: '本次操作未允许花钻石' };
         results.push(outcome); onStep?.(outcome); continue;

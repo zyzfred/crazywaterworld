@@ -27,7 +27,10 @@ export function workshopRecipes(config) {
       || drops.some(drop => !pieces.has(drop.pieceId) || !Number.isFinite(drop.weight) || drop.weight <= 0)) return [];
     return [{ ...producer, drops, totalWeight: drops.reduce((sum, drop) => sum + drop.weight, 0) }];
   });
-  return { pieces, previous, producers };
+  const rewardBoxes = new Map(producers.filter(producer => producer.cost === 0 && producer.count > 0
+    && producer.drops.every(drop => rewardGroups.has(pieces.get(drop.pieceId).pieceGroup)))
+    .map(producer => [producer.produceid, producer]));
+  return { pieces, previous, producers, rewardBoxes };
 }
 
 function requirements(order) {
@@ -149,7 +152,7 @@ function planForOrder({ needs }, snapshot, recipes, context) {
   return null;
 }
 
-function planRewards(cells, warehouse, recipes, needed, empty, now) {
+function planRewards(cells, snapshot, recipes, needed, empty, now) {
   const eligible = cells.filter(cell => cell.state !== LOCKED && !needed.has(pieceId(cell))
     && rewardGroups.has(recipes.pieces.get(pieceId(cell))?.pieceGroup));
   const maxReward = id => recipes.pieces.get(id)?.type === '可使用' && !recipes.pieces.get(id).nextId
@@ -160,23 +163,29 @@ function planRewards(cells, warehouse, recipes, needed, empty, now) {
     const resultId = recipes.pieces.get(id).nextId;
     if (!resultId || !recipes.pieces.has(resultId)) continue;
     const from = matching.find(cell => cell.state === OPEN);
-    const to = matching.find(cell => cell !== from);
+    const to = matching.find(cell => cell !== from && cell.state === HALF_LOCKED)
+      ?? matching.find(cell => cell !== from);
     if (from && to) return { kind: 'merge', from, to, resultId };
   }
-  if (!empty) return null;
-  const bag = (warehouse?.pieces ?? []).filter(piece => !needed.has(piece.pieceCfgId)
+  const stored = snapshot.warehouse?.pieces ?? [];
+  const bag = stored.filter(piece => !needed.has(piece.pieceCfgId)
     && rewardGroups.has(recipes.pieces.get(piece.pieceCfgId)?.pieceGroup));
-  const pull = bag.find(piece => maxReward(piece.pieceCfgId) || eligible.some(cell => pieceId(cell) === piece.pieceCfgId)
-    || (empty > 1 && bag.some(other => other !== piece && other.pieceCfgId === piece.pieceCfgId)));
-  if (pull) return { kind: 'retrieve', piece: pull };
-  if (empty < 2) return null;
-  const supplier = recipes.producers.find(producer => producer.cost === 0 && producer.count > 0
-    && producer.drops.every(drop => rewardGroups.has(recipes.pieces.get(drop.pieceId)?.pieceGroup))
-    && cells.some(cell => cell.state === OPEN && pieceId(cell) === producer.produceid
-      && cell.piece.produceLeft > 0 && (cell.piece.produceCdTs ?? 0) <= now));
-  if (supplier) return { kind: 'produce', supplier,
-    cell: cells.find(cell => cell.state === OPEN && pieceId(cell) === supplier.produceid
-      && cell.piece.produceLeft > 0 && (cell.piece.produceCdTs ?? 0) <= now) };
+  const pull = bag.find(piece => maxReward(piece.pieceCfgId) || eligible.some(cell => pieceId(cell) === piece.pieceCfgId));
+  if (empty && pull) return { kind: 'retrieve', piece: pull };
+  const pair = bag.find(piece => bag.some(other => other !== piece && other.pieceCfgId === piece.pieceCfgId));
+  if (empty >= 2 && pair) return { kind: 'retrieve', piece: pair };
+  const usableBox = piece => recipes.rewardBoxes.has(piece?.pieceCfgId)
+    && piece.produceLeft > 0 && (piece.produceCdTs ?? 0) <= now;
+  const box = cells.find(cell => cell.state === OPEN && usableBox(cell.piece));
+  if (empty && box) return { kind: 'produce', cell: box, supplier: recipes.rewardBoxes.get(pieceId(box)) };
+  const storedBox = stored.find(usableBox);
+  if (empty >= 2 && storedBox) return { kind: 'retrieve', piece: storedBox };
+  if (empty && snapshot.chestCount > 0) return { kind: 'chest' };
+  // Pulling into the last cell frees a slot in a full warehouse for the next swap.
+  if (empty && (pair || storedBox) && stored.length >= snapshot.warehouse?.warehouseCap) {
+    return { kind: 'retrieve', piece: pair ?? storedBox };
+  }
+  if (pull || pair || box || storedBox || snapshot.chestCount > 0) return { kind: 'needsSpace' };
   return null;
 }
 
@@ -233,27 +242,35 @@ export function planWorkshop(snapshot, recipes, { stamina, now, doOrders = true,
   if (new Set(allPieces.map(piece => piece.uid)).size !== allPieces.length) throw Error('工坊棋子标识重复');
   const empty = cells.filter(cell => cell.state === OPEN && !occupied(cell)).length;
   const boardCounts = workshopBoardCounts(cells);
-  const orders = (doOrders ? snapshot.orders : []).flatMap(order => {
+  const orders = snapshot.orders.flatMap(order => {
     const needs = requirements(order);
     if (!needs || !nonnegative(order.slot) || !nonnegative(order.orderId)
-      || (order.expireTs && order.expireTs <= now)) return [];
-    return [{ order, needs }];
-  }).sort((a, b) => (a.order.expireTs || Infinity) - (b.order.expireTs || Infinity) || a.order.slot - b.order.slot);
+      || (order.expireTs && order.expireTs <= now + 1)) return [];
+    let maxLevel = 0, basePieces = 0;
+    for (const [id, count] of needs) {
+      const level = recipes.pieces.get(id)?.level;
+      if (!Number.isSafeInteger(level) || level < 1) return [{ order, needs, maxLevel: Infinity, basePieces: Infinity }];
+      maxLevel = Math.max(maxLevel, level);
+      basePieces += count * 2 ** (level - 1);
+    }
+    return [{ order, needs, maxLevel, basePieces }];
+  }).sort((a, b) => a.maxLevel - b.maxLevel || a.basePieces - b.basePieces
+    || (a.order.expireTs || Infinity) - (b.order.expireTs || Infinity) || a.order.slot - b.order.slot);
 
-  const ready = orders.find(({ needs }) => isOrderReady(needs, boardCounts));
-  if (ready) return { kind: 'submit', ...ready };
   const orderItems = new Set(orders.flatMap(({ needs }) => [...needs.keys()]));
-  if (collectRewards) {
-    const reward = planRewards(cells, snapshot.warehouse, recipes, orderItems, empty, now);
-    if (reward) return { ...reward, reward: true };
+  const reward = collectRewards && planRewards(cells, snapshot, recipes, orderItems, empty, now);
+  const rewardNeedsSpace = reward?.kind === 'needsSpace';
+  if (reward && !rewardNeedsSpace) return { ...reward, reward: true };
+  if (doOrders) {
+    for (const entry of orders) {
+      if (isOrderReady(entry.needs, boardCounts)) return { kind: 'submit', order: entry.order, needs: entry.needs };
+      if (!Number.isFinite(entry.maxLevel)) continue;
+      const action = planForOrder(entry, { ...snapshot, cells }, recipes, { stamina, now, empty, boardCounts });
+      if (action) return action;
+    }
+    if (orders.length && empty > 1 && snapshot.chestCount > 0) return { kind: 'chest' };
   }
-  for (const order of orders) {
-    if ([...order.needs.keys()].some(id => !recipes.pieces.has(id))) continue;
-    const action = planForOrder(order, { ...snapshot, cells }, recipes, { stamina, now, empty, boardCounts });
-    if (action) return action;
-  }
-  if (!doOrders) return null;
-  if (orders.length && empty > 1 && snapshot.chestCount > 0) return { kind: 'chest' };
+  if (!doOrders && !rewardNeedsSpace) return null;
 
   const needed = new Set(orders.flatMap(({ needs }) => [...needs.keys()].flatMap(id => [...ancestorAmounts(id, recipes).keys()])));
   const exactReserved = exactReservedUids(cells, orders);
@@ -265,22 +282,24 @@ export function planWorkshop(snapshot, recipes, { stamina, now, doOrders = true,
         && bag.some(piece => piece.pieceCfgId === supplier.produceid
           && (supplier.count === 0 || piece.produceLeft > 0) && (piece.produceCdTs ?? 0) <= now)))));
 
-  if (!empty || needsSecondSlot) {
+  if (!empty || needsSecondSlot || rewardNeedsSpace) {
     // 棋盘占满（或差一格解锁取仓/开箱）时，无论当前订单是否需要，先合成副产物/多余棋子腾出空间。
     const nonOrderMerge = findSpaceMerge(cells, recipes, { excludedIds: needed });
-    if (nonOrderMerge) return nonOrderMerge;
+    if (nonOrderMerge) return { ...nonOrderMerge, reward: rewardNeedsSpace };
     const surplusMerge = findSpaceMerge(cells, recipes, { excludedUids: exactReserved });
-    if (surplusMerge) return surplusMerge;
+    if (surplusMerge) return { ...surplusMerge, reward: rewardNeedsSpace };
   }
 
-  if (!empty && !bagFull) {
+  if ((!empty || rewardNeedsSpace) && !bagFull) {
     // 棋盘占满且暂无可合成非生产器棋子时，再暂存一枚非订单、非生产器棋子到仓库腾位。
-    const candidate = cells.find(cell => cell.state === OPEN && occupied(cell) && !needed.has(pieceId(cell))
-      && recipes.pieces.get(pieceId(cell))?.type !== '生产器'
-      && !rewardGroups.has(recipes.pieces.get(pieceId(cell))?.pieceGroup));
-    if (candidate) return { kind: 'store', cell: candidate };
+    const storable = cells.filter(cell => cell.state === OPEN && occupied(cell) && !needed.has(pieceId(cell))
+      && recipes.pieces.get(pieceId(cell))?.type !== '生产器');
+    const candidate = storable.find(cell => !rewardGroups.has(recipes.pieces.get(pieceId(cell))?.pieceGroup))
+      ?? (rewardNeedsSpace && storable.find(cell => !bag.some(piece => piece.pieceCfgId === pieceId(cell))));
+    if (candidate) return { kind: 'store', cell: candidate, reward: rewardNeedsSpace };
   }
 
+  if (!doOrders) return null;
   if (!empty) {
     // 棋盘和仓库都满且无常规可合成对时，依次尝试合并可升级生产器或其余可合成对打破死锁。
     const generatorMerge = findSpaceMerge(cells, recipes, { excludedUids: exactReserved, allowGenerators: true });

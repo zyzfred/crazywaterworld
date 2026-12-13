@@ -89,7 +89,7 @@ flowchart LR
 | 挑战页 → 跨服积分赛 | `GET /api/league`、`POST /api/league/formation`、`/preview`、`/fight`、`/ticket`、`/settings` | 赛况和可能初始化分组的请求经账号队列，阵容回读和战报独立核对，购券每次一张 | 编辑攻守共用阵容和顺序、预览逐队对位、手动挑战和购买、设置周日排名目标 |
 | 挑战页 → 试炼「挑战一次/扫荡」 | `POST /api/trials/challenge`、`POST /api/trials/sweep` | 检查未在连续推关中，经 `enqueue` 执行单次挑战或免费/免广/钻石扫荡 | 游戏内消耗对应试炼次数或钻石进行扫荡/挑战 |
 | 资源→日常 →「探测/一键完成/单项」 | `GET /api/dailies`、`POST /api/dailies/run` / `single` | 探测可做项；执行时遵守「允许花钻石」勾选 | 游戏内完成免费招募、点金、竞技场、折扣店等日常任务并领活跃宝箱 |
-| 资源→联盟→盟主 | `GET/POST /api/guild/leader` | 只读席位、成员和候补；仅盟主可授权轮换、指定指挥或转让。R4 可在确认后发联盟聊天提名。非盟主手动申请 R5 时各发送一次联盟消息和现任盟主私聊，随后只查询身份。详情见[操作指南](../console-guide.md#盟主与副盟主轮换)。 |
+| 资源→联盟→盟主 | `GET/POST /api/guild/leader` | 只读席位、成员和候补。职级推送或刷新名单确认本号重新成为 R5 后清除上次失权提示，轮换需手动开启。仅盟主可授权轮换、指定指挥或转让。R4 可在确认后发联盟聊天提名。非盟主手动申请 R5 时各发送一次联盟消息和现任盟主私聊，随后只查询身份。详情见[操作指南](../console-guide.md#盟主与副盟主轮换)。 |
 | 资源→联盟 → 福利/求助/科技/单次互助 | `POST /api/guild/welfare`、`aid/claim`、`tech/upgrade`、`mutual/start` | 单次互助按预设周期检查并向选定盟友赠料/求助，跨日或断开停止 | 游戏内领联盟福利、收求助物资、升1级科技、循环互助刷贡献 |
 | 资源→英雄与装备 → 养成/任命/装备/阵容/编队 | `POST /api/heroes/run`、`appointments/run`、`equipment/wear\|enhance`、`equipment/crafting/*`、`lineups/apply`、`fleets/formation` | 先按游戏红点/攻略/状态核对，再串行发送 | 游戏内给英雄升级/升星/升技能、自动职位任命、穿戴/强化/制作装备、套用推荐阵容、初始化空舰队编队 |
 | 资源→活动 → 不差钱/超凡英雄/海商王/通用活动 | `POST /api/{week-order,hero-raid,merchant,activities}/settings`、`POST /api/activities/run`、`week-order/submit\|buy`、`merchant/step` | 活动配置支持未开放时预配置；单次执行共用持久防重账本 | 游戏内提交/买料完成不差钱订单、海商王单步交易、领取对应周期/限时活动奖励 |
@@ -167,3 +167,11 @@ sequenceDiagram
     Sync->>Server: 保留所有旧记录，继续暂缓写入，待下次重试
   end
 ```
+
+### 每日任务里的军备竞赛
+
+「资源与玩法 → 日常 → 军备竞赛」分别读取 `GET /api/military/settings`（离线周计划）和 `GET /api/military`（本组实时预估）。点名次可预选本期目标，明确保存后生效。保存使用账号配置版本，沿用全局钻石开关、保留余额、每日限额和加速器保留个数。按期授权的加速器、钻石和普通材料上限在换日或换场后失效；空白材料上限表示允许使用可用库存。旧账号沿用原有军备领奖开关。
+
+## 每日任务模式
+
+每日模式开关放在挂机页，细项位于日常与活动。配置预览读取草稿，挂机只用生效配置。总览按 dailyMode 子项展示状态，旧任务不重复接管。手动日常的单项报价不能自动延伸到刷新后的商品。

@@ -14,6 +14,7 @@ const settingsScript = readFileSync(new URL('./settings-ui.js', import.meta.url)
 const activitiesScript = readFileSync(new URL('./ui/activities.js', import.meta.url), 'utf8');
 const settingsCss = readFileSync(new URL('./settings.css', import.meta.url), 'utf8');
 const giftCodeScript=readFileSync(new URL('./gift-codes-ui.js',import.meta.url),'utf8');
+const militaryScript=readFileSync(new URL('./military-ui.js',import.meta.url),'utf8');
 const rankingScript=readFileSync(new URL('./activity-rankings-ui.js',import.meta.url),'utf8');
 const activityStatisticsScript=readFileSync(new URL('./activity-statistics-ui.js',import.meta.url),'utf8');
 const inventoryScript=readFileSync(new URL('./inventory-ui.js',import.meta.url),'utf8');
@@ -478,6 +479,10 @@ function renderAccountSelect() {
     $('cred-show').disabled=!current;
     renderAccounts();
   }
+  if (militaryOwner && militaryOwner !== current) {
+    resetMilitary();
+    if (current && !$('tab-dailies').classList.contains('hidden')) void loadMilitary();
+  }
   if(activityStatsOwner!==null&&activityStatsOwner!==current)resetActivityStatistics();
   if(worldMapOwner!==null&&worldMapOwner!==current)resetWorldMap();
   if (productionPlanOwner !== null && (productionPlanOwner !== current || !snapshot.connected || snapshot.paused || disconnected.has(current))) resetProductionPlan();
@@ -685,9 +690,8 @@ function renderArena(data) {
   $('arena-buy').disabled = arenaPurchaseAccounts.has(current) || data.tickets == null || !data.buyPrice;
   $('arena-state').textContent = data.revision == null ? data.reason
     : !data.gatesOpen ? '日常总开关已关闭，请在挂机 → 日常与活动中开启'
-    : data.rush && !data.running ? '冲榜已开启，请在挂机页开始挂机'
-    : data.rush ? data.reason
-    : (data.daily ? '日常挑战已开启' : '竞技场自动操作已关闭') + ' · 对手战力上限 ' + data.maxPowerPercent + '%';
+    : (data.rush || data.daily) && !data.running ? '竞技场自动挑战已开启，请在挂机页开始挂机'
+    : data.rush ? data.reason : data.reason + ' · 对手战力上限 ' + data.maxPowerPercent + '%';
 }
 async function refreshArena() {
   if ($('tab-stages').classList.contains('hidden')) return;
@@ -1905,6 +1909,7 @@ ${guildLeaderScript}
 ${helpTipsScript}
 ${mapMotionPosition.toString()}
 ${worldMapScript}
+${militaryScript}
 ${rankingScript}
 ${activityStatisticsScript}
 ${inventoryScript}
@@ -2026,6 +2031,7 @@ function activateConsolePage(button, resource = selectedResource) {
     }
     refreshProgression();
     if (button.dataset.tab === 'overview') {refreshOverview();refreshLoop();}
+    if(isResource&&resource==='dailies') void loadMilitary();
     if(isResource&&resource==='inventory')refreshManualWorld();
     if(isResource&&resource==='heroes')refreshOverview();
     if (button.dataset.tab === 'account') {

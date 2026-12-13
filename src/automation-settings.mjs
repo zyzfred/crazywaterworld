@@ -1,3 +1,4 @@
+import { militaryDefaults, militaryGoals, militaryDays } from './military-plan.mjs';
 import { normalizeBossPreset } from './world-boss-loadout.mjs';
 import { automationControlFields, automationControls, idleControlFields } from './automation-controls.mjs';
 import path from 'node:path';
@@ -25,10 +26,13 @@ export const DEMAND_SOURCES = [
 
 export const DEFAULT_SETTINGS = {
   ...EXTENDED_DEFAULTS,
+  military: militaryDefaults,
   // 连接被顶号后，挂机可按当前账号的策略自动恢复连接。
   // 时间使用北京时间（HH:mm）；深夜窗口支持跨午夜配置。
   login: { autoReconnect: false, intervalSeconds: 900, jitterSeconds: 0, quietHours: true, quietStart: '02:00', quietEnd: '07:00', quietIntervalSeconds: 60, maxRetries: 5 },
   schedule: taskSettings(),
+  dailyMode: { enabled: true, battle: true, pirate: true, radar: true, mutual: true, shop: true,
+    preferredPrice: 50, adShop: true, museum: true },
   eventActions: { compassThreshold: 10, compassDrawCount: 10 },
   activityAutomation: activityAutomationDefaults,
   weekOrder: { enabled: true, allowDiamonds: false },
@@ -90,6 +94,12 @@ const int = (max = 1_000_000_000, min = 0) => ({ kind: 'number', min, max });
 const strings = (max = 300) => ({ kind: 'list', max });
 const constraints = {
   ...EXTENDED_CONSTRAINTS,
+  ...Object.fromEntries([...militaryDays.map((_,i) => 'day' + (i+1)), 'overrideGoal'].map(field =>
+    ['military.' + field, { kind: 'choice', values: militaryGoals }])),
+  'military.overrideSettle': int(4294967295), 'military.overrideSubject': int(),
+  'military.overrideDay': int(), 'military.budgetDay': int(),
+  'military.budgetSettle': int(4294967295), 'military.budgetSubject': int(),
+  'military.acceleratorLimit': int(), 'military.diamondLimit': int(), 'military.materialLimits': { kind: 'materialLimits' },
   ...Object.fromEntries([0, 1, 2].flatMap(index => Object.entries(SILICON_FLEET_NUMBERS).map(([key, rule]) => ['silicon.fleets.' + index + '.' + key, rule]))),
   'login.intervalSeconds': int(86400, 1), 'login.jitterSeconds': int(86400),
   'login.quietIntervalSeconds': int(86400, 1), 'login.maxRetries': int(10000, 1),
@@ -123,6 +133,7 @@ const constraints = {
   'pet.releaseQualities': { ...strings(4), values: ['BLUE','PURPLE','ORANGE','RED'] },
   'forge.decomposeQualities': { ...strings(5), values: ['GREEN','BLUE','PURPLE','ORANGE','RED'] },
   'cargo.dailyLoadLimit': int(), 'pet.species': strings(), 'pet.quality': { kind: 'choice', values: ['BLUE', 'PURPLE', 'ORANGE', 'RED'] },
+  'dailyMode.preferredPrice': int(100000),
   'museum.factor': int(3, 1), 'museum.factorMaterials': strings(), 'museum.stockThreshold': int(), 'museum.matchedFactor': int(3, 1),
   'museum.maps': strings(), 'museum.dailyGuideLimit': int(), 'resources.keepAccelerators': int(), 'resources.diamondThreshold': int(),
   'resources.diamondDailyLimit': int(), 'gold.times': int(1000), 'heroes.heroIds': strings(), 'heroes.keepExp': int(),
@@ -180,6 +191,7 @@ export function defaultSettings() { return copy(DEFAULT_SETTINGS); }
 
 // 兼容上游已有的快捷开关。未保存细化配置时，执行仍沿用上游行为。
 const nativeFields = {
+  dailyMode: ['dailyMode.enabled'],
   stageAuto: ['progression.mainline'],
   trialPaidSweep: ['trials.paid'], trialAdSweep: ['trials.ads'],
   diveEnhance: ['gather.upgradeDiving'], autoDive: ['gather.diving'], salvageEnhance: ['gather.upgradeSalvage'],
@@ -219,6 +231,8 @@ export function nativeTaskValues(settings, current) {
 }
 
 export function hasExtraWork(settings) {
+  if (settings?.dailyMode?.enabled && settings.loop.dailies && settings.dailies.enabled) return true;
+  if (settings?.military?.enabled && settings.loop?.dailies && settings.dailies?.enabled) return true;
   if (settings?.alliance?.enabled || settings?.heroRaid?.enabled || settings?.silicon?.enabled || settings?.homeland?.enabled) return true;
   return !!settings && ((settings.loop.world && (settings.museum.runEnabled !== false && (settings.museum.enabled || settings.museum.upgrade) || settings.events.enabled || settings.pet.enabled || (settings.gather.enabled !== false && settings.gather.diving && settings.gather.keyOpen))) || (settings.loop.heroes && settings.heroes.enabled)
     || (settings.progression?.enabled && (settings.progression.mainline || settings.progression.trials)) || settings.pirateHunt?.enabled
@@ -260,6 +274,10 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
       } else if (rule?.kind === 'time') {
         if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) errors[name] = '请输入有效时间（HH:mm）';
         else output[group][key] = value;
+      } else if (rule?.kind === 'materialLimits') {
+        if (!plain(value) || Object.keys(value).length > 300 || Object.entries(value).some(([id,n]) =>
+          !id || id.length > 100 || ['constructor','__proto__','prototype','RUBY','加速器'].includes(id) || !Number.isSafeInteger(n) || n < 0)) errors[name] = '材料预算必须为各资源的非负整数上限';
+        else output[group][key] = copy(value);
       } else if (rule?.kind === 'bossPreset') {
         try { output[group][key] = normalizeBossPreset(value); } catch (error) { errors[name] = error.message; }
       } else if (rule?.kind === 'chatText') {
@@ -447,12 +465,12 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
   }
   if (source === 'stored') return input;
 
-  const addedGroups = ['login', 'treasure', 'cityWar', 'fleetStation', 'forge', 'antique', 'trials', 'pirateHunt',
+  const addedGroups = ['dailyMode', 'military', 'login', 'treasure', 'cityWar', 'fleetStation', 'forge', 'antique', 'trials', 'pirateHunt',
     'radar', 'worldBoss', 'pirateSweep', 'eventActions', 'activityAutomation', 'merchant', 'weekOrder', 'ads', 'arena', 'league', ...Object.keys(EXTENDED_DEFAULTS)];
   for (const group of addedGroups) {
     if (!Object.hasOwn(input, group)) input[group] = copy(DEFAULT_SETTINGS[group]);
   }
-  for (const group of ['login', 'merchant', 'activityAutomation', 'antique', 'pirateHunt', 'league', ...Object.keys(EXTENDED_DEFAULTS)]) {
+  for (const group of ['dailyMode', 'login', 'merchant', 'activityAutomation', 'antique', 'pirateHunt', 'league', ...Object.keys(EXTENDED_DEFAULTS)]) {
     if (plain(input[group])) input[group] = { ...copy(DEFAULT_SETTINGS[group]), ...input[group] };
   }
   const addedFields = {

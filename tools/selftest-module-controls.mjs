@@ -189,6 +189,7 @@ try {
       assert.deepEqual((await api('settings', null, 'module-b')).data.settings, other.data.settings);
       assert(!app.sessions.get('module-a').client);
       const none = settingsFromNative(Object.fromEntries(automationTasks.map(task => [task.key, false])));
+      none.league.autoClimb = false; // This fixture must also disable the independent, default-on league task.
       none.radar.enabled = true; none.radar.runEnabled = false;
       const current = await api('settings');
       const changed = await api('settings', { confirm: true, settings: none, revision: current.data.revision });

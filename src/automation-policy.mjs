@@ -1,3 +1,4 @@
+import { assertMilitarySpendAllowed } from './military-reservations.mjs';
 import { normalize } from './worlds.mjs';
 import { goldAccountKey, reserveGold, rejectGold, cancelUnsentGold, confirmGoldOperation, readGoldSpendState, settleGoldSpendState, refreshGoldSpend } from './gold-reservations.mjs';
 import { beginOrderMaterialSpend, cancelOrderMaterialSpend, confirmOrderMaterialSpends, pendingFarmMaterialSpends, pendingMuseumMaterialSpends,
@@ -81,6 +82,7 @@ export function nativePreferenceEnabled(settings, key) {
     fishEnhance: () => settings.loop.world && settings.gather.upgradeFishing,
     diveEnhance: () => settings.loop.world && settings.gather.upgradeDiving,
     salvageEnhance: () => settings.loop.world && settings.gather.upgradeSalvage,
+    dailyMode: () => settings.loop.dailies && settings.dailies.enabled && settings.dailyMode?.enabled === true,
     dailyRewards: () => settings.dailies.enabled && settings.dailies.claimTasks,
     chests: () => settings.dailies.enabled && (settings.dailies.claimDailyChest || settings.dailies.claimWeeklyChest),
     gift: () => settings.dailies.enabled && settings.dailies.claimGift,
@@ -167,6 +169,11 @@ function actionCosts(step) {
   return costs;
 }
 
+export function discountPurchaseKey(player, ledger, day = ledger?.snapshot().day) {
+  const world = exactAutomationId(player?.worldId), role = exactAutomationId(player?.playerId);
+  return world && role && ledger ? 'discount:' + world + ':' + role + ':' + day + ':1007' : null;
+}
+
 export function actionCounters(step) {
   const result = { ...step.counters };
   const diamonds = actionCosts(step).get('RUBY') ?? 0;
@@ -186,7 +193,8 @@ export function createActionGuard(client, getSettings, ledger, { enabled = () =>
     record.log.phase(confirmed ? 'confirmed' : 'unknown', confirmed ? 'confirmed' : 'pending', { reason: outcome?.reason });
   };
   return {
-    async before(step, { waterSnapshot } = {}) {
+    async before(step, { waterSnapshot, reservation, verifySpend } = {}) {
+      assertMilitarySpendAllowed(client, step.request, step.body);
       let settings = getSettings?.();
       const planting = step.request === 'FarmPlantRequest';
       const exploring = step.request === 'MuseumStartExploreRequest';
@@ -273,18 +281,26 @@ export function createActionGuard(client, getSettings, ledger, { enabled = () =>
         for (const [id, cost] of costs) nextBalances.set(id, balances.get(id) - cost);
       }
       const counters = actionCounters(step);
+      if (step.request === 'DiscountShopBuyRequest' && player) {
+        const uniqueKey = discountPurchaseKey(player, ledger);
+        if (!settings || !uniqueKey || !counters.diamonds) throw new AutomationSkip('折扣购买权限、价格或角色未确认');
+        if (ledger.hasKey(uniqueKey)) throw new AutomationSkip('今日折扣已购买或结果待确认');
+        reservation = { ...reservation, record: { uniqueKey, details: {
+          kind: 'discountPurchase', id: step.body.id, price: counters.diamonds,
+        } } };
+      }
       if (step.factoryBatch && materialStock) step.factoryBatch.checkedStock = new Map(materialStock);
       let ticket = null;
       if (settings && Object.values(counters).some(Boolean)) {
         if (!ledger) throw new AutomationSkip('无法记录当日用量，已跳过本次消费');
-        try { ticket = ledger.reserve(counters, usageLimits(settings), step.counterMinimums); }
+        try { ticket = ledger.reserve(counters, { ...reservation?.limits, ...usageLimits(settings) }, step.counterMinimums, reservation?.record); }
         catch (error) { throw new AutomationSkip(error.message); }
       }
       let materials, gold, operation;
       if (account) {
         try {
           if (!enabled() || goldAccountKey(player) !== account) throw new AutomationSkip('操作已暂停或账号已切换');
-          operation = !planting && !exploring ? await captureSpendOperation(client, step, { waterSnapshot }).catch(error => {
+          operation = verifySpend ? { confirmed: false, verify: verifySpend } : !planting && !exploring ? await captureSpendOperation(client, step, { waterSnapshot }).catch(error => {
             // A production request without its baseline cannot be reconciled
             // later; do not send it and create a permanently unprovable lock.
             if (producing) throw error;

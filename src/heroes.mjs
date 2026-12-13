@@ -59,7 +59,7 @@ export function skillLevelMinStar(config, slot, targetLevel) {
 }
 
 // itemNum: (itemId) => number，直接吃 AllItemRequest 的结果。
-export function planHeroes({ config, heroes, itemNum, playerLevel, allowUniversal = true, heroIds = null, settings = null }) {
+export function planHeroes({ config, heroes, itemNum, playerLevel, allowUniversal = true, heroIds = null, settings = null, allowStars = true }) {
   const { byLevel, starByStar, heroById, skillUp } = buildIndex(config);
   const pref = settings?.heroes;
   if (pref) { allowUniversal = pref.universal; heroIds = pref.heroIds.length ? pref.heroIds : null; }
@@ -106,7 +106,7 @@ export function planHeroes({ config, heroes, itemNum, playerLevel, allowUniversa
   const fragBudget = new Map();
   const fragLeft = (item) => (fragBudget.has(item) ? fragBudget.get(item) : itemNum(item));
 
-  for (const hero of pref && !pref.star ? [] : byPower) {
+  for (const hero of !allowStars || (pref && !pref.star) ? [] : byPower) {
     const cfg = heroById.get(hero.heroId);
     if (!cfg) continue;
     const key = QUALITY_CONSUME[cfg.quality];

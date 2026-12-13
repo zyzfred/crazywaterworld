@@ -98,6 +98,7 @@ export async function readCityWar(client, protocol, config, player, preferences,
     ]);
     if (![war.declarations, world.cities, fleetReply.fleets, water.building, bag.items, merge.worldIds].every(Array.isArray)) throw new Error('城战、城市、舰队、建筑或库存数据不完整');
     if (exactAutomationId(guild.guild?.guildId) !== guildId || exactAutomationId(player.guildId) !== guildId) throw new Error('联盟身份已变化');
+    snapshot.myGuildTitle = guild.myTitle;
     snapshot.fleets = fleetReply.fleets; snapshot.buildings = water.building;
     snapshot.fuel = quantity(bag.items.find(row => row.itemId === '汽油')?.num ?? 0);
     snapshot.startTime = war.startTime; snapshot.endTime = war.endTime;

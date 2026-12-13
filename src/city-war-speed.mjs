@@ -1,3 +1,4 @@
+import { militaryHold } from './military-reservations.mjs';
 import { exactAutomationId } from './automation-policy.mjs';
 import { cityWarFleetPreference } from './city-war-policy.mjs';
 import { toNumber } from './client.mjs';
@@ -30,6 +31,7 @@ export async function speedUpCityWarFleet(client, protocol, config, player, snap
     const repair = policy.repairSpeedUp && record.details.kind === 'cityRepair' && fleet?.state === 4;
     const march = policy.marchSpeedUp && record.details.kind === 'cityDispatch' && fleet?.state === 2 && fleet.targetCityId === record.details.cityId;
     if (!repair && !march) continue;
+    if (militaryHold(client, repair ? 'SpeedUpRepairRequest' : 'SpeedUpFleetRequest')) continue;
     const jobStart = repair ? fleet.repairing?.startTs : fleet.moveStartTs;
     const beforeEnd = repair ? fleet.repairing?.endTs : fleet.moveEndTs;
     const target = march ? policy.marchTargetSeconds ?? 0 : 0;

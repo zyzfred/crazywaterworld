@@ -1,3 +1,4 @@
+import { militaryHold, withReviewedMilitaryStep } from './military-reservations.mjs';
 import { createHash } from 'node:crypto';
 import { exactAutomationId } from './automation-policy.mjs';
 import { cancelUnsentGold, reconcileGold, rejectGold, reserveGold, confirmGoldOperation, refreshGoldSpend } from './gold-reservations.mjs';
@@ -114,7 +115,7 @@ function confirmed(details, snapshot) {
   return false;
 }
 
-export function planAntiqueUpgrade(snapshot, config, settings, { usage = { counters: {} }, keys = {} } = {}) {
+export function planAntiqueUpgrade(snapshot, config, settings, { usage = { counters: {} }, keys = {}, allStarLevels = false, reserveScoringMaterials = false } = {}) {
   const p = settings?.antique;
   const plan = { actions: [], notes: [], antiques: snapshot.antiques, suits: snapshot.suits, masterLv: snapshot.masterLv,
     gold: snapshot.gold, reason: snapshot.reason };
@@ -146,7 +147,7 @@ export function planAntiqueUpgrade(snapshot, config, settings, { usage = { count
     if (typeof id !== 'string' || !id) continue;
     const data = owned.get(id);
     if (!data) {
-      if (!p.activate || !p.activateQualities.includes(base.color) || pending('antiqueActivate', 'antiqueId', id)) continue;
+      if (reserveScoringMaterials || !p.activate || !p.activateQualities.includes(base.color) || pending('antiqueActivate', 'antiqueId', id)) continue;
       const need = integer(base.activeFrag, 1) ? base.activeFrag : null;
       if (!need) { plan.notes.push(antiqueName(config, id) + '：激活碎片数量配置不完整'); continue; }
       const have = balances.get(fragId) ?? 0;
@@ -159,28 +160,30 @@ export function planAntiqueUpgrade(snapshot, config, settings, { usage = { count
       count++;
       continue;
     }
-    if (!p.star || !p.starQualities.includes(base.color) || pending('antiqueStar', 'antiqueId', id)) continue;
-    const star = data.star, target = star + 1;
-    if (!integer(star, 0) || target > starCap || (p.targetStar > 0 && target > p.targetStar)) continue;
-    const cfg = rows(config, 'AntiqueStarCfg').find(row => row.star === target);
-    const need = colorNeed(base, cfg);
-    if (!integer(need, 1)) continue;
-    const specific = balances.get(fragId) ?? 0;
-    const universalItem = base.universalItemId;
-    const universal = p.universal && typeof universalItem === 'string' ? (balances.get(universalItem) ?? 0) : 0;
-    if (specific + universal < need) continue;
-    const useSpecific = Math.min(specific, need), useUniversal = need - useSpecific;
-    const costs = [];
-    if (useSpecific) costs.push({ id: fragId, num: useSpecific });
-    if (useUniversal) costs.push({ id: universalItem, num: useUniversal });
-    plan.actions.push({ kind: 'antiqueStar', request: 'AntiqueStarUpRequest', body: { id, universal: p.universal === true },
-      antiqueId: id, targetStar: target, uniqueKey: 'antique:antiqueStar:' + snapshot.worldId + ':' + idKey(id) + ':' + target,
-      costs, label: '藏品' + antiqueName(config, id) + '升到 ' + target + ' 星' });
-    if (useSpecific) balances.set(fragId, specific - useSpecific);
-    if (useUniversal) balances.set(universalItem, universal - useUniversal);
-    data.star = target;
-    totalStars++;
-    count++;
+    if (reserveScoringMaterials || !p.star || !p.starQualities.includes(base.color) || pending('antiqueStar', 'antiqueId', id)) continue;
+    do {
+      const star = data.star, target = star + 1;
+      if (!integer(star, 0) || target > starCap || (p.targetStar > 0 && target > p.targetStar)) break;
+      const cfg = rows(config, 'AntiqueStarCfg').find(row => row.star === target);
+      const need = colorNeed(base, cfg);
+      if (!integer(need, 1)) break;
+      const specific = balances.get(fragId) ?? 0;
+      const universalItem = base.universalItemId;
+      const universal = p.universal && typeof universalItem === 'string' ? (balances.get(universalItem) ?? 0) : 0;
+      if (specific + universal < need) break;
+      const useSpecific = Math.min(specific, need), useUniversal = need - useSpecific;
+      const costs = [];
+      if (useSpecific) costs.push({ id: fragId, num: useSpecific });
+      if (useUniversal) costs.push({ id: universalItem, num: useUniversal });
+      plan.actions.push({ kind: 'antiqueStar', request: 'AntiqueStarUpRequest', body: { id, universal: p.universal === true },
+        antiqueId: id, targetStar: target, uniqueKey: 'antique:antiqueStar:' + snapshot.worldId + ':' + idKey(id) + ':' + target,
+        costs, label: '藏品' + antiqueName(config, id) + '升到 ' + target + ' 星' });
+      if (useSpecific) balances.set(fragId, specific - useSpecific);
+      if (useUniversal) balances.set(universalItem, universal - useUniversal);
+      data.star = target;
+      totalStars++;
+      count++;
+    } while (allStarLevels && count < maxActions);
   }
   if (p.master && !pendingKind('antiqueMaster')) {
     const targetCap = integer(p.targetMasterLevel, 1) ? p.targetMasterLevel : maxMasterLevel(config);
@@ -221,6 +224,7 @@ export function planAntiqueUpgrade(snapshot, config, settings, { usage = { count
       const max = Math.min(cap, lastSuitLevel(config, suitCfg.color));
       // 客户端在套装等级为 0 时只检查藏品数量，不检查大师等级上限；激活后再受上限约束。
       while (count < maxActions && (level === 0 || level < max)) {
+        if (reserveScoringMaterials && level > 0) break;
         if (pending('antiqueSuit', 'suitId', suitId)) break;
         if (level === 0) {
           const antiques = baseRows.filter(row => row.suitId === suitId);
@@ -298,14 +302,18 @@ export async function runAntiqueUpgrade(client, protocol, config, player, { getS
     const snapshot = await read();
     const settings = getSettings();
     reconcile(snapshot, ledger, report);
-    const plan = planAntiqueUpgrade(snapshot, config, settings, { usage: ledger.snapshot(), keys: ledger.keyRecords() });
+    const planFrom = (view, prefs) => planAntiqueUpgrade(view, config, prefs, { usage: ledger.snapshot(), keys: ledger.keyRecords(),
+      reserveScoringMaterials: !!militaryHold(client, 'AntiqueStarUpRequest') });
+    const plan = planFrom(snapshot, settings);
     for (const proposed of plan.actions) {
+      const activation = proposed.kind === 'antiqueSuit' && proposed.targetLevel === 1 && proposed.costs.length === 0;
+      if (!activation && militaryHold(client, proposed.request, proposed.body)) continue;
       if (!enabled() || !antiqueEnabled(getSettings()) || !client.connected) break;
       const current = getSettings();
       if (current !== settings) break;
       const fresh = await read();
       if (fresh.reason) { plan.notes.push(fresh.reason); break; }
-      const reviewed = planAntiqueUpgrade(fresh, config, settings, { usage: ledger.snapshot(), keys: ledger.keyRecords() });
+      const reviewed = planFrom(fresh, settings);
       const step = reviewed.actions.find(row => row.uniqueKey === proposed.uniqueKey && row.kind === proposed.kind);
       if (!step || !enabled() || settings !== getSettings() || !client.connected) continue;
       if (ledger.hasKey(step.uniqueKey)) continue;
@@ -346,7 +354,9 @@ export async function runAntiqueUpgrade(client, protocol, config, player, { getS
           const reply = await client.request(step.request, step.body, 'AntiqueMasterLevelUpResponse', 8000);
           if (!(reply?.masterLv >= step.targetLevel)) throw new Error('服务端未确认藏品大师等级');
         } else {
-          await client.sendWatch(step.request, step.body, { window: 600 });
+          const send = () => client.sendWatch(step.request, step.body, { window: 600 });
+          if (activation && step.targetLevel === 1 && step.costs.length === 0) await withReviewedMilitaryStep(client, step, send);
+          else await send();
         }
         const after = await read();
         const ok = confirmed(detailsOf(step, fresh.now), after);

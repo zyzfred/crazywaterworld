@@ -69,6 +69,17 @@ const merchantActivityFields = [
 ];
 for (const field of merchantActivityFields) activityOwnedSettings.add(field.key);
 const configGroups = [
+  {id:'daily-mode',title:'每日任务模式',category:'daily',fields:[
+    configField('dailyMode.enabled','每日任务模式','switch',{help:'每日按实际进度补足次数，达标后只收结果。持续模式已开启的项目仍继续执行。'}),
+    configField('dailyMode.battle','探险战斗达标即停','switch',{parent:'dailyMode.enabled'}),
+    configField('dailyMode.pirate','免费扫海盗达标即停','switch',{parent:'dailyMode.enabled'}),
+    configField('dailyMode.radar','联盟情报达标即停','switch',{parent:'dailyMode.enabled',help:'先领奖，扣除在途任务再派舰。遵守舰队优先级和汽油保留量。'}),
+    configField('dailyMode.mutual','联盟互刷','switch',{parent:'dailyMode.enabled',help:'帮助与求助分别补足。保留物料、盟友筛选及上限。'}),
+    configField('dailyMode.adShop','广告商店逐项领奖','switch',{parent:'dailyMode.enabled',help:'按服务器开放条件和商品剩余次数领取。需要观看广告时等待游戏内完成。'}),
+    configField('dailyMode.museum','博物馆智能续派','switch',{parent:'dailyMode.enabled',help:'先保证出发队数，再延长至 8 或 12 小时。工厂补料最多等 15 分钟，首选不可用时随机派往有红色碎片的地图。'}),
+    configField('dailyMode.shop','折扣店独立花钻','switch',{parent:'dailyMode.enabled',summary:d=>'每天最多 1 件 · 日预算 '+d.resources.diamondDailyLimit+' 钻 · 保留 '+d.resources.diamondThreshold+' 钻',help:'即使全局自动花钻关闭，仍可为未完成的折扣任务买一件。遵守日预算和余额保留，不付费刷新。'}),
+    configField('dailyMode.preferredPrice','优先购买价','number',{parent:'dailyMode.shop',unit:'钻石',help:'最低价超出时只用免费刷新。免费次数用完后即使超过此价格，也会购买当前最便宜的一件。'}),
+  ]},
   {id:'alliance',title:'联盟 · 募兵与互助',category:'world',fields:[
     configField('alliance.enabled','联盟自动化总开关','switch',{help:'开启后接管联盟募兵、互助和福利任务；关闭保留本组细项。原有独立任务开关仍可在原入口管理。'}),
     configField('alliance.recruit','自动在联盟城市募兵'),
@@ -145,6 +156,11 @@ const configGroups = [
     configField('schedule.adSpeedUpMuseum','博物馆展柜广告加速','switch',{help:'与建筑升级共用每天3次，优先剩余时间更长的目标，到期后自动提交展柜完工。尚未经真实账号验证，回读确认不到次数变化时不重复提交。无免广告权益时按设置的等待时间领取。'}),
   ]},
   {id:'military-week',title:'周期 · 军备竞赛',category:'daily',fields:[
+    ...Array.from('一二三四五六日',(day,i)=>configField('military.day'+(i+1),'周'+day+'军备目标','choice',{
+      options:[['skip','跳过'],['reward','仅领末档'],['3','前3'],['2','前2'],['1','第1']],
+      help:'实时主题、当期覆盖和资源预算在「资源与玩法 → 日常 → 军备竞赛」中查看。'
+    })),
+    configField('military.enabled','按军备周计划追分','switch',{help:'在资源与玩法 → 日常 → 军备竞赛设置每天的目标、预估和当期预算。启用后统一安排各自动任务的军备计分消耗，免费招募照常进行。'}),
     configField('schedule.armsRaceRewards','军备竞赛达标奖励与免费补给','switch',{help:'周期活动。按本人积分、房间等级、当日主题判断5档奖励；独立补给页只领标价为零的礼包。'}),
   ]},
   {id:'river-series',title:'限时 · 联动系列',category:'daily',fields:[
@@ -180,12 +196,12 @@ const configGroups = [
   { id: 'homeland', title: '家园', category: 'base', fields: [
     configField('homeland.enabled', '家园挂机总开关'),
     configField('homeland.freeStamina', '领取每日免费体力', 'switch', { parent: 'homeland.enabled' }),
-    configField('homeland.collectRewards', '合成满级体力药水和家园币后领取', 'switch', { parent: 'homeland.enabled' }),
-    configField('homeland.orders', '按订单生产、合成并交货', 'switch', { parent: 'homeland.enabled', help: '根据棋盘和仓库库存制作所需棋子。生成器用完时按配方补做，随机掉落按每次实际产出重新计算。' }),
+    configField('homeland.collectRewards', '领每日免费宝箱，合到满级后使用钱币和体力瓶', 'switch', { parent: 'homeland.enabled', help: '从工坊商店领取免费宝箱，再从奖励区取到棋盘。5 级钱币可领 62 家园币，5 级体力瓶可领 100 工坊体力。' }),
+    configField('homeland.orders', '优先制作和交付低等级订单', 'switch', { parent: 'homeland.enabled', help: '先比较每单所需的最高物品等级，同级优先做折算一级棋子数量较少的订单。按棋盘和仓库库存决定下一步。' }),
     configField('homeland.upgradeTech', '按顺序升级家园科技', 'switch', { parent: 'homeland.enabled' }),
     configField('homeland.furniture', '从低价到高价购买并摆放家具', 'switch', { parent: 'homeland.enabled', help: '家具只摆到已完成基础装修的房间。先摆库存家具，购买受家园币余额、限购、解锁等级和容量限制。' }),
     configField('homeland.upgradeHome', '升级家园并完成基础装修', 'switch', { parent: 'homeland.enabled', help: '达到等级后开放楼层，按游戏配置逐项消耗家园币完成基础装修。' }),
-    configField('homeland.coinReserve', '家园币保留量', 'number', { parent: 'homeland.enabled', unit: '家园币', help: '装修、家园升级、科技和家具共用余额。优先为已开放楼层的下一项装修和满足条件的家园升级留足家园币。' }),
+    configField('homeland.coinReserve', '家园币保留量', 'number', { parent: 'homeland.enabled', unit: '家园币', help: '从背包余额中留足此数，再按基础装修、科技、家具的顺序消费。家具和科技支出计入家园升级门槛，达标后免费升级。' }),
   ] },
   { id: 'factory', title: '工厂', category: 'base', fields: [
     configField('factory.enabled', '总开关'), configField('factory.gain', '自动领取产品'), configField('factory.produce', '自动生产', 'switch', { help: '控制工具普通排产。先核对库存、待收、在产和原料，再按空余制造位连续安排一批；同等需求优先级下先排耗时短的产品。' }),
@@ -270,15 +286,15 @@ const configGroups = [
     configField('museum.factorMaterials', '命中材料名单', 'multi', { parent: 'museum.materialFactor', catalog: 'materials', empty: '未选择，仅检查库存阈值', when: d => d.museum.materialFactor }),
     configField('museum.stockThreshold', '库存阈值', 'number', { parent: 'museum.materialFactor', when: d => d.museum.materialFactor, help: '任一所需材料库存不高于此值时使用命中倍数；0 关闭库存条件。' }),
     configField('museum.matchedFactor', '命中时倍数', 'number', { parent: 'museum.materialFactor', unit: '倍', when: d => d.museum.materialFactor }),
-    configField('museum.maps', '探宝地图', 'multi', { parent: 'museum.enabled', catalog: 'maps', empty: '未选择，不限制地图', help: '控制新派遣与指南使用；已经完成的探宝仍可领取。' }),
+    configField('museum.maps', '探宝地图', 'multi', { parent: 'museum.enabled', catalog: 'maps', empty: '未选择，不限制地图', help: '智能续派优先选这些地图。无可用首选时可改派其他红碎片地图，指南仍限原名单。' }),
     configField('museum.useGuide', '使用探险指南', 'switch', { parent: 'museum.enabled' }),
     configField('museum.dailyGuideLimit', '每日指南上限', 'number', { parent: 'museum.useGuide', unit: '本', help: '每本缩短 30 分钟，填 0 表示不使用；保存配置或重启不会清零当日记录。' }),
   ] },
   { id: 'resources', title: '加速与钻石', category: 'base', fields: [
     configField('resources.keepAccelerators', '保留加速器数量', 'number', { unit: '个', help: '所有自动加速共用保留量，消耗后不得低于此值。' }),
-    configField('resources.allowDiamonds', '允许自动消耗钻石'),
-    configField('resources.diamondThreshold', '钻石保留阈值', 'number', { parent: 'resources.allowDiamonds', unit: '钻石', help: '本工具消费后余额不得低于此值。游戏内手动消费不受此开关限制。' }),
-    configField('resources.diamondDailyLimit', '每日钻石使用量', 'number', { parent: 'resources.allowDiamonds', unit: '钻石', help: '0 表示禁止自动花钻石。统计启用本版本后的自动消费，升级前与游戏内手动消费不计入。北京时间零点重置；结果不明的已发送消费仍占额度。' }),
+    configField('resources.allowDiamonds', '允许自动消耗钻石（每日折扣独立授权）'),
+    configField('resources.diamondThreshold', '钻石保留阈值', 'number', { unit: '钻石', help: '本工具消费后余额不得低于此值。游戏内手动消费不受此开关限制。' }),
+    configField('resources.diamondDailyLimit', '每日钻石使用量', 'number', { unit: '钻石', help: '0 表示禁止自动花钻石。统计启用本版本后的自动消费，升级前与游戏内手动消费不计入。北京时间零点重置；结果不明的已发送消费仍占额度。' }),
   ] },
   { id: 'gold', title: '每日点金', category: 'base', fields: [
     configField('gold.enabled', '每日付费点金'), configField('gold.times', '点金次数', 'number', { unit: '次 / 天', help: '按游戏当天已付费次数补足目标，包含手动次数；免费点金不计入。结果不明的请求保留次数与钻石额度。' }),
@@ -355,8 +371,8 @@ const configGroups = [
   { id: 'cityWar', title: '联盟/城战', category: 'world', fields: [
     configField('schedule.guildWelfare', '领取联盟福利礼包'),
     configField('schedule.guildTitleReward', '联盟每日职级礼包', 'switch', { help:'默认开启。按服务器提供的可领取职级核对每日礼包，不以当前职位替代；确认奖励回执及当日领取时间后才记为成功。' }),
-    configField('schedule.worldOnlineRewards', '领取城战在线奖励', 'switch', { help: '在服务器城战时段内按计时逐档领取。城战奖励加倍开启时，由加倍流程接管领取。' }),
-    configField('cityWar.rewardDouble', '城战奖励加倍', 'switch', { help: '可领取时在联盟频道发送暗号，至少间隔两分钟再发。确认升到副盟主后领取，确认领取后把本人降至 R3，R3 满员时选 R2。默认关闭。' }),
+    configField('schedule.worldOnlineRewards', '领取城战在线奖励', 'switch', { help: '在服务器城战时段内按计时逐档领取。开启城战奖励加倍后，盟主仍直接普通领取，其他成员按副盟主加倍流程领取。' }),
+    configField('cityWar.rewardDouble', '城战奖励加倍', 'switch', { help: '盟主到点直接普通领取。其他成员可领时发联盟暗号，两次至少间隔两分钟。副盟主直接领奖，通过暗号升任的成员领完退回 R3，R3 满员时退回 R2。默认关闭。' }),
     configField('cityWar.rewardCode', '联盟暗号', 'text', { parent: 'cityWar.rewardDouble', when: d => d.cityWar.rewardDouble, maxLength: 150 }),
     configField('cityWar.enabled', '城战接续总开关', 'switch', { help: '按服务器开战时间和原生委任状态接续出战。逐队选择攻守、自动维修和加速，并按本侧排队数选城，同队列就近；只有一个可达目标时直接出征。' }),
     configField('cityWar.exclusiveDuringWar', '盟战期间独占调度', 'switch', { keepInConfig: true, help: '开启城战接续后生效。开战期间暂停其他舰队派遣，采矿船可撤时撤回。各队从系统返回的己城直接接战，期间暂停中心驻扎。' }),
@@ -853,6 +869,10 @@ function configRenderUsage() {
   const notes=usePreview?[...(preview.notes??[]),...(preview.dispatch?.fleets??[]).map(f=>f.reason).filter(Boolean)]:relevant.flatMap(c=>[...(c.blockedBy?.map(name=>'需开启'+name)??[]),...(['waiting','error','pending'].includes(c.observation?.state)?[c.observation.text]:[])]);
   const reasons=[...new Set(notes.filter(n=>/不足|已达|已用完|未开启|未开放|未同步|待确认|不能|不允许|不在|尚未|禁用|禁止|关闭|缺少|缺料|等待|失败|受限/.test(n)))];
   const root=clear($('config-usage'));
+  if (group?.id==='daily-mode' && configEditor.draft) {
+    const spent = configEditor.data?.usage?.counters?.diamonds ?? 0, r=configEditor.draft.resources;
+    root.append(el('div','','折扣独立授权'+(configEditor.draft.dailyMode.shop?'已开':'已关')+' · 今日已用或预留 '+spent+' 钻 · 剩余预算 '+Math.max(0,r.diamondDailyLimit-spent)+' 钻 · 余额保留 '+r.diamondThreshold+' 钻'));
+  }
   root.append(el('div','','任务类型：'+type),el('div','','进度：'+progress+(usePreview?'；本次'+(preview.viewOnly?'只读查看':preview.actions.length+'项待执行（仅预览）'):'')),el('div','','受限：'+(reasons.length?reasons.slice(0,3).join('；')+(reasons.length>3?'；其余见下方条件':''):usePreview?'无已报限制':'预览后核对')));
 }
 
@@ -1313,10 +1333,10 @@ async function configPreview() {
         data.moduleActions=plan.actions.filter(a=>a.setting?.split('.')[0]===selected.id || bases[selected.id]?.includes(a.kind));
         data.usage=plan.usage;
       }
-      if(['daily-actions','daily-challenges','rewards'].includes(selected.id)){
+      if(['daily-mode','daily-actions','daily-challenges','rewards'].includes(selected.id)){
         const plan=await call('/api/settings/preview',{method:'POST',body:JSON.stringify({settings:JSON.parse(original),category:'daily'})});
         const isTrial=a=>['trialPaidSweep','trialAdSweep'].includes(a.kind);
-        data.moduleActions=plan.actions.filter(a=>selected.id==='daily-actions'?a.kind==='daily':selected.id==='daily-challenges'?isTrial(a):a.kind!=='daily'&&!isTrial(a));
+        data.moduleActions=plan.actions.filter(a=>selected.id==='daily-mode'?a.kind==='dailyMode':selected.id==='daily-actions'?a.kind==='daily':selected.id==='daily-challenges'?isTrial(a):a.kind!=='daily'&&!isTrial(a));
         data.usage=plan.usage;
       }
       const activityNames={'military-week':['军备竞赛'],'beauty-contest':['海上风采大赛'],'river-series':['走江踏浪','龙王罗盘','酆都法旨']};

@@ -85,6 +85,8 @@ export function museumMaterialDetails(player, step, snapshot) {
   const stages = snapshot.museum.exploreStages;
   const stage = stages.find(row => row.stageId === args.stageId);
   if (!stage || (stage.expedition?.endTime ?? 0) !== 0) throw new Error('探宝地图已占用或状态缺失，等待重新安排');
+  if (step.verify && (stage.progress !== step.verify.progress || stage.expedition?.conditionId !== step.verify.conditionId))
+    throw new Error('地图进度或探险条件已变化，等待重新分配');
   if (stages.some(row => row.expedition?.endTime > 0 && row.expedition.heroIds.some(id => args.heroIds.includes(id)))) {
     throw new Error('探宝英雄已被其他队伍占用，等待重新安排');
   }

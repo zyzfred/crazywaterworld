@@ -31,12 +31,12 @@
 | --- | --- | --- |
 | 远征 | `expedition.mjs`、`expedition-loadout.mjs` | 独立于世界远征舰队。读真实关卡、名单、血量与待选增益，预览本轮换装和阵容。执行一关后回读，确认胜利再选增益。进度类写操作用账号队列与持久记录防止未知结果重发。 |
 | 推关与试炼 | `challenge-automation.mjs`, `stages.mjs`, `trials.mjs`, `trial-sweeps.mjs`, `battle-pacing.mjs` | 挂机主线/试炼共用配置与失败上限（跨重连保留）；手动挑战参数独立；主线与试炼在账号队列共用 5s 发送间隔，明确拒绝不计战败，未知战果不重发 |
-| 竞技场 | `arena.mjs`, `arena-rush.mjs` | 按战力上限筛选后优先打最高名次。23:40 起使用已有挑战券冲榜，同一对手三场确认战败后换人，未确认战果先对账。入口为「挑战 → 竞技场」。 |
+| 竞技场 | `arena.mjs`, `arena-rush.mjs` | 只开日常挑战时有券就打。两项都开时白天攒券并在发券前腾位，只开冲榜时白天全程留券。23:40 起优先挑战战力上限内的最高名次，同一对手三次确认战败后换人。入口为「挑战 → 竞技场」。 |
 | 跨服积分赛 | `league-state.mjs`, `league-operations.mjs`, `league-sunday.mjs` | 读取赛况和真实队伍数据，复用串行挑战、临时调序、单张手动购券与持久核对。周日升保降由段位和实时排名驱动，降段只允许对本组榜末主动掉分。 |
 | 海盗讨伐与扫荡 | `pirates.mjs`, `pirate-advance.mjs`, `pirate-board.mjs`, `pirate-recovery.mjs`, `pirate-sweeps.mjs` | 首杀按本人首杀记录推进；日常扫荡用每日免费次数（无舰队、不耗汽油）；未知首杀等待个人战报证据或 15 分钟归队窗口 |
 | 万吨巨轮 | `treasure-loot.mjs`, `treasure-follow.mjs`, `treasure-reward-filter.mjs`, `treasure-refresh.mjs` | 默认「只抢万吨货轮」。可按北京时间 08:00、09:00、10:00 的刷新批次筛选万吨，也可在 21:00 后用中小货轮兜底补足每日 3 次奖励。跟随名单用于同船首次出征，确认后按反复攻占设置接续。遵守避战、外盟以及奖励的精确与通配筛选 |
 | 城战接续 | `city-war.mjs`, `city-war-targets.mjs`, `city-war-speed.mjs` | 逐队设置攻守、维修及行军加速档位。原生委任关闭或已达配置额度后接续，在职责允许的目标中按队列分流，同队列从实际返城点就近，拥挤不停派。派遣确认后，行军剩余时间高于目标时按钻石预算逐次加速。免费驻防保持 0 行军汽油 |
-| 城战奖励加倍 | `world-online-double-rewards.mjs`, `world-online-rewards.mjs` | 独立开关。符合城战在线奖励档位后发联盟暗号，至少两分钟后才重发。确认副盟主后领取并核对档位与回执，再按成员名额自降 R3 或 R2 |
+| 城战奖励加倍 | `world-online-double-rewards.mjs`, `world-online-rewards.mjs` | R5 到点普通领取，等待期间接任盟主也按 R5 处理。其余成员到点发暗号，至少两分钟后才重发。R4 领取并核对回执，通过暗号升任者领完自降 R3 或 R2。两种领取共用同一档位的防重记录 |
 | 中心驻扎 | `fleet-station.mjs` | 独立世界开关。非城战时段，舰队任务安排后的空闲队伍驻扎山景城附近的高级己城，城战从确认的己城驻点计算出发路程 |
 | 世界 Boss 与战后维修 | `world-boss.mjs`, `fleet-maintenance.mjs`, `fleet-availability.mjs`, `fleet-settlement.mjs` | Boss 当天参与为 0 时派 1 支空闲舰队。专用阵容由 `world-boss-preset.mjs` 和 `world-boss-loadout.mjs` 管理，指定时段内动态选船、定向撤回、换阵出征及战后还原。战后维修复用启用城战/巨轮参数，空闲即普通补满耐久 |
 
@@ -55,7 +55,7 @@
 | 日常与基础领奖 | `dailies.mjs`, `daily-single.mjs`, `tasks.mjs`, `claim-rewards.mjs`, `mail.mjs`, `free-rewards.mjs`, `extra-free-rewards.mjs`, `extra-rewards.mjs`, `missing-rewards.mjs`, `side-rewards.mjs`, `world-online-rewards.mjs`, `hero-recruit-rewards.mjs`, `hero-show-rewards.mjs` | 邮件按服务端总数逐页读取，再以邮件 ID 回读确认。漫剧每日重看末集。擂台赛仅靠推送记录状态。赛季宝箱默认关（每箱 3 钥匙、每轮最多 5 箱） |
 | 海商王全套 | `merchant-activity.mjs`, `merchant-planner.mjs`, `merchant-strategy.mjs`, `merchant-speed.mjs`, `merchant-upgrade.mjs`, `merchant-monitor.mjs`, `merchant-journal.mjs`, `merchant-report.mjs` | 批次成本核算、多商品采购、到港核价、紧缺情报自动共享、刷新等待、活动末期清仓窗口、指针加速与补购、商船回本评估升级、分期成交账本 |
 | 超凡英雄 & 不差钱 & 周期活动 | `hero-raid-automation.mjs`, `activities.mjs`, `activity-actions.mjs`, `activity-automation.mjs`, `activity-availability.mjs`, `activity-catalog.mjs`, `seasonal-activities.mjs` | 超凡英雄（挑战/订单/转盘/领奖）；不差钱商人（统一调用 `runWeekOrder`，共用防重与预留）；军备/走江/酆都/罗盘/风采；按服务端下发时间自动启停并持久化目录 |
-| 广告奖励 | `ad-rewards.mjs`, `ad-shop.mjs` | 全部默认关闭（9 级开放）；有免广权益立即领，无权益提交申请等待设定秒数（默认 15s）后直接领（挂机每轮最多 1 次无权益等待，防阻塞队列） |
+| 广告奖励 | `ad-rewards.mjs`, `ad-shop.mjs` | 原有入口默认关闭，每日模式独立核对广告商店（9 级开放）；有免广权益立即领，无权益提交申请等待设定秒数（默认 15s）后直接领（挂机每轮最多 1 次无权益等待，防阻塞队列） |
 
 ### 域 F：只读总览、地图、礼包与平台基础设施
 
@@ -143,3 +143,11 @@ flowchart LR
 | 改海商王 / 超凡英雄 / 联盟 / 活动 | `src/merchant-*.mjs`, `src/hero-raid-automation.mjs`, `src/alliance-automation.mjs`, `src/guild-*.mjs`, `src/activities.mjs`, `src/activity-*.mjs` | `selftest-merchant-*` / `selftest-hero-raid-*` / `selftest-alliance-*` / `selftest-activity-*` |
 | 改抓包、证书、APP 登录 | `src/capture*.mjs`, `src/phone-login*.mjs`, `src/platform/*` | `selftest-platform-recovery` + `selftest-capture-recovery-http` + `selftest-phone-login*` + `npm run test:capture` |
 | 发版前完整验证 | 全部 | `npm test` + `git diff --check` |
+
+### 军备估分和执行
+
+`military-plan.mjs` 读取当期主题、分组和奖励，`military-actions.mjs` 把本主题的已支持动作转为收益、成本和先后条件，`military-estimate.mjs` 用可执行组合比较三个排名档。小组合枚举可负担的升级和队列用量，大组合比较不同选择顺序找到的方案。预估只涵盖当前可核实的资源和队列，城战胜负产生的功勋及尚未明确的贸易收入按实际到账计分。已到港货轮与可装货格按明确的金币奖励估算。`military-race.mjs` 负责实时预估、复查、执行和待确认消费核对。回归入口为 `node tools/selftest-military-race.mjs` 与 `node tools/selftest-military-http.mjs`。
+
+## 每日任务模式
+
+tasks.mjs 按最近适用赛季和开服天数识别每日订单档位，逐档回读。ad-shop.mjs 对手机渠道单独核验版本及资格。museum-planner.mjs 分配整批任务，材料和英雄不能重复占用，补产、派遣、生产预览共用决策。验证入口为 tools/selftest-daily-mode.mjs。

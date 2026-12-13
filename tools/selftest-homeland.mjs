@@ -17,6 +17,7 @@ const tables = {
   DualCombinePieceCfg: [
     ...glass, ...chain('水', '水', 5), ...chain('纸', '纸', 5), ...chain('鱼皮', '鱼皮', 5),
     ...chain('体力', '体力瓶', 5, '可使用'), ...chain('金币', '金币', 5, '可使用'),
+    { pieceId: '宝箱1', name: '宝箱', pieceGroup: '宝箱', level: 1, type: '生产器' },
     { pieceId: '塑料5', name: '打捞网', pieceGroup: '塑料', level: 5, type: '生产器' },
     { pieceId: '针4', name: '手轮', pieceGroup: '针', level: 4, type: '生产器', nextId: '针5' },
     { pieceId: '针5', name: '线团', pieceGroup: '针', level: 5, type: '生产器', nextId: '' },
@@ -24,9 +25,11 @@ const tables = {
   DualCombineProduceCfg: [
     { produceid: '玻璃5', libId: 'water', cost: 1, count: 12 },
     { produceid: '塑料5', libId: 'glass', cost: 1, count: 0 },
+    { produceid: '宝箱1', libId: 'box', cost: 0, count: 5 },
   ],
   DualCombineProduceLibCfg: [
     { libId: 'water', pieceId: '水1', weight: 100 }, { libId: 'glass', pieceId: '玻璃1', weight: 100 },
+    ...['金币1', '金币2', '体力瓶1', '体力瓶2'].map(pieceId => ({ libId: 'box', pieceId, weight: 20 })),
   ],
   ModuleOpenCfg: [{ moduleId: '家园', playerLevel: 20 }],
   HomelandLevelCfg: [
@@ -54,6 +57,29 @@ const piece = (pieceCfgId, produceLeft = 0) => ({ pieceCfgId, uid: ++uid, produc
 const cell = (id, idOfPiece, state = 2) => ({ cellId: id, state, ...(idOfPiece ? { piece: piece(idOfPiece) } : {}) });
 const order = (pieceCfgId, count = 1) => ({ slot: 0, orderId: 3, expireTs: 0, reqs: [{ pieceCfgId, count }] });
 const board = (cells, orders = []) => ({ cells, orders, chestCount: 0, warehouse: { pieces: [], warehouseCap: 4 } });
+
+{
+  const costly = { ...order('纸5'), slot: 1, expireTs: now + 30 };
+  const mixed = { ...order('水1'), slot: 0, reqs: [...order('水1').reqs, ...order('纸5').reqs] };
+  const easy = { ...order('水2'), slot: 4 };
+  const snapshot = board([cell(1, '纸5'), cell(2, '水1'), cell(3, '水1'), cell(4)], [mixed, costly, easy]);
+  const plan = () => planWorkshop(snapshot, recipes, { stamina: 0, now });
+  assert.equal(plan().resultId, '水2'); // Both higher-level orders could already be submitted.
+  snapshot.cells[1].piece = piece('水2');
+  delete snapshot.cells[2].piece;
+  assert.equal(plan().order.slot, easy.slot);
+
+  const two = { ...order('水2', 2), slot: 0, expireTs: now + 20 };
+  const timed = { ...easy, slot: 6, expireTs: now + 90 };
+  snapshot.orders = [two, easy, timed];
+  snapshot.cells[2].piece = piece('水2');
+  assert.equal(plan().order.slot, timed.slot);
+  timed.expireTs = now;
+  assert.equal(plan().order.slot, easy.slot);
+  snapshot.orders = [costly, { ...order('鱼皮2'), slot: 2 }];
+  assert.equal(plan().order.slot, costly.slot); // The lower-level order has no actionable supply.
+  console.log('通过：交付和生产按订单最高需求等级、等价一级件数和到期时间排序，低级订单暂时做不了时继续处理可行订单');
+}
 
 {
   const snapshot = board([cell(1, '玻璃4'), cell(2, '玻璃4', 1), cell(3, '塑料5'),
@@ -105,6 +131,35 @@ const board = (cells, orders = []) => ({ cells, orders, chestCount: 0, warehouse
   delete second.piece;
   assert.equal(planWorkshop(snapshot, recipes, { stamina: 0, now, doOrders: false }), null);
   console.log('通过：家园币与体力药水仅领取最高等级，低级棋子继续合成');
+}
+
+{
+  const snapshot = board([cell(1, '纸1'), cell(2, '纸1'), cell(3)]);
+  snapshot.warehouse.pieces = [piece('宝箱1', 5)];
+  const plan = () => planWorkshop(snapshot, recipes, { stamina: 0, now, doOrders: false });
+  assert.equal(plan().resultId, '纸2');
+  assert.equal(plan().reward, true);
+  snapshot.cells[0].piece = piece('纸2');
+  delete snapshot.cells[1].piece;
+  const retrieve = plan();
+  assert.equal(retrieve.kind, 'retrieve');
+  snapshot.cells[1].piece = snapshot.warehouse.pieces.pop();
+  assert.equal(plan().kind, 'produce'); // One free square is enough to open a box.
+  delete snapshot.cells[1].piece;
+  snapshot.chestCount = 1;
+  assert.equal(plan().kind, 'chest');
+  assert.equal(planWorkshop(snapshot, recipes, { stamina: 0, now, doOrders: false, collectRewards: false }), null);
+  const tight = board([cell(1, '金币1'), cell(2, '体力瓶1'), cell(3)]);
+  tight.warehouse = { pieces: [piece('宝箱1', 5)], warehouseCap: 1 };
+  const tightPlan = () => planWorkshop(tight, recipes, { stamina: 0, now, doOrders: false });
+  assert.equal(tightPlan().kind, 'retrieve');
+  tight.cells[2].piece = tight.warehouse.pieces.pop();
+  const store = tightPlan();
+  assert.equal(store.kind, 'store');
+  tight.warehouse.pieces.push(store.cell.piece);
+  delete store.cell.piece;
+  assert.equal(tightPlan().kind, 'produce');
+  console.log('通过：单开领奖可为仓库宝箱腾位、取奖励区棋子并使用最后一个空格开箱');
 }
 
 {
@@ -199,13 +254,18 @@ const player = { playerId: 35, worldId: 2, level: 30, mainlineStage: 301 };
 const home = { level: 1, techLevel: 0, floor: 1, task: [1], orna: [] };
 const shop = [{ id: 1, buyTimes: 0, limitBuyTimes: 1 }, { id: 2, buyTimes: 0, limitBuyTimes: 1 }];
 {
-  const state = { home, shop, coins: 100, items: new Map() };
-  assert.equal(planHomeland(state, config, player, { upgradeHome: true, upgradeTech: true, furniture: true }).request, 'HomelandLevelUpRequest');
+  const state = { home, shop, coins: 100, totalCoinsSpent: 100, items: new Map() };
+  const options = { upgradeHome: true, upgradeTech: true, furniture: true };
+  const level = planHomeland({ ...state, coins: 0 }, config, player, { ...options, coinReserve: 100 });
+  assert.equal(level.request, 'HomelandLevelUpRequest');
+  assert.equal(level.cost, 0);
   assert.equal(planHomeland(state, config, player, { upgradeTech: true }).request, 'HomelandTechUpRequest');
   assert.equal(planHomeland(state, config, player, { furniture: true }).body.id, 2);
   assert.equal(planHomeland({ ...state, home: { ...home, level: 2 } }, config, player, { upgradeHome: true }).body.floor, 2);
-  state.coins = 90;
-  assert.equal(planHomeland(state, config, player, { upgradeHome: true, upgradeTech: true, furniture: true }), null);
+  state.coins = 603;
+  state.totalCoinsSpent = 0;
+  assert.equal(planHomeland(state, config, player, options).request, 'HomelandTechUpRequest');
+  assert.equal(planHomeland(state, config, player, { ...options, coinReserve: 600 }), null);
   assert.equal(planHomeland(state, config, { ...player, mainlineStage: 300 }, { upgradeHome: true, upgradeTech: true }).request, 'HomelandTechUpRequest');
   state.items.set('挂画', 1);
   const placement = planHomeland(state, config, player, { furniture: true });
@@ -254,10 +314,186 @@ try {
   assert.equal(ledger.snapshot().uncertain, 0);
   console.log('通过：每日免费体力回执超时后等待读回确认，避免重复领取');
 
+  const chestLedger = createUsageLedger('offline-daily-box', { file: path.join(temporary, 'ledger.json') });
+  const chestProtocol = { ShopType: { DUAL_COMBINE_SHOP: 15 }, ...Object.fromEntries([
+    'DualCombineInfoRequest', 'DualCombineInfoResponse', 'ShopInfoRequest', 'ShopInfoResponse', 'BuyShopProductRequest',
+    'DualCombineTakeFromChestRequest', 'DualCombineMoveRequest', 'DualCombineMoveResponse',
+    'DualCombineProduceRequest', 'DualCombineProduceResponse', 'DualCombineUsePieceRequest', 'DualCombineUsePieceResponse',
+    'HomelandRequest', 'HomelandResponse', 'AllItemRequest', 'AllItemResponse', 'HomelandTechUpRequest',
+  ].map(name => [name, {}])) };
+  const freeBox = { id: 3, asset: { id: '宝箱1', num: 1 }, limitBuyTimes: 1, buyTimes: 0 };
+  const offers = [
+    { ...freeBox, id: 1, asset: { id: '存钱罐1', num: 1 }, price: { id: 'RUBY', num: 50 } },
+    { ...freeBox, id: 2, price: { id: 'RUBY', num: 1 } },
+    { ...freeBox, id: 4, price: { id: 'RUBY' } },
+    freeBox,
+  ];
+  const drops = ['金币1', '体力瓶2', '金币2', '体力瓶1', '金币1'];
+  const chestBoard = board(['金币1', '金币2', '金币3', '金币4', '体力瓶2', '体力瓶3', '体力瓶4',
+    null, null, null, null, null].map((id, i) => cell(i + 1, id)));
+  const emptyCell = () => chestBoard.cells.find(c => !c.piece);
+  const used = [], chestWrites = [];
+  let cash = 0, energy = 0, techLevel = 0, shopReads = 0;
+  const chestClient = {
+    connected: true,
+    async request(name, body) {
+      switch (name) {
+        case 'ShopInfoRequest':
+          assert.deepEqual(body, { type: 15 });
+          shopReads++;
+          return { product: structuredClone(offers) };
+        case 'DualCombineInfoRequest': return structuredClone(chestBoard);
+        case 'HomelandRequest': return { ...structuredClone(home), techLevel };
+        case 'AllItemRequest': return { items: [{ itemId: '家园币', num: cash }] };
+        case 'DualCombineProduceRequest': {
+          const box = chestBoard.cells.find(c => c.cellId === body.cellId);
+          assert.equal(box.piece.pieceCfgId, '宝箱1');
+          emptyCell().piece = piece(drops.shift());
+          if (--box.piece.produceLeft === 0) delete box.piece;
+          return {};
+        }
+        case 'DualCombineMoveRequest': {
+          const from = chestBoard.cells.find(c => c.cellId === body.fromCellId);
+          const to = chestBoard.cells.find(c => c.cellId === body.toCellId);
+          assert.equal(from.piece.pieceCfgId, to.piece.pieceCfgId);
+          to.piece = piece(recipes.pieces.get(to.piece.pieceCfgId).nextId);
+          delete from.piece;
+          return {};
+        }
+        case 'DualCombineUsePieceRequest': {
+          const c = chestBoard.cells.find(c => c.cellId === body.cellId);
+          used.push(c.piece.pieceCfgId);
+          if (c.piece.pieceCfgId === '金币5') cash += 62;
+          else if (c.piece.pieceCfgId === '体力瓶5') energy += 100;
+          else assert.fail('提前使用了低级奖励');
+          delete c.piece;
+          return {};
+        }
+        default: assert.fail(name);
+      }
+    },
+    async sendWatch(name, body, guard) {
+      assert(guard.beforeSend());
+      chestWrites.push(name);
+      switch (name) {
+        case 'BuyShopProductRequest':
+          assert.deepEqual(body, { type: 15, id: freeBox.id, num: 1 });
+          assert.equal(freeBox.buyTimes++, 0);
+          chestBoard.chestCount = 1;
+          break;
+        case 'DualCombineTakeFromChestRequest':
+          assert.equal(chestBoard.chestCount, 1);
+          delete chestBoard.chestCount; // A zero count may be omitted by protobuf.
+          emptyCell().piece = piece('宝箱1', 5);
+          break;
+        case 'HomelandTechUpRequest':
+          assert.equal(cash, 62);
+          cash -= 50;
+          techLevel++;
+          break;
+        default: assert.fail(name);
+      }
+    },
+  };
+  const chestOptions = { getSettings: () => ({ homeland: { enabled: true, collectRewards: true, upgradeTech: true } }),
+    ledger: chestLedger };
+  for (let batch = 0; batch < 6; batch++) {
+    if (!await runHomelandAutomation(chestClient, chestProtocol, config, player, chestOptions)) break;
+  }
+  assert.deepEqual(used.sort(), ['体力瓶5', '金币5'].sort());
+  assert.deepEqual(chestWrites, ['BuyShopProductRequest', 'DualCombineTakeFromChestRequest', 'HomelandTechUpRequest']);
+  assert.equal(cash, 12);
+  assert.equal(energy, 100);
+  assert.equal(drops.length, 0);
+  assert.equal(shopReads, 2);
+  assert.equal(chestLedger.confirmedCounters().homelandCoins, 50);
+  assert.equal(chestLedger.snapshot().uncertain, 0);
+  console.log('通过：关闭订单仍可领每日免费箱、取箱、开尽五次，合到满级后获得 62 币和 100 体力，新入账的币可用于科技');
+
+  const retryLedger = createUsageLedger('offline-box-recovery', { file: path.join(temporary, 'ledger.json') });
+  let attempts = 0, claimedTimes = 0, price = 3, collect = true, pauseOnRead = false;
+  const retryOptions = { getSettings: () => ({ homeland: { enabled: true, collectRewards: collect, freeStamina: false } }),
+    ledger: retryLedger };
+  const retryClient = {
+    connected: true,
+    async request(name) {
+      if (name === 'DualCombineInfoRequest') return board([]);
+      assert.equal(name, 'ShopInfoRequest');
+      if (pauseOnRead) collect = false;
+      return { product: [{ ...freeBox, price: { id: 'RUBY', num: price }, buyTimes: claimedTimes }] };
+    },
+    async sendWatch(name, body, guard) {
+      assert.equal(name, 'BuyShopProductRequest');
+      assert(guard.beforeSend());
+      assert.equal(price, 0);
+      if (++attempts === 1) throw Error('领取回执超时');
+      claimedTimes++;
+    },
+  };
+  const retry = () => runHomelandAutomation(retryClient, chestProtocol, config, player, retryOptions);
+  await retry(); // Only a paid box is shown.
+  price = 0;
+  pauseOnRead = true;
+  await retry();
+  assert.equal(attempts, 0);
+  pauseOnRead = false;
+  collect = true;
+  await retry();
+  await retry();
+  assert.equal(attempts, 1);
+  assert.equal(retryLedger.snapshot().uncertain, 1);
+  claimedTimes = 1;
+  await retry();
+  assert.equal(retryLedger.snapshot().uncertain, 0);
+  retryClient.serverClockOffsetMs = 86400_000;
+  await retry(); // Already collected manually on the new day.
+  assert.equal(attempts, 1);
+  retryClient.serverClockOffsetMs += 86400_000;
+  claimedTimes = 0;
+  await retry();
+  assert.equal(attempts, 2);
+  assert.equal(retryLedger.snapshot().uncertain, 0);
+  console.log('通过：付费、已领或关闭开关时跳过；超时按商店次数核实，服务端换日后领取新一天的免费箱');
+
   const furnitureLedger = createUsageLedger('offline-furniture', { file: path.join(temporary, 'ledger.json') });
   const furnitureProtocol = Object.fromEntries(['HomelandRequest', 'HomelandResponse', 'CounterInfoRequest',
     'CounterInfoResponse', 'AllItemRequest', 'AllItemResponse', 'HomelandShopRequest', 'HomelandShopResponse',
     'HomelandFinishTaskRequest', 'HomelandShopBuyRequest', 'HomelandPutRequest', 'HomelandPutResponse'].map(name => [name, {}]));
+  const levelLedger = createUsageLedger('offline-home-level', { file: path.join(temporary, 'ledger.json') });
+  const levelHome = structuredClone(home);
+  let balance = 603, totalSpent = 50;
+  const levelActions = [];
+  const levelClient = { connected: true,
+    async request(name) {
+      switch (name) {
+        case 'HomelandRequest': return structuredClone(levelHome);
+        case 'CounterInfoRequest': return { counters: [{ type: 'HOMELAND_COIN', num: totalSpent }] };
+        case 'AllItemRequest': return { items: [{ itemId: '家园币', num: { low: balance, high: 0, unsigned: false } }] };
+        default: assert.fail(name);
+      }
+    },
+    async sendWatch(name) {
+      levelActions.push(name);
+      if (name === 'HomelandTechUpRequest') {
+        balance -= 50;
+        totalSpent += 50;
+        levelHome.techLevel++;
+      } else {
+        assert.equal(name, 'HomelandLevelUpRequest');
+        assert.equal(totalSpent, 100);
+        levelHome.level++;
+      }
+    },
+  };
+  await runHomelandAutomation(levelClient, { ...furnitureProtocol, HomelandTechUpRequest: {}, HomelandLevelUpRequest: {} }, config, player, {
+    getSettings: () => ({ homeland: { enabled: true, upgradeHome: true, upgradeTech: true, coinReserve: 553 } }),
+    ledger: levelLedger, maxSteps: 2,
+  });
+  assert.deepEqual(levelActions, ['HomelandTechUpRequest', 'HomelandLevelUpRequest']);
+  assert.equal(balance, 553);
+  assert.equal(levelLedger.confirmedCounters().homelandCoins, 50);
+  console.log('通过：背包 603 币时先在保留量内消费，累计花费达标后免费升级，账本只记录实际消费');
+
   const liveHome = { ...structuredClone(home), level: 2, floor: 2,
     orna: [{ ornaId: 101, floor: 1, pos: 0, index: 1 }] };
   const liveShop = structuredClone(shop);
@@ -269,8 +505,8 @@ try {
     async request(name, body) {
       switch (name) {
         case 'HomelandRequest': return structuredClone(liveHome);
-        case 'CounterInfoRequest': return { counters: [{ type: 'HOMELAND_COIN', num: coins }] };
-        case 'AllItemRequest': return { items: structuredClone(liveInventory) };
+        case 'CounterInfoRequest': return { counters: [{ type: 'HOMELAND_COIN', num: 1500 }] };
+        case 'AllItemRequest': return { items: [...structuredClone(liveInventory), { itemId: '家园币', num: coins }] };
         case 'HomelandShopRequest': return { product: structuredClone(liveShop) };
         case 'HomelandPutRequest': {
           assert.equal(body.ornaId, 102);

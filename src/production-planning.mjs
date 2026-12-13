@@ -28,6 +28,11 @@ export function buildProductionModel(snapshot, config, settings, { pendingMateri
   const relative = time => Math.max(0, (time ?? now) - now);
   const timing = createProductionTiming({ config, ...snapshot.timing, serverNow: now });
   const prioritySources = unique(settings.factory?.demandPriority ?? []);
+  if (settings.factory?.demandFirst && prioritySources.includes('museum') &&
+      snapshot.orders.some(o=>o.metadata?.museumSupply)) {
+    prioritySources.splice(prioritySources.indexOf('museum'),1);
+    prioritySources.unshift('museum');
+  }
   const orderRows = snapshot.orders.filter(order => activityProductionEnabled(settings, order.source)).filter(order => order.kind === 'order'
     || order.kind === 'consumption' && prioritySources.includes(order.source)
       && (order.source !== 'building' || settings.building?.supply && worldPreferenceEnabled(settings, 'buildSupply')))

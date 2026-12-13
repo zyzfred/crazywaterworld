@@ -1,10 +1,10 @@
 import { runAction } from './actions.mjs';
 import { claimDailies } from './dailies.mjs';
 import { claimHeroShowRewards } from './hero-show-rewards.mjs';
-import { surveyTasks, runTasks } from './tasks.mjs';
+import { surveyTasks, surveyDailyOrders, runTasks } from './tasks.mjs';
 import { claimMail } from './mail.mjs';
 
-export async function claimRewards(client, protocol, config, onResult, enabled = () => true, onAfkDeadline, scheduler, player, { settings = null } = {}) {
+export async function claimRewards(client, protocol, config, onResult, enabled = () => true, onAfkDeadline, scheduler, player, { settings = null, getSettings = () => settings } = {}) {
   const results = [];
   const ready = key => enabled(key) && (!scheduler || scheduler.due(key));
   const report = (label, ok, error, taskKey) => {
@@ -29,12 +29,15 @@ export async function claimRewards(client, protocol, config, onResult, enabled =
     if (finishTime > 0) onAfkDeadline?.(deadline > Date.now() ? deadline : Date.now() + 60_000);
   }
 
-  if (ready('tasks')) await group('任务与成就', async () => {
-    const survey = await surveyTasks(client, protocol, { config, scheduler, player });
-    if (survey.orderError) report('每日订单', false, survey.orderError);
+  if (ready('tasks') && settings?.loop.tasks !== false) await group('任务与成就', async () => {
+    const survey = await surveyTasks(client, protocol, { config, scheduler, player, includeOrders: false });
     await runTasks(client, protocol, survey, { allowMutate: true, enabled: () => enabled('tasks'), settings,
       onStep: (entry) => report(entry.step.label, entry.ok, entry.error) });
   });
+  if (enabled('tasks') && (!settings || settings.loop.world && settings.resident.rewards)) {
+    await claimOrderProgress(client, protocol, { config, player, scheduler, enabled: () => enabled('tasks') && (!settings || getSettings()?.loop.world && getSettings()?.resident.rewards),
+      report: entry => { results.push(entry); onResult?.(entry); } });
+  }
   if (['dailyRewards', 'chests', 'gift'].some(ready)) await group('日常与赠礼', () => claimDailies(client, protocol, { config, enabled, scheduler, settings,
     onStep: (entry) => report(entry.note || entry.title, entry.ok, entry.error) }));
   if (ready('mail')) await group('邮件', async () => {
@@ -57,4 +60,19 @@ export async function claimRewards(client, protocol, config, onResult, enabled =
   });
   if (ready('heroShowRewards')) await group('英雄技能展示奖励', () => claimHeroShowRewards(client, config, report));
   return results;
+}
+
+export async function claimOrderProgress(client, protocol, { config, player, scheduler, enabled, report }) {
+  if (!enabled() || !protocol?.GetNextOrderOTDRewardRequest) return;
+  try {
+    const survey = await surveyDailyOrders(client, { config, player, scheduler });
+    await runTasks(client, protocol, survey, { enabled, allowMutate: true, onStep(entry) {
+      const label = entry.step.label;
+      scheduler?.observe?.('orderDaily', entry.ok ? '已领至 ' + entry.rewardedNum + ' 单' : entry.error, entry.ok ? 'confirmed' : 'waiting');
+      if (!entry.ok) scheduler?.defer('orderDaily', Math.min(scheduler.nextDay(), scheduler.now() + 60));
+      report({ taskKey: 'orderDaily', label, ok: entry.ok, error: entry.error });
+    } });
+  } catch (error) {
+    report({ taskKey: 'orderDaily', label: '每日订单', ok: false, error: error.message });
+  }
 }

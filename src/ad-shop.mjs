@@ -6,7 +6,8 @@ import { emitDiagnostic } from './trace-log.mjs';
 // live AdvChannelCfg switch. Unknown or overseas packages must not use this path.
 const apps = new Map([['1400', '14021170'], ['1422', '14021167']]);
 const task = 'adShop';
-const title = '广告商店免广告领奖';
+const title = '广告商店领奖';
+const phoneChannel = '17001784';
 const inProgress = new WeakSet();
 export const AD_PACED_REASON = '等待式广告每轮只处理 1 次，被拒的入口冷却 5 分钟，稍后继续';
 export const AD_NOT_FINISHED_REASON = '服务器判定广告未完成，本次跳过；等待秒数过短时可在广告奖励设置中调长';
@@ -25,13 +26,17 @@ function versionAtLeast(version, minimum) {
   return true;
 }
 
-export function channelUnavailable(tables, player, clientInfo, language) {
+export function channelUnavailable(tables, player, clientInfo, language, { shop = false } = {}) {
   const channel = String(clientInfo?.channelId ?? '');
-  if (!apps.has(channel) || String(clientInfo?.appId) !== apps.get(channel) || language !== 'zh_CN'
+  const app = shop && channel === phoneChannel ? '14021102' : apps.get(channel);
+  if (!app || String(clientInfo?.appId) !== app || language !== 'zh_CN'
     || (player?.channelId && String(player.channelId) !== channel)
-    || (player?.appId && String(player.appId) !== apps.get(channel))) return '暂未确认此客户端支持国内免广告领奖';
+    || (player?.appId && String(player.appId) !== app)) return '暂未确认此客户端支持国内免广告领奖';
   const settings = tables?.AdvChannelCfg?.data?.find(r => String(r.key) === channel);
-  if (settings?.isOpen !== true || !versionAtLeast(clientInfo.originVersion, settings.minAppVersion)) return '当前渠道或客户端版本未开放广告商店';
+  if (settings?.isOpen !== true) return '当前渠道未开放广告商店';
+  if (!versionAtLeast(clientInfo.originVersion, settings.minAppVersion)) {
+    return '广告商店要求客户端版本 ≥ ' + settings.minAppVersion + '，当前安装包版本 ' + (clientInfo.originVersion || '未知');
+  }
   const level = tables?.ModuleOpenCfg?.data?.find(r => r.moduleId === '广告')?.playerLevel;
   if (!Number.isSafeInteger(level) || !Number.isSafeInteger(player?.level)) return '未能确认广告商店开放等级';
   if (player.level < level) return '角色达到 ' + level + ' 级开放';
@@ -53,8 +58,8 @@ export function adWaitMs(settings) {
   return seconds * 1000;
 }
 
-export async function adAccess(client, tables, { player, clientInfo, language, settings }) {
-  const reason = channelUnavailable(tables, player, clientInfo, language);
+export async function adAccess(client, tables, { player, clientInfo, language, settings, shop = false }) {
+  const reason = channelUnavailable(tables, player, clientInfo, language, { shop });
   if (reason) return { reason };
   if (await hasSkipPrivilege(client, tables, player)) return { waitMs: 0 };
   return { waitMs: adWaitMs(settings) };
@@ -101,6 +106,7 @@ export async function prepareAd(client, access, { type, id }, allowed) {
 
 async function readShop(client) {
   const state = normalize(await client.request('AdvShopInfoRequest', {}, 'AdvShopInfoResponse'));
+  if (!Array.isArray(state?.product)) throw Error('广告商店未返回商品列表');
   const products = new Map();
   for (const item of state.product ?? []) {
     if (!Number.isSafeInteger(item.id) || item.id <= 0 || products.has(item.id)
@@ -110,14 +116,14 @@ async function readShop(client) {
   return products;
 }
 
-export async function claimAdShop(client, config, { player, clientInfo, language, enabled, schedule, report, getSettings }) {
+export async function claimAdShop(client, config, { player, clientInfo, language, enabled, schedule, report, getSettings, ledger, dailyOnly = false }) {
   if (!enabled() || !schedule.due(task) || inProgress.has(client)) return;
   inProgress.add(client);
   const todayEnds = schedule.nextDay();
   const allowed = () => enabled() && schedule.now() < todayEnds;
   const retryIn = seconds => schedule.defer(task, Math.min(todayEnds, schedule.now() + seconds));
   try {
-    const access = await adAccess(client, config?.tables, { player, clientInfo, language, settings: getSettings?.() });
+    const access = await adAccess(client, config?.tables, { player, clientInfo, language, settings: getSettings?.(), shop: true });
     if (access.reason) {
       report({ label: title, skipped: true, reason: access.reason });
       retryIn(1800);
@@ -125,6 +131,24 @@ export async function claimAdShop(client, config, { player, clientInfo, language
     }
     if (!allowed()) return;
     let shop = await readShop(client);
+    const counts = () => [...shop].map(([id, item]) => (item.asset?.id ? displayMaterial(config, item.asset.id) : '商品' + id) +
+      ' ' + item.gotTimes + '/' + item.max).join('、');
+    schedule.observe?.(task, counts() || '当前无商品');
+    const receiptKey = id => 'adShop:' + todayEnds + ':' + id;
+    const previous = ledger?.keyRecords?.() ?? {};
+    // Even a sold-out item can confirm an interrupted final claim.
+    for (const [id, item] of shop) {
+      const key = receiptKey(id), record = previous[key];
+      if (!record) continue;
+      if (!record.confirmed && item.gotTimes > record.details?.before) ledger.resolveKey(key,true);
+      if (record.confirmed || item.gotTimes > record.details?.before) ledger.releaseCompletedKey(key);
+    }
+    if (access.waitMs && (dailyOnly || String(clientInfo?.channelId) === phoneChannel) &&
+        [...shop.values()].some(item=>item.gotTimes<item.max)) {
+      report({ label: title, skipped: true, reason: '需在游戏内完成广告或取得免广告资格 · ' + counts() });
+      retryIn(300);
+      return;
+    }
     const ids = [...shop.keys()];
     let failed = false;
     let received = false;
@@ -132,24 +156,35 @@ export async function claimAdShop(client, config, { player, clientInfo, language
     for (const id of ids) {
       const initial = shop.get(id);
       if (!initial || initial.gotTimes >= initial.max) continue;
+      let ticket, sent = false, delivered = false;
+      const key = receiptKey(id);
       try {
+        if (ledger?.hasKey?.(key)) throw Error('前次领取尚待确认');
         for (let count = initial.gotTimes; count < initial.max; count++) {
           if (!allowed()) return;
           const item = shop.get(id);
           if (!item || item.gotTimes >= item.max) break;
-          if (!takeAdSlot(client, access)) { paced = true; break; }
+          if (!takeAdSlot(client, access, { target: 'shop:' + id })) { paced = true; break; }
           // AdvUtils.playAdv sends WatchAdv first even when the legitimate skip
           // privilege applies. The domestic skip branch needs a server reply.
           if (!await prepareAd(client, access, { type: 2, id }, allowed)) return;
-          await client.sendWatch('GotAdvRewardRequest', { id });
+          ticket = ledger?.reserve?.({}, {}, {}, { uniqueKey: key, details: { kind: task, before: item.gotTimes } });
+          sent = true; delivered = false;
+          await client.sendWatch('GotAdvRewardRequest', { id }, { beforeSend: allowed });
+          delivered = true;
           shop = await readShop(client);
           const after = shop.get(id);
           if (!after || after.gotTimes !== item.gotTimes + 1) throw new Error('服务端未确认领取次数增加');
+          if (ticket) { ledger.confirm(ticket); ledger.releaseCompletedKey(key); }
+          ticket = null; sent = false;
           received = true;
+          schedule.observe?.(task, counts());
           const reward = item.asset?.id ? displayMaterial(config, item.asset.id) + ' ×' + item.asset.num : '商品奖励';
           report({ label: title + ' · ' + reward + '（今日已领 ' + after.gotTimes + '/' + after.max + ' 次）', ok: true });
         }
       } catch (error) {
+        if (ticket && !delivered && (!sent || error.notSent || (error.prompt && error.request === 'GotAdvRewardRequest'))) ledger.cancel(ticket);
+        coolAd(client, 'shop:' + id);
         failed = true;
         const label = title + ' · ' + (initial.asset?.id ? displayMaterial(config, initial.asset.id) : '商品');
         if (isAdNotFinished(error)) report({ label, skipped: true, reason: AD_NOT_FINISHED_REASON });
@@ -161,7 +196,7 @@ export async function claimAdShop(client, config, { player, clientInfo, language
     if (paced && !failed) report({ label: title, skipped: true, reason: AD_PACED_REASON });
     else if (failed || [...shop.values()].some(item => item.gotTimes < item.max)) retryIn(300);
     else {
-      if (!received) report({ label: title, skipped: true, reason: '今天没有可领取的商品' });
+      if (!received) report({ label: title, skipped: true, reason: '今天没有可领取的商品 · ' + counts() });
       schedule.defer(task, todayEnds);
     }
   } catch (error) {

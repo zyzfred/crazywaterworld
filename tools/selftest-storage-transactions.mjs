@@ -72,7 +72,7 @@ if (process.argv[2] === '--worker') {
   process.exit(0);
 }
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-storage-transactions-'));
+const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cw-storage-transactions-'));
 const children = new Set();
 let passed = 0;
 function start(mode, file, id = '1') {

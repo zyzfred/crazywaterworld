@@ -24,7 +24,7 @@ export async function readAllianceRadar(client,config,player){
  return {world,guild,events,fleets:own.fleets.map(f=>normalize({...f,state:f.state,durability:f.durability,maxDura:f.maxDura,curGridIdx:f.curGridIdx})),buildings:water.building,stock,fuel,cost};
 }
 const eventKey=(_snapshot,event)=>radarKey(event);
-export async function runAllianceRadar(client,config,player,{getSettings,ledger,enabled:callerEnabled,report,canUseFleet=()=>true}){
+export async function runAllianceRadar(client,config,player,{getSettings,ledger,enabled:callerEnabled,report,canUseFleet=()=>true,dailyRemaining=null}){
  const enabled=()=>callerEnabled()&&getSettings()?.radar?.runEnabled!==false&&getSettings()?.radar?.enabled===true;
  if(!enabled()||!getSettings()?.radar.enabled||busy.has(client))return;busy.add(client);
  const note=reason=>report({label:'联盟情报',skipped:true,reason});
@@ -42,7 +42,12 @@ export async function runAllianceRadar(client,config,player,{getSettings,ledger,
     if(!normalize(reply?.reward)?.asset?.length)throw Error('情报奖励回执未确认');ledger.confirm(ticket);report({label:'已领取完成的联盟情报奖励',ok:true});
    }catch(error){if(error.prompt&&error.request==='RadarGetRewardRequest')ledger.cancel(ticket);report({label:'联盟情报领奖',ok:false,error:error.message});}
   }
-  const settings=getSettings(),p=settings.radar;
+  const settings=getSettings();
+  const p=dailyRemaining && !settings.radar.fleetIds.length
+    ? {...settings.radar, fleetIds:s.fleets.map(f=>f.buildingId).filter(id=>/^[1-9]\d*远征船$/.test(id))}
+    : settings.radar;
+  const limit=dailyRemaining ? await dailyRemaining(s) : Infinity;
+  if(!(limit>0)){note('今日情报已达标、在途足够或进度待确认');return;}
   if(!p.fleetIds.length){note('未选择情报舰队，仅领取已完成奖励');return;}
   const events=s.events.filter(e=>e.state===1&&p.types.includes(e.fixed?'fixed':e.pirate?'pirate':e.refugee?'refugee':e.collectRes?'collect':'spy'));
   if(!events.length){note('没有允许处理的待办情报');return;}
@@ -50,7 +55,7 @@ export async function runAllianceRadar(client,config,player,{getSettings,ledger,
   for(const r of Object.values(recordsInWorld(ledger.keyRecords(),s.world)))if(r.details?.kind==='radarSend'&&r.details.active!==false)for(const [id,cap]of Object.entries(r.details.materialCeilings??{}))if(valid(cap))stockCeiling.set(id,Math.min(stockCeiling.get(id)??0,cap));
   let fuelCeiling=s.fuel;
   // 请求逐个复核并提交，舰队在游戏内并行行动，不等待前一队完成。
-  for(let slot=0;slot<p.fleetIds.length;slot++){
+  for(let slot=0;slot<Math.min(p.fleetIds.length,limit);slot++){
   s=await readAllianceRadar(client,config,player);
   if(!enabled()||settings!==getSettings())return;
   s.fuel=Math.min(s.fuel,fuelCeiling);
@@ -70,6 +75,7 @@ export async function runAllianceRadar(client,config,player,{getSettings,ledger,
   const ownPending=[...sentCosts].reduce((sum,[key,cost])=>sum+(!ledger.keyRecords()[key]?.confirmed?cost:0),0);
   if(s.fuel-Math.max(0,reserved-ownPending)-s.cost<p.petrolReserve){note('出征后汽油低于保留量');return;}
   if(p.dailyPetrolLimit>0&&(ledger.snapshot().counters.radarPetrol??0)+s.cost>p.dailyPetrolLimit){note('每日情报汽油预算不足，停止新增派遣');return;}
+  if(dailyRemaining && !(await dailyRemaining(s)>0))return;
   const ticket=ledger.reserve({radarPetrol:s.cost},{radarPetrol:p.dailyPetrolLimit||undefined},{},{uniqueKey:chosen.key,details:{kind:'radarSend',buildingId:fleet.buildingId,eventKey:eventKey(s,chosen.e),active:true,materialCeilings:Object.fromEntries((chosen.e.refugee?.requirements??[]).map(item=>[item.id,(s.stock.get(item.id)??0)-item.num]))}});
   if(!enabled()||settings!==getSettings()||legacyFleetReservationReason(client,fleet.buildingId)){ledger.cancel(ticket);return;}
   const body={...(chosen.e.fixed?{}:{uid:automationWireId(chosen.e.uid)}),fleetBuildingIds:[fleet.buildingId]};

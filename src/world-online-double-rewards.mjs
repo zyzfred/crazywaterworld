@@ -1,7 +1,7 @@
 import { guildChatChannel } from './guild-chat-channel.mjs';
 import { automationWireId, exactAutomationId } from './automation-policy.mjs';
 import { toNumber } from './client.mjs';
-import { claimWorldOnlineReward, readWorldOnlineReward, worldOnlineRewardKey } from './world-online-rewards.mjs';
+import { claimWorldOnlineReward, readWorldOnlineReward, reconcileWorldOnlineClaims, worldOnlineRewardKey } from './world-online-rewards.mjs';
 
 const title = '城战奖励加倍';
 const resendSeconds = 120;
@@ -28,8 +28,7 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
   const channel = guildChatChannel(protocol), textType = protocol?.ChatContentType?.TEXT;
   if (!enabled() || active.has(client)) return wait('城战奖励加倍已暂停或正在检查');
   if (!world || !owner || !guild || BigInt(guild) % 1000n === 0n) return wait('当前联盟或角色未确认');
-  if (!ledger || !roles || !channel || !textType || !protocol?.SendChatRequest || !protocol?.GuildMemberRequest ||
-      !protocol?.ChangeGuildMemberTitleRequest || !protocol?.GotWorldOnlineRwdRequest) return wait('奖励加倍所需协议或任务账本未确认');
+  if (!ledger || !roles || !protocol?.GotWorldOnlineRwdRequest) return wait('城战在线领奖协议或任务账本未确认');
   const stillEnabled = () => enabled() && client.connected && exactAutomationId(player.worldId) === world &&
     exactAutomationId(player.playerId) === owner && exactAutomationId(player.guildId) === guild;
   const key = `worldOnlineDouble:${world}:${owner}:${guild}`;
@@ -46,7 +45,7 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
   const finish = () => ledger.releaseCompletedKey(key);
 
   async function demote(job, role, rewardNote) {
-    if (role === roles.ELITE || role === roles.MEMBER) {
+    if (role === roles.PRESIDENT || role === roles.ELITE || role === roles.MEMBER) {
       finish();
       return { title: `${rewardNote}，已确认本人处于 R${role}`, ok: true };
     }
@@ -67,7 +66,7 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
     save({ ...job, demotion: target });
     if (!stillEnabled()) { save(job); return wait('降职前城战奖励加倍已暂停'); }
     try {
-      await client.sendWatch(operation, { memberId: automationWireId(owner), title: target }, { window: 600 });
+      await client.sendWatch(operation, { memberId: automationWireId(owner), title: target }, { window: 600, beforeSend: stillEnabled });
       if (await readRole() === target) {
         finish();
         return { title: `${rewardNote}，已确认自降 R${target}`, ok: true };
@@ -84,7 +83,9 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
   active.add(client);
   try {
     const state = await readWorldOnlineReward(client, config, player);
-    const marker = ledger.keyRecords()[key];
+    const records = ledger.keyRecords();
+    reconcileWorldOnlineClaims(ledger, player, state, records);
+    const marker = records[key];
     let job = marker?.details;
     if (job && !marker.confirmed) ledger.resolveKey(key, true);
     if (job && dayOf(job.startTime) < dayOf(timeOf(client))) {
@@ -98,13 +99,18 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
     }
     const role = await readRole();
     if (!stillEnabled() || role == null) return wait('本人联盟职级未确认');
+    const isLeader = role === roles.PRESIDENT;
+    if (isLeader && job) {
+      // The deputy assignment belongs to the old role. The stage's claim ticket stays in the ledger.
+      finish();
+      job = null;
+    }
+    if (!isLeader && (!channel || !textType || !protocol.SendChatRequest || !protocol.GuildMemberRequest ||
+        !protocol.ChangeGuildMemberTitleRequest)) return wait('奖励加倍所需协议未确认');
     if (job) {
       const rewardKey = worldOnlineRewardKey(player, job);
       const claim = ledger.keyRecords()[rewardKey];
-      const reached = state.startTime === job.startTime && state.claimed >= job.stage &&
-        Number.isSafeInteger(claim?.details?.sentAt) && state.claimedAt >= claim.details.sentAt;
-      if (claim?.details?.doubleReward && (claim.confirmed || reached)) {
-        if (!claim.confirmed) ledger.resolveKey(rewardKey, true);
+      if (claim?.details?.doubleReward && claim.confirmed) {
         if (job.chatMayHaveSent) return await demote(job, role, job.rewardNote ?? `第 ${job.stage} 档已确认领取，奖励倍率待回执确认`);
         finish();
         return { title: `第 ${job.stage} 档已确认领取`, ok: true };
@@ -117,11 +123,12 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
       }
     }
     if (!state.ready) { defer(state.nextAt); return wait(state.reason); }
-    if (role === roles.PRESIDENT) return wait('当前为盟主，城战奖励加倍等待副盟主资格');
-    if (role === roles.VICE_PRESIDENT) {
+    if (isLeader || role === roles.VICE_PRESIDENT) {
       const result = await claimWorldOnlineReward(client, config, player, { ledger, enabled: stillEnabled, scheduler,
-        authorize: async fresh => fresh.startTime === state.startTime && fresh.stage === state.stage && await readRole() === roles.VICE_PRESIDENT });
+        doubleReward: !isLeader, scheduleKey: isLeader ? 'cityWar.rewardDouble' : 'worldOnlineRewards',
+        authorize: async fresh => fresh.startTime === state.startTime && fresh.stage === state.stage && await readRole() === role });
       if (!result.ok) return { ...result, status: result.pending ? 'pending' : result.status };
+      if (isLeader) return { ...result, title: `${result.title}（盟主普通领取）` };
       const rewardNote = `第 ${state.stage} 档已确认领取，${rewardMultiplier(config, state.stage, result.receipt)}`;
       if (!job?.chatMayHaveSent) {
         if (job) finish();
@@ -148,7 +155,8 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
     }
     defer(job.lastChatAt + resendSeconds);
     try {
-      await client.sendWatch('SendChatRequest', { channel, content: { type: textType, text: code, attachment: {} } }, { window: 600 });
+      await client.sendWatch('SendChatRequest', { channel, content: { type: textType, text: code, attachment: {} } },
+        { window: 600, beforeSend: () => stillEnabled() && timeOf(client) < fresh.endTime });
       return { title: `第 ${job.stage} 档可领，已提交联盟暗号并等待副盟主`, ok: true };
     } catch (error) {
       const rejected = requestRejected(error, 'SendChatRequest');

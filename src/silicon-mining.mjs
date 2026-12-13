@@ -1,3 +1,4 @@
+import { militaryHold } from './military-reservations.mjs';
 import { createHash } from 'node:crypto';
 import { exactAutomationId, automationWireId } from './automation-policy.mjs';
 import { gameplayOpenDay, worldOpenDays } from './extra-rewards.mjs';
@@ -400,6 +401,7 @@ async function maintenance(client, protocol, config, player, options, snapshot) 
     const repair = policy.repairSpeedUp && fleet.state === 4 && fleet.repairing?.endTs > snapshot.checkedAt && ledger.keyRecords()['silicon-repair:' + snapshot.worldId + ':' + fleetNumber(policy.id)]?.confirmed;
     const march = policy.marchSpeedUp && fleet.state === 2 && prior?.confirmed && prior.details?.active && fleet.targetGridIdx === prior.details.gridId && fleet.moveEndTs - snapshot.checkedAt > (policy.marchTargetSeconds ?? 60);
     if (!repair && !march) continue;
+    if (militaryHold(client, repair ? 'SpeedUpRepairRequest' : 'SpeedUpFleetRequest')) continue;
     const cost = repair ? siliconRepairDiamondCost(config, Math.ceil((fleet.repairing.endTs - snapshot.checkedAt) / 60), watchSiliconMining(client).repairMinutes()) : rows(config, 'WorldParamCfg').find(row => row.paramName === '行军加速消耗')?.paramValue;
     if (!integer(cost, 1) || !settings.resources?.allowDiamonds || !(p.dailyDiamondLimit > 0)) continue;
     const resources = await get(client, protocol, 'AllResource'), ruby = resources.list?.filter(row => row.res === 4);

@@ -44,12 +44,12 @@ export async function readPirateSweeps(client,config,player,settings){
  if(!state.target)state.reason='地图暂时没有'+state.name+' '+state.level+'级目标，等待刷新，不自动降级';
  return state;
 }
-export async function runPirateSweeps(client,config,player,{getSettings,ledger,enabled,report,scheduler}){
+export async function runPirateSweeps(client,config,player,{getSettings,ledger,enabled,report,scheduler,maxSweeps=100,remaining}){
  if(!enabled()||active.has(client))return;
  active.add(client);
  const title='海盗日常扫荡',emit=e=>report({...e,label:e.label??title,taskKey:'pirate'});
  try{
-  for(let attempts=0;attempts<100&&enabled();attempts++){
+  for(let attempts=0;attempts<Math.min(100,maxSweeps)&&enabled();attempts++){
    const settings=getSettings(),state=await readPirateSweeps(client,config,player,settings);
    const prefix='pirate-sweep:'+state.world+':',records=ledger.keyRecords();
    for(const [key,r]of Object.entries(records))if(key.startsWith(prefix)&&!r.confirmed&&r.details?.day===state.day&&valid(state.used)&&state.used>r.details.used)ledger.resolveKey(key,true);
@@ -62,6 +62,7 @@ export async function runPirateSweeps(client,config,player,{getSettings,ledger,e
    const fresh=await readPirateSweeps(client,config,player,getSettings());
    if(!enabled()||getSettings()!==settings||day(now(client))!==state.day||exactAutomationId(player.worldId)!==state.world)return;
    if(fresh.reason||fresh.used!==state.used||fresh.target?.uid!==state.target.uid||fresh.type!==state.type){emit({skipped:true,reason:fresh.reason||'扫荡前目标或剩余次数已变化，等待重新核对'});return;}
+   if(remaining && !(await remaining()>0))return;
    const ticket=ledger.reserve({pirateSweeps:1},{},{},{uniqueKey:key,details:{kind:'pirateSweep',day:state.day,used:state.used,type:state.type,level:state.level}});
    if(!enabled()){ledger.cancel(ticket);return;}
    try{

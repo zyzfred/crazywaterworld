@@ -40,7 +40,7 @@ function onlineFixture() {
   return { state, player, config, client, ledger, file, run: options => claimWorldOnlineReward(client, config, player, { ledger, ...options }) };
 }
 function doubleRewardFixture() {
-  const f = onlineFixture(), read = f.client.request;
+  const f = onlineFixture(), read = f.client.request, ordinaryClaim = f.client.sendWatch;
   const { state, client, player, config } = f;
   Object.assign(state, { role: 2, rankThree: 0, actions: [], double: true, demotionUnknown: false });
   player.guildId = '1001001001';
@@ -66,13 +66,14 @@ function doubleRewardFixture() {
   client.sendWatch = async (name, body) => {
     const decoded = wire(name, body);
     state.actions.push({ name, body: decoded });
+    if (name === 'GotWorldOnlineRwdRequest') return ordinaryClaim(name);
     if (name === 'ChangeGuildMemberTitleRequest') {
       assert.equal(state.role, 4);
       if (state.demotionUnknown) throw Error('模拟降职回执未收到');
       state.role = decoded.title;
     }
   };
-  f.runDouble = options => runWorldOnlineDoubleReward(client, protocol, config, player, {
+  f.runDouble = (options, availableProtocol = protocol) => runWorldOnlineDoubleReward(client, availableProtocol, config, player, {
     ledger: f.ledger, enabled: () => true, ...options,
   });
   return f;
@@ -188,6 +189,73 @@ try {
     assert((await appointed.runDouble()).ok);
     assert.deepEqual(appointed.state.actions.map(row => row.name), ['GotWorldOnlineRwdRequest']);
   });
+  await check('盟主到点普通领取，接任后清除旧暗号任务，下一档仍按时领取', async () => {
+    for (const wasWaiting of [false, true]) {
+      const f = doubleRewardFixture(), deadlines = new Map();
+      if (wasWaiting) await f.runDouble();
+      f.state.role = 5;
+      const options = { scheduler: { defer: (key, at) => deadlines.set(key, at) } };
+      const leaderProtocol = { GuildMemberTitle: protocol.GuildMemberTitle, GotWorldOnlineRwdRequest: protocol.GotWorldOnlineRwdRequest };
+      const result = await f.runDouble(options, leaderProtocol);
+      assert.equal(result.ok, true);
+      assert.match(result.title, /盟主普通领取/);
+      const tickets = Object.entries(f.ledger.keyRecords());
+      assert.equal(tickets.length, 1);
+      assert(tickets[0][0].startsWith('worldOnline:'));
+      assert(tickets[0][1].confirmed);
+      assert(!tickets[0][1].details.doubleReward);
+      assert.equal(deadlines.get('cityWar.rewardDouble'), f.state.updateTime + 60);
+      await f.runDouble(options);
+      f.client.serverClockOffsetMs = 61000;
+      assert.equal((await f.runDouble(options)).ok, true);
+      assert.equal(f.state.role, 5);
+      assert.deepEqual(f.state.actions.map(a => a.name), [
+        ...(wasWaiting ? ['SendChatRequest'] : []), 'GotWorldOnlineRwdRequest', 'GotWorldOnlineRwdRequest',
+      ]);
+    }
+  });
+  await check('副盟主领取回执未知后接任盟主，只按服务器计数核销原档', async () => {
+    const f = doubleRewardFixture();
+    await f.runDouble();
+    f.state.role = 4; f.state.fail = 'unknown';
+    assert.equal((await f.runDouble()).status, 'pending');
+    const key = Object.keys(f.ledger.keyRecords()).find(k => k.startsWith('worldOnline:'));
+    f.state.role = 5; f.state.fail = '';
+    await f.runDouble();
+    assert.deepEqual(Object.keys(f.ledger.keyRecords()), [key]);
+    assert.equal(f.ledger.keyRecords()[key].confirmed, false);
+    f.state.num = 1;
+    await f.runDouble();
+    assert.equal(f.ledger.keyRecords()[key].confirmed, false);
+    f.state.updateTime = Math.floor(Date.now() / 1000);
+    await f.runDouble();
+    assert.equal(f.ledger.keyRecords()[key].confirmed, true);
+    assert.deepEqual(f.state.actions.map(a => a.name), ['SendChatRequest', 'GotWorldOnlineRwdRequest']);
+  });
+  await check('盟主普通领取前职级变化，保留该档供新职级处理', async () => {
+    const f = doubleRewardFixture(); f.state.role = 5;
+    let checks = 0;
+    f.client.onRead = name => { if (name === 'CounterInfoRequest' && ++checks === 2) f.state.role = 2; };
+    assert((await f.runDouble()).skipped);
+    assert.deepEqual(f.state.actions, []);
+    await f.runDouble();
+    assert.deepEqual(f.state.actions.map(a => a.name), ['SendChatRequest']);
+  });
+  await check('副盟主领奖期间接任盟主，结束旧轮换并保留 R5', async () => {
+    const f = doubleRewardFixture();
+    await f.runDouble();
+    f.state.role = 4;
+    const read = f.client.request;
+    f.client.request = async (name, ...args) => {
+      const response = await read(name, ...args);
+      if (name === 'GotWorldOnlineRwdRequest') f.state.role = 5;
+      return response;
+    };
+    assert.equal((await f.runDouble()).ok, true);
+    assert.equal(f.state.role, 5);
+    assert(!Object.keys(f.ledger.keyRecords()).some(key => key.startsWith('worldOnlineDouble:')));
+    assert.deepEqual(f.state.actions.map(a => a.name), ['SendChatRequest', 'GotWorldOnlineRwdRequest']);
+  });
   await check('暗号明确被拒后，独立任命的副盟主领取时保留职位', async () => {
     const f = doubleRewardFixture(), send = f.client.sendWatch;
     f.client.sendWatch = async (name, body) => {
@@ -227,7 +295,7 @@ try {
     await f.runDouble();
     assert.equal(f.state.actions.filter(row => row.name === 'SendChatRequest').length, 1);
   });
-  await check('整轮挂机由奖励加倍接管普通自动领取，等待期间只写联盟暗号', async () => {
+  await check('整轮挂机在接任盟主后取消待发暗号，只开加倍也能普通领取', async () => {
     const f = warForgeFixture(), settings = defaultSettings();
     for (const key of Object.keys(settings.schedule)) settings.schedule[key] = key === 'worldOnlineRewards';
     Object.assign(settings.loop, { world: false, tasks: false, dailies: false, heroes: false });
@@ -235,16 +303,39 @@ try {
     settings.cityWar.rewardDouble = true;
     f.config.tables.WorldOnlineRwdCfg = { data: [{ stage: 1, seconds: 1, reward: [['汽油', 10]] }] };
     const read = f.client.request;
+    let role = 2, claimedAt = 0, promoteOnResend = false, allowedAfterPromotion;
     f.client.request = async (name, ...args) => {
-      if (name === 'CounterInfoRequest') return { counters: [] };
-      if (name === 'GuildInfoRequest') return { guild: { guildId: f.player.guildId }, myTitle: 2 };
+      if (name === 'CounterInfoRequest') return { counters: claimedAt ? [{ type: 'DAILY_WORLD_ONLINE_RWD', num: 1, updateTime: claimedAt }] : [] };
+      if (name === 'GuildInfoRequest') return { guild: { guildId: f.player.guildId }, myTitle: role };
       return read(name, ...args);
     };
     const writes = [];
-    f.client.sendWatch = async name => writes.push(name);
-    await runLoop(f.client, protocol, { config: f.config, player: f.player, allowMutate: true, rounds: 1, everyMs: 0,
-      getSettings: () => settings, isEnabled: () => true, usageLedger: createUsageLedger('loop-double', { file: path.join(directory, 'double-loop.json') }) });
+    f.client.sendWatch = async (name, body, { beforeSend } = {}) => {
+      if (name === 'SendChatRequest' && promoteOnResend) {
+        role = 5;
+        f.client.emit('message', { name: 'SCGuildMemberTitleChange', body: { title: role } });
+        allowedAfterPromotion = beforeSend?.() ?? true;
+        if (!allowedAfterPromotion) throw Object.assign(Error('接任后取消待发暗号'), { notSent: true, request: name });
+      }
+      writes.push(name);
+      if (name === 'GotWorldOnlineRwdRequest') claimedAt = Math.floor((Date.now() + f.client.serverClockOffsetMs) / 1000);
+    };
+    const ledger = createUsageLedger('loop-double', { file: path.join(directory, 'double-loop.json') });
+    const run = () => runLoop(f.client, protocol, { config: f.config, player: f.player, allowMutate: true, rounds: 1, everyMs: 0,
+      getSettings: () => settings, isEnabled: () => true, usageLedger: ledger });
+    await run();
     assert.deepEqual(writes, ['SendChatRequest']);
+    f.client.serverClockOffsetMs = 121000;
+    promoteOnResend = true;
+    await run();
+    assert.equal(role, 5);
+    assert.equal(allowedAfterPromotion, false);
+    assert.deepEqual(writes, ['SendChatRequest']);
+    settings.schedule.worldOnlineRewards = false;
+    await run();
+    settings.schedule.worldOnlineRewards = true;
+    await run();
+    assert.deepEqual(writes, ['SendChatRequest', 'GotWorldOnlineRwdRequest']);
   });
   await check('试炼连续通关，以实际进度前进至全通', async () => {
     const f = trialFixture(); const result = await f.run(); assert.equal(result.wins, 3); assert.deepEqual(f.state.calls,[1001,1002,1003]);

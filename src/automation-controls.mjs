@@ -8,7 +8,15 @@ add('loop.dailies', '日常行动与点金总开关', '总控制', { help: '控�
 add('loop.tasks', '主线、支线与成就总开关', '总控制');
 add('dailies.enabled', '每日任务与奖励总开关', '总控制', { help: '控制日常行动和每日任务、活跃宝箱、免费赠礼。钻石点金独立受点金和钻石开关限制。' });
 add('heroes.enabled', '英雄自动养成', '总控制', { fields: ['heroes.enabled','loop.heroes'], help: '控制英雄随挂机自动养成；养成动作、目标和资源保留在游戏配置中设置。' });
-add('resources.allowDiamonds', '允许自动消耗钻石', '总控制', { help: '仅授权已开启项目在保存的保留量、次数和预算内消费。不会开启任何其他项目。' });
+add('dailyMode.enabled', '每日任务模式', '日常行动', { gates: ['loop.dailies','dailies.enabled'], help: '按游戏今日进度补足任务，已开启持续玩法的项目不会重复执行。每日折扣购买可独立花钻，请在配置中查看。' });
+for (const [key,label] of Object.entries({battle:'探险战斗',pirate:'免费扫海盗',radar:'联盟情报',mutual:'联盟互助与求助',shop:'折扣购买（独立花钻）',adShop:'广告商店领奖',museum:'博物馆智能续派'})) {
+  const gates = ['loop.dailies','dailies.enabled','dailyMode.enabled'];
+  if (key === 'battle') gates.push('progression.enabled');
+  if (key === 'radar') gates.push('radar.runEnabled');
+  if (key === 'museum') gates.push('loop.world','museum.runEnabled');
+  add('dailyMode.' + key, '每日 · ' + label, '每日任务模式', { gates });
+}
+add('resources.allowDiamonds', '允许自动消耗钻石', '总控制', { help: '控制普通自动消费。每日折扣购买另有独立授权，即使关闭本项也可按预算买一件。' });
 for (const [key,label] of [
  ['building.enabled','建筑总开关'],['building.collect','收取建筑产出'],['building.build','自动建造'],['building.upgrade','自动升级建筑'],['building.finish','自动完工'],['building.supply','缺料时为建筑备料'],['building.speedUp','建筑自动加速'],
  ['factory.enabled','工厂总开关'],['factory.gain','领取工厂产品'],['factory.produce','工厂自动生产'],['factory.cooperateNative','按需调整原生自动生产'],['factory.speedUp','工厂自动加速'],
@@ -24,6 +32,7 @@ add('gather.enabled','采集总开关','采集',{gates:['loop.world'],help:'在�
 for (const [key,label] of [['fishing','自动钓鱼'],['floaters','拾取海面原料漂浮物'],['antiqueFloaters','打捞海面藏品宝箱'],['diving','潜水打捞原料'],['salvage','拾荒船自动拾荒'],['upgradeFishing','钓具强化与升级'],['upgradeDiving','潜水船坞强化与升级'],['upgradeSalvage','拾荒船强化与升级']]) add('gather.'+key,label,'采集',{gates:['loop.world','gather.enabled']});
 for (const [key,label] of [['claimTasks','领取每日任务奖励'],['claimDailyChest','领取每日活跃宝箱'],['claimWeeklyChest','领取每周活跃宝箱'],['claimGift','每日免费赠礼']]) add('dailies.'+key,label,'任务与领奖',{gates:['dailies.enabled']});
 add('worldBoss.enabled','世界Boss每日首战派遣','世界与挑战',{help:'每天仅在服务器计数为0时派出一支空闲舰队；消耗汽油，结果不明确时不重复派遣。'});
+add('military.enabled','按军备周计划自动追分','日常行动',{gates:['loop.dailies','dailies.enabled'],help:'在资源与玩法 → 日常 → 军备竞赛查看本组榜单，设置当期目标和资源预算。'});
 add('homeland.enabled','家园挂机','基地',{help:'按游戏配置 → 基地 → 家园执行免费体力、工坊订单、科技、家具和家园升级。'});
 add('radar.runEnabled','联盟情报总开关','世界与挑战',{help:'统一暂停或恢复联盟情报的自动处理、旧规则派遣和旧规则维修，保留配置中的细项选择。请先点“配置”选择执行动作。'});
 add('radar.enabled','联盟情报自动处理','世界与挑战',{gates:['radar.runEnabled'],help:'逐条领取已完成奖励，并用所选空闲舰队处理新情报。不会开启游戏原生月卡自动功能；消耗遵守情报预算。'});
@@ -45,7 +54,7 @@ for (const [key,label,group,gates] of [
  ['heroRaid.enabled','超凡英雄活动','活动',[]],
  ['arena.rush','竞技场结算冲榜','世界与挑战',['loop.dailies','dailies.enabled']],
 ]) add(key,label,group,{gates});
-const nativeKeys = new Set(['trialPaidSweep','trialAdSweep','diveEnhance','autoDive','salvageEnhance','autoSalvage','autoFish','fishEnhance','floaters','antiqueFloaters','cargo','farm','collect','finishUpgrade','build','buildSupply','upgrade','finishOrder','startProduce','speedUp','denyOrder','paidGold','dailyRewards','chests','gift','tasks']);
+const nativeKeys = new Set(['dailyMode','trialPaidSweep','trialAdSweep','diveEnhance','autoDive','salvageEnhance','autoSalvage','autoFish','fishEnhance','floaters','antiqueFloaters','cargo','farm','collect','finishUpgrade','build','buildSupply','upgrade','finishOrder','startProduce','speedUp','denyOrder','paidGold','dailyRewards','chests','gift','tasks']);
 for (const task of automationTasks) {
  if (task.key === 'stageAuto') continue;
  if (nativeKeys.has(task.key)) continue;
@@ -57,6 +66,7 @@ for (const task of automationTasks) {
 }
 // 挂机页仅展示现有模块入口；其余细项仍使用原字段，在游戏配置编辑。
 const idleModules = {
+ 'dailyMode.enabled':['日常与活动','daily-mode','每日任务模式'],
  'alliance.enabled':['世界','alliance','联盟募兵与互助'], 'guildShip.enabled':['世界','guildShip','联盟商船'],
  'guildFort.enabled':['世界','guildFort','联盟工事'], 'silicon.enabled':['世界','silicon','硅矿'],
  'loop.world':['基地','building','基地运行'],
@@ -78,6 +88,7 @@ const idleModules = {
  'heroes.enabled':['英雄','heroes','英雄养成'],
  'antique.enabled':['英雄','antique','藏品养成'],
  'dailies.enabled':['日常与活动','rewards','每日任务与奖励'],
+ 'military.enabled':['日常与活动','military-week','军备竞赛'],
  'loop.tasks':['日常与活动','rewards','主线、支线与成就'],
  'loop.dailies':['日常与活动','daily-actions','日常行动'],
  'schedule.guildOrders':['世界','guild-orders','联盟订单'],

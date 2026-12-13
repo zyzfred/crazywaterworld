@@ -6,6 +6,7 @@ export const defaultCompassSpinCount = 10;
 export const maxCompassSpinCount = 999;
 
 export const automationTasks = [
+  ['dailyMode', '每日任务模式', '日常', true],
   ['armsRaceRewards', '军备竞赛达标奖励与免费补给', '周期活动', true],
   ['riverScore', '走江踏浪积分奖励', '限时活动', true],
   ['riverPass', '走江战令已达成奖励', '限时活动', true],

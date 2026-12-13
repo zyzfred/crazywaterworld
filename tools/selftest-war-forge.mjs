@@ -755,6 +755,16 @@ try {
     const war=await api('settings/preview','a',{category:'cityWar'}),forge=await api('settings/preview','a',{category:'forge'});
     assert.equal(war.status,200,JSON.stringify(war.data));assert.equal(forge.status,200,JSON.stringify(forge.data));assert.equal(war.data.cityWar.nativeLimit,4);
     assert.equal(war.data.actions.length,2,'真实场景配置下也应生成两项有效城战计划');assert(forge.data.actions.length);assert(forge.data.forge.factories.length);assert.equal(f.client.writes.length,0);assert.deepEqual(fs.readFileSync(path.join(directory,'accounts.json')),before);
+    f.state.guild.myTitle = 5;
+    f.state.war.startTime -= 3600;
+    const request = f.client.request;
+    f.client.request = (name, ...args) => name === 'CounterInfoRequest' ? Promise.resolve({ counters: [] }) : request(name, ...args);
+    s.cityWar.rewardDouble = true;
+    const leader = await api('settings/preview','a',{category:'cityWar',settings:s});
+    assert.equal(leader.status,200);
+    assert(leader.data.notes.some(note => note.includes('本号为盟主')));
+    assert(leader.data.actions.some(action => action.kind === 'worldOnlineReward'));
+    assert.equal(f.client.writes.length,0);
   });
   await check('真实场景2配置与地图可通过HTTP预览，且遵守真实行军费用预算',async()=>{
     const f=warForgeFixture(),session=app.sessions.get('a');f.player.scenarioId=2;

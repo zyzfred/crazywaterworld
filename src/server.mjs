@@ -1,3 +1,7 @@
+import { remainingRadar } from './daily-mode.mjs';
+import { museumWaitKey } from './museum-planner.mjs';
+import { dailyEnabled, goalView, withSmartMuseum } from './daily-goals.mjs';
+import { discountDecision } from './discount-daily.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
 import {checkFleetSettlement,invalidateFleetReports} from './fleet-settlement.mjs';
@@ -5,6 +9,9 @@ import { recoverPirateHunts } from './pirate-recovery.mjs';
 import {readGuildTech,upgradeGuildTech} from './guild-tech.mjs';
 import {resourceFieldRows,resourceFieldTotals} from './resource-fields.mjs';
 import {activityRankCatalog,readActivityRanking} from './activity-rankings.mjs';
+import { withAutomaticTasks } from './military-reservations.mjs';
+import { readMilitaryRace } from './military-race.mjs';
+import { militaryCalendar } from './military-plan.mjs';
 import {readActivityStatistics} from './activity-statistics.mjs';
 import { merchantActivity, readMerchantStatus, readMerchantJournal, merchantJournalSummary } from './merchant-activity.mjs';
 import { watchMerchant } from './merchant-monitor.mjs';
@@ -564,7 +571,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   }
   function actionGuard(session, client) {
     const generation = session.generation;
-    return createActionGuard(client, () => session.preferences, usageFor(session), {
+    const fallback = session.preferences ?? settingsView(session).settings;
+    return createActionGuard(client, () => session.preferences ?? fallback, usageFor(session), {
       player: session.player,
       enabled: () => !session.paused && session.generation === generation && session.client === client && client.connected,
     });
@@ -1418,7 +1426,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     }
     const config = loadConfigSafe();
     if (!config) throw new Error('没有配置表，算不出英雄养成计划');
-    const plan = planHeroes({ config, heroes: heroList.heroes ?? [], itemNum: (id) => counts.get(id) ?? 0, playerLevel: describeRole(session.player)?.level ?? 1, settings: session.preferences });
+    const plan = planHeroes({ config, heroes: heroList.heroes ?? [], itemNum: (id) => counts.get(id) ?? 0, playerLevel: describeRole(session.player)?.level ?? 1, settings: session.preferences,
+      allowStars: !session.preferences?.military?.enabled });
     return {
       steps: plan.steps,
       notes: plan.notes,
@@ -1431,7 +1440,15 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
 
   async function dailies(session, account) {
     const instance = await ensureConnected(session, account);
-    const survey = await surveyDailies(instance, protocol, { config: loadConfigSafe(), player: session.player, settings: session.preferences });
+    const settings = settingsView(session).settings;
+    const survey = await surveyDailies(instance, protocol, { config: loadConfigSafe(), player: session.player, settings });
+    const goals = goalView(settings, survey.daily);
+    for (const entry of survey.tasks) {
+      const goal = goals.find(g => g.id === entry.task.id);
+      if (!goal || goal.remaining == null || goal.remaining === 0 || entry.actions?.length) continue;
+      entry.reason = goal.text + (goal.run ? ' · 挂机时按实际缺口执行' : '');
+      if (goal.run) entry.status = 'waiting';
+    }
     return { ...addDailyOptions(survey, session.dailySingle), text: formatSurvey(survey) };
   }
 
@@ -1508,7 +1525,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       scoped = found.session;
       if (req.method === 'POST' && found.session.syncingProduction
         && !['/api/accounts/pause', '/api/disconnect', '/api/loop/stop', '/api/stages/stop', '/api/pirates/advance/stop',
-          '/api/guild/mutual/stop', '/api/settings', '/api/settings/validate', '/api/login-settings', '/api/week-order/settings', '/api/hero-raid/settings', '/api/merchant/settings', '/api/activities/settings', '/api/league/settings', '/api/logs/clear'].includes(parsed.pathname)) {
+          '/api/guild/mutual/stop', '/api/settings', '/api/settings/validate', '/api/login-settings', '/api/week-order/settings', '/api/hero-raid/settings', '/api/merchant/settings', '/api/military/settings', '/api/activities/settings', '/api/league/settings', '/api/logs/clear'].includes(parsed.pathname)) {
         throw new Error('正在自动同步手动操作后的生产状态，请等待同步完成后操作');
       }
       if (longRunning) found.session.busy = route;
@@ -1764,7 +1781,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const payload = jsonBody();
         const config = loadConfigSafe();
         if (!config) throw new Error('缺少游戏配置表，暂时不能预览');
-        const settings = validateSettings(payload.settings ?? settingsView(session).settings, { catalog: settingsCatalog(config) });
+        const settings = withSmartMuseum(validateSettings(payload.settings ?? settingsView(session).settings, { catalog: settingsCatalog(config) }));
         const category = payload.category ?? 'base';
         if (!['base', 'world', 'heroes', 'daily', 'runtime', 'cityWar', 'forge', 'antique', 'activity', 'radar', 'pirateHunt', 'fleetDispatch','fleetStation','worldBoss','pirateSweep','alliance','guildShip','guildFort','silicon','heroRaid'].includes(category)) throw new Error('不支持的预览分类');
 
@@ -1823,7 +1840,16 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           }
           if (category === 'radar') {
             const state=await readAllianceRadar(client,config,session.player),ledger=usageFor(session);
-            const plan=planRadarPreview(state,settings,ledger,client,{cityReservedFleetIds:previewCityReserved});
+            const legacy = !settings.radar.enabled && settings.schedule.radarAuto && settings.radar.runEnabled;
+            const daily = !legacy && !settings.radar.enabled && settings.radar.runEnabled && dailyEnabled(settings) && settings.dailyMode.radar;
+            const view = daily ? await client.request('DailyTaskInfoRequest',{},'DailyTaskInfoResponse') : null;
+            const quota = daily ? remainingRadar(state,view,ledger) : null;
+            const fleetIds = state.fleets.map(f=>f.buildingId).filter(id=>/^[1-9]\d*远征船$/.test(id));
+            const selected = legacy || daily ? {...settings,radar:{...settings.radar,enabled:true,
+              fleetIds:!legacy && settings.radar.fleetIds.length ? settings.radar.fleetIds : fleetIds }} : settings;
+            const plan=planRadarPreview(state,selected,ledger,client,{cityReservedFleetIds:previewCityReserved,maxDispatch:quota?.left ?? (legacy?0:Infinity)});
+            if(legacy)plan.notes.unshift('原规则正在自动选舰，按实时战力和舰队状态派遣');
+            if(daily)plan.notes.unshift(goalView(settings,view).find(t=>t.id===1011).text+' · 在途 '+quota.pending+' · 最多新增 '+quota.left);
             return {...output(plan,{fleets:state.fleets.length,targets:state.events.length},'联盟情报'),dispatch:{fleets:plan.fleets,fuel:state.fuel,pending:pendingPetrol(ledger)}};
           }
           if (category === 'pirateHunt') {
@@ -1850,14 +1876,19 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             const ledger = usageFor(session), pending = ledger.pendingCounters();
             const plan = planCityWar(state, settings, { usage, keys: ledger.keyRecords(), pendingPetrol: (pending.cityWarPetrol ?? 0) + (pending.treasurePetrol ?? 0) + (pending.piratePetrol ?? 0) + (pending.radarPetrol ?? 0) + (pending.worldBossPetrol ?? 0) + (pending.siliconPetrol ?? 0) });
             const online = await readWorldOnlineReward(client, config, session.player);
-            if (settings.cityWar.rewardDouble) plan.notes.push(online.ready
-              ? `城战奖励加倍已开启，第 ${online.stage} 档可领取，执行时核对本人副盟主职位`
-              : '城战奖励加倍已开启，等待可领取档位');
-            else if (!settings.schedule.worldOnlineRewards) plan.notes.push('城战在线奖励自动领取未开启');
-            else if (online.ready && worldOnlineRewardKey(session.player, online)) {
-              if (ledger.hasKey(worldOnlineRewardKey(session.player, online))) plan.notes.push('本档在线奖励已发送，等待计数确认，不重复领取');
-              else plan.actions.push({ kind: 'worldOnlineReward', label: `领取城战在线奖励第 ${online.stage} 档`, costs: [] });
-            }
+            const isLeader = Number.isInteger(state.myGuildTitle) && state.myGuildTitle === protocol.GuildMemberTitle?.PRESIDENT;
+            if (settings.cityWar.rewardDouble && !isLeader) {
+              plan.notes.push(online.ready
+                ? `第 ${online.stage} 档可领取，执行时核对职级。盟主普通领取，其他成员按副盟主加倍流程领取。`
+                : '城战奖励加倍已开启，等待可领取档位');
+            } else if (settings.cityWar.rewardDouble || settings.schedule.worldOnlineRewards) {
+              if (settings.cityWar.rewardDouble) plan.notes.push('本号为盟主，到点直接领取普通城战在线奖励');
+              const key = worldOnlineRewardKey(session.player, online);
+              if (online.ready && key) {
+                if (ledger.hasKey(key)) plan.notes.push('本档在线奖励已发送，等待计数确认，不重复领取');
+                else plan.actions.push({ kind: 'worldOnlineReward', label: `领取城战在线奖励第 ${online.stage} 档`, costs: [] });
+              }
+            } else plan.notes.push('城战在线奖励自动领取未开启');
             if (online.reason) plan.notes.push('城战在线奖励：' + online.reason);
             if (settings.schedule.guildWelfare) {
               const guild = await readGuild(client, config, session.player);
@@ -1914,7 +1945,22 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             const tasks = selectTaskSettings(await surveyTasks(client, protocol, { config, player: session.player }), settings);
             const actions = [...tasks.plan];
             const trialNotes = [];
+            if (dailyEnabled(settings)) {
+              for (const goal of goalView(settings, daily.daily)) {
+                let label = goal.text;
+                if (goal.run && goal.id === 1007) {
+                  const decision = discountDecision(daily.discountShop, config, settings.dailyMode.preferredPrice);
+                  const cost = decision.item?.price;
+                  const r = settings.resources;
+                  label += ' · ' + (decision.reason || (decision.refresh ? '将先免费刷新，刷新后重新核价' :
+                    cost > daily.ruby - r.diamondThreshold || cost + (usage.counters.diamonds ?? 0) > r.diamondDailyLimit ?
+                      '余额保留或日预算不足' : '独立授权，当前最低价 ' + cost + ' 钻'));
+                }
+                actions.push({kind:'dailyMode',label});
+              }
+            }
             for (const entry of daily.tasks) for (const action of entry.actions ?? []) {
+              if (dailyEnabled(settings) && entry.task.id === 1007) continue;
               const key = dailyTaskKey(entry.task.id, action);
               if (!key || !flags[key] || !nativePreferenceEnabled(settings, key)) continue;
               actions.push({ ...action, kind: 'daily', label: `${entry.task.title}：${action.note ?? '执行一次'}` });
@@ -1941,7 +1987,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
               }
             }
             const checked = budgetPreview(actions, new Map([['RUBY', daily.ruby]]), settings, usage);
-            return output({ ...checked, notes: [...tasks.notes, ...trialNotes, ...daily.tasks.filter(entry => entry.reason).map(entry => entry.task.title + '：' + entry.reason), ...checked.notes,
+            return output({ ...checked, notes: [...tasks.notes, ...trialNotes, ...daily.tasks.filter(entry => entry.reason && !(dailyEnabled(settings) && goalView(settings,daily.daily).some(g=>g.id===entry.task.id && g.run))).map(entry => entry.task.title + '：' + entry.reason), ...checked.notes,
               '此处预览日常任务与领奖。限时活动、挑战的开放状态可在对应页面查看。'] }, { dailyTasks: daily.tasks.length }, '日常与任务奖励');
           }
           const survey = await surveyWorld(client, protocol, { config, player: session.player, includeCargo: settings.cargo.enabled || settings.factory.demandPriority.includes('cargo') });
@@ -2402,6 +2448,28 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         });
         json(value); return;
       }
+      if (route === 'GET /api/military/settings') {
+        const {session} = scoped_(parsed), view = settingsView(session);
+        json({military:view.settings.military,resources:view.settings.resources,revision:view.revision,
+          baseRevision:view.baseRevision,calendar:militaryCalendar(loadConfigSafe())}); return;
+      }
+      if (route === 'POST /api/military/settings') {
+        const {session}=scoped_(parsed), payload=jsonBody(), current=settingsView(session);
+        if (payload.revision !== current.revision || (!current.revision && payload.baseRevision !== current.baseRevision))
+          throw new SettingsError({revision:'配置已变化，请刷新后再保存军备计划'});
+        const next=structuredClone(current.settings);
+        if (payload.military) Object.assign(next.military,payload.military);
+        for (const field of ['keepAccelerators','allowDiamonds','diamondThreshold','diamondDailyLimit']) {
+          if (Object.hasOwn(payload.resources??{},field)) next.resources[field]=payload.resources[field];
+        }
+        adoptPreferences(session,saveAutomationSettings(session.id,next,{revision:current.revision}));
+        json({saved:true,revision:settingsView(session).revision}); return;
+      }
+      if (route === 'GET /api/military') {
+        const {account,session}=scoped_(parsed);
+        json(await progressionJob(session,account,route,null,(client,enabled)=>readMilitaryRace(client,protocol,loadConfigSafe(),
+          {player:session.player,ledger:usageFor(session),settings:()=>settingsView(session).settings,enabled}),{read:true})); return;
+      }
       if(route==='GET /api/activity-statistics'){
         const {account,session}=scoped_(parsed);
         const result=await progressionJob(session,account,route,null,async client=>{
@@ -2776,7 +2844,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const generation = session.generation;
         const data = await readJob(session, () => {
           if (session.client !== client || session.generation !== generation || session.paused) throw new Error('账号连接已变化，请刷新');
-          return readArenaRushView(client, protocol, settings, ledger);
+          return readArenaRushView(client, protocol, settings, ledger, { config: loadConfigSafe() });
         }).catch(error => ({ reason: '当前无法读取竞技场：' + error.message }));
         json({ ...base, ...data });
         return;
@@ -2830,8 +2898,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             if (!enabled()) throw new Error('账号或排产设置已变化，请重新计算');
             const config = loadConfigSafe();
             const timing = watchProductionTimings(client, loadConfigSafe);
-            const snapshot = await readProductionSnapshot(client, protocol, config, player, view.settings,
-              { enabled, observedDurations: timing.snapshot() });
+            const snapshot = await readProductionSnapshot(client, protocol, config, player, withSmartMuseum(view.settings),
+              { enabled, museumDeadlines:usageFor(session).keyRecords()[museumWaitKey(player)]?.details?.deadlines, observedDurations: timing.snapshot() });
             if (!enabled()) throw new Error('账号或排产设置已变化，请重新计算');
             if (loadConfigSafe() !== config) throw new Error('游戏配置已更新，请重新计算');
             snapshot.timing.observedDurations = timing.snapshot();
@@ -3076,7 +3144,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           const started = Date.now();
           const steps = [];
           const guard = actionGuard(session, instance);
-          const results = await runHeroPlan(instance, protocol, plan, {
+          const results = await withAutomaticTasks(instance, () => session.preferences, () => runHeroPlan(instance, protocol, plan, {
             allowMutate: true,
             timeout: 8000,
             enabled: () => !session.paused && instance.connected,
@@ -3088,7 +3156,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
               if (entry.skipped) emit(session, 'warn', `英雄 ${label} 已跳过：${entry.error}`);
               else emit(session, entry.ok ? 'info' : 'error', entry.ok ? `英雄 ${label}` : `英雄 ${label} 失败：${entry.error}`);
             },
-          });
+          }));
           const after = await instance.request('AllHeroRequest', {}, 'AllHeroResponse', 15000);
           const upgraded = new Set(results.filter((r) => r.targetLevel != null).map((r) => r.step.heroId));
           for (const hero of after.heroes ?? []) {
@@ -3124,7 +3192,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const survey = await surveyDailies(instance, protocol, { config, player: session.player, settings: session.preferences });
         const started = Date.now();
         const guard = actionGuard(session, instance);
-        const results = await runDailies(instance, protocol, survey, {
+        const results = await withAutomaticTasks(instance, () => session.preferences, () => runDailies(instance, protocol, survey, {
           allowMutate: true,
           allowPaid: payload.paid === true,
           allowAction: id => id !== 1005 || !session.preferences?.arena?.rush,
@@ -3134,7 +3202,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             else emit(session, entry.ok ? 'info' : 'error', entry.ok ? `日常「${entry.title}」${entry.note}` : `日常「${entry.title}」${entry.note ?? ''}失败：${entry.error}`,
               entry.ok ? undefined : { request: entry.request, way: entry.way });
           },
-        });
+        }));
         // 任务奖励、活跃度宝箱与每日赠礼的领取都在 runDailies 内部收尾，这里只把结果重新读一遍给页面。
         await new Promise((resolve) => setTimeout(resolve, 1200));
         const after = await surveyDailies(instance, protocol, { config, player: session.player });
@@ -3182,7 +3250,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           ...(settings ? { enabled: kind => session.loop.tasks[worldTaskKey(kind)] === true, minOrderExp: settings.resident.minExp } : {}) });
         plan.actions = plan.actions.filter(step => allowAccelerators || !(step.costs ?? []).some(cost => cost.id === '加速器' && cost.num > 0));
         const guard = actionGuard(session, instance);
-        const { results } = await runWorldRound(instance, protocol, plan, {
+        const { results } = await withAutomaticTasks(instance, () => session.preferences, () => runWorldRound(instance, protocol, plan, {
           config, player: session.player, allowMutate: true, ledger,
           settings, getSettings: () => session.preferences, getUsage: () => ledger.snapshot(),
           beforeStep: step => {
@@ -3197,7 +3265,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             else if (entry.skipped) emit(session, 'warn', `海面「${entry.step.label}」跳过：${entry.error}`);
             else emit(session, entry.ok ? 'info' : 'error', entry.ok ? `海面 ${entry.step.label}` : `海面 ${entry.step.label} 失败：${entry.error}`);
           },
-        });
+        }));
         await new Promise((resolve) => setTimeout(resolve, 1200));
         let after;
         try {
@@ -3370,7 +3438,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     const everySeconds = options.everySeconds ?? current.settings.loop.everySeconds;
     if (!Number.isSafeInteger(rounds) || rounds < 0 || rounds > 100000) throw new Error('轮数必须是 0–100000 的整数');
     if (!Number.isSafeInteger(everySeconds) || everySeconds < 1 || everySeconds > 86400) throw new Error('间隔秒数需要为 1–86400 的整数');
-    if (!Object.values(loop.tasks).some(Boolean) && !current.settings.league.autoClimb && !hasExtraWork(session.preferences) && !(session.preferences?.radar?.runEnabled !== false && session.preferences?.radar?.enabled) && !session.preferences?.worldBoss?.enabled && !bossPresetPending(usageFor(session), session.player) && !treasureAutomationEnabled(session.preferences) && !cityWarEnabled(session.preferences) && !forgeEnabled(session.preferences) && !antiqueEnabled(session.preferences)) throw new Error('请至少启用一个自动项目');
+    if (!Object.values(loop.tasks).some(Boolean) && !current.settings.league.autoClimb && !hasExtraWork(current.settings) && !(session.preferences?.radar?.runEnabled !== false && session.preferences?.radar?.enabled) && !session.preferences?.worldBoss?.enabled && !bossPresetPending(usageFor(session), session.player) && !treasureAutomationEnabled(session.preferences) && !cityWarEnabled(session.preferences) && !forgeEnabled(session.preferences) && !antiqueEnabled(session.preferences)) throw new Error('请至少启用一个自动项目');
     // Persist only continuous runs for restart. Reserve this account before login awaits.
     if (current.revision && (current.settings.loop.rounds !== rounds || current.settings.loop.everySeconds !== everySeconds)) {
       const next = structuredClone(current.settings);
@@ -3428,11 +3496,12 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           getCompassSpinCount: () => loop.compassSpinCount,
           onGuildLeaderCheckpoint: () => session.leader?.checkpoint(),
           getLeagueSettings: () => session.preferences?.league ?? current.settings.league,
+          mutualBusy: () => session.mutualAid.view().running,
           isStageBusy: () => session.stages.view().running,
           isTrialBusy: id => session.trials.get(id)?.view().running === true,
           isPirateBusy: () => session.pirateAdvance.view().running,
           challengeRun: loop.challengeRun,
-          getSettings: () => session.preferences,
+          getSettings: () => session.preferences ?? current.settings,
           onFishBookComplete: () => {
             const saved=loadAutomationSettings(session.id);
             if(!saved.settings.gather.fishBook || session.client!==client)return;
@@ -3585,13 +3654,21 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
       controls: automationControlView(settingsView(session).settings).filter(control => !control.taskKey || isActivityTaskAvailable(control.taskKey, session.client)).map(control=>{
         const aliases={'factory.produce':'startProduce','factory.cooperateNative':'nativeProduce','factory.gain':'collect','factory.speedUp':'speedUp','building.build':'build','building.upgrade':'upgrade','building.finish':'finishUpgrade','resident.enabled':'finishOrder','resident.reroll':'denyOrder','farm.enabled':'farm','radar.enabled':'联盟情报','treasure.enabled':'万吨巨轮','cityWar.enabled':'城战接续','forge.enabled':'装备锻造','antique.enabled':'藏品养成','dailies.claimTasks':'dailyRewards','dailies.claimDailyChest':'chests','dailies.claimWeeklyChest':'chests','dailies.claimGift':'gift','resident.rewards':'orderDaily','trials.paid':'trialPaidSweep','trials.ads':'trialAdSweep'};
         const key=control.taskKey||aliases[control.key]||({'worldBoss.enabled':'worldBoss','gather.fishing':'autoFish','gather.upgradeFishing':'fishEnhance','gather.diving':'autoDive','gather.salvage':'autoSalvage','gather.upgradeDiving':'diveEnhance','gather.upgradeSalvage':'salvageEnhance','gather.floaters':'floaters','gather.antiqueFloaters':'antiqueFloaters','cargo.enabled':'cargo','building.collect':'collect','building.supply':'buildSupply','building.speedUp':'speedUp','gold.enabled':'paidGold'})[control.key]||control.key;
+        if (control.key === 'museum.runEnabled' && withSmartMuseum(settingsView(session).settings).museum.smart) control.configurationNote = '每日模式智能续派';
+        if (control.key === 'radar.runEnabled' && !session.preferences?.radar?.enabled && !loop.tasks.radarAuto &&
+          dailyEnabled(settingsView(session).settings) && settingsView(session).settings.dailyMode.radar) control.configurationNote = '每日模式自动选舰';
         const challengeKeys=control.key==='progression.mainline'?['stageAuto']:control.key==='pirateHunt.enabled'?['pirateAuto']:control.key==='progression.trials'?settingsView(session).settings.progression.raidIds.map(id=>'trialAuto:'+id):[key];
         const recorded=challengeKeys.map(k=>loop.controlStatus?.get(k)).filter(Boolean).sort((a,b)=>(b.checkedAt??0)-(a.checkedAt??0))[0],observed=rewards?.status(key);
         let state=(observed?.checkedAt??0)>(recorded?.checkedAt??0)?observed:recorded||observed;
+        if(control.key.startsWith('dailyMode.') && observed && (!recorded || observed.checkedAt >= recorded.checkedAt)) state=observed;
         if(state?.checkedAt && beijingDay(state.checkedAt*1000)!==displayUsage.day)state=null;
         let nextCheck = rewards?.nextCheck(key) ?? null;
+        if (control.key === 'dailyMode.museum') {
+          state = rewards?.status('dailyMode.museum') ?? rewards?.status('museum.enabled') ?? state;
+          nextCheck = rewards?.nextCheck('dailyMode.museum') ?? rewards?.nextCheck('museum.enabled');
+        }
         if (control.key === 'museum.runEnabled') {
-          const museum = museumRuntimeStatus(settingsView(session).settings, {
+          const museum = museumRuntimeStatus(withSmartMuseum(settingsView(session).settings), {
             status(taskKey) {
               const saved = loop.controlStatus?.get(taskKey), current = rewards?.status(taskKey);
               const observation = (current?.checkedAt ?? 0) > (saved?.checkedAt ?? 0) ? current : saved || current;

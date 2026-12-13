@@ -29,9 +29,10 @@ export function idlePanel(tasks: AutoTask[]) {
     </Card>
     <Card className="idle-notes">
       <CardContent>
+        <p className="dim">每日任务模式默认开启。每日折扣可独立花钻买一件，免费刷新用完后可能超过优先价。可在「日常与活动 → 每日任务模式」中调整。</p>
         <p className="dim">推关与试炼、海盗讨伐开启并配置后，每轮自动执行。失败达到上限后停止对应玩法，暂停后重新开始挂机可重试。</p>
         <p className="dim" id="challenge-run-state" role="status">推关与讨伐尚无执行记录</p>
-        <p className="dim" id="single-task-status">手动主线、试炼和首杀推进在挑战页开始；联盟互助仍需单独启动。</p>
+        <p className="dim" id="single-task-status">单次互助可在联盟页手动启动。每日模式会按今日进度补足互助和求助。</p>
         <div className="bar"><Button id="single-go-pirate" variant="outline" size="sm">配置海盗讨伐</Button><Button id="single-go-stages" variant="outline" size="sm">配置推关与试炼</Button><Button id="single-go-mutual" variant="outline" size="sm">前往联盟互助</Button></div>
         <details className="idle-more"><summary>使用说明</summary>
           <p className="dim">本页只负责开启或关闭对应的自动挂机。收取、建造、种植、加速等执行细项，以及策略、权限和参数，都在<button id="idle-go-settings" type="button" className="inline-link">游戏配置</button>设置。</p>
@@ -65,7 +66,7 @@ export function stagePanel() {
     <div className="grid gap-3">
     <Card>
       <CardHeader>
-        <CardTitle className="title-with-help">竞技场<HelpTip title="竞技场">北京时间 23:40 起使用已有挑战券冲榜，有券就打。同一个高位对手确认三次战败后换人。23:55 后无合适对手时扫荡余券，23:58 停止发起新战斗。</HelpTip></CardTitle>
+        <CardTitle className="title-with-help">竞技场<HelpTip title="竞技场">只开日常挑战时，有券就打。两项都开时，满券且下一张会在 23:40 前溢出，先打一场腾位。只开结算冲榜时，白天一直留券。北京时间 23:40 开始冲榜，同一高位对手三败后换人，23:55 后可扫荡余券，23:58 停止发起。</HelpTip></CardTitle>
         <CardAction className="self-center"><Button id="arena-refresh" variant="outline" size="sm">刷新状态</Button></CardAction>
       </CardHeader>
       <CardContent>

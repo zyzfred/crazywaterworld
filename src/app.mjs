@@ -20,6 +20,7 @@ import { runStages, stageFailureLimit } from './stages.mjs';
 import { createPhoneLogin } from './phone-login.mjs';
 import { worldName } from './world-name.mjs';
 import { createConsoleOutput } from './console-output.mjs';
+import { loadAutomationSettings } from './automation-settings.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
 
 let consoleOutput = null;
@@ -603,7 +604,7 @@ async function field({ sub, gridIdx, fleets, allowMutate }) {
 
 // 自动循环：任务 → 日常 → 海面，每轮之间睡 --every 秒。必须显式开，Ctrl-C 收尾后退出。
 async function loopCli({ allowMutate, rounds, everySeconds, allowSpeedUp, allowReroll, allowPaid }) {
-  const { url, login } = loadCredentials();
+  const { url, login, account } = loadCredentials();
   const protocol = loadProtocol();
   const client = new GameClient({ url, protocol });
   client.on('warn', (message) => console.log(`warn: ${message}`));
@@ -625,6 +626,7 @@ async function loopCli({ allowMutate, rounds, everySeconds, allowSpeedUp, allowR
     console.log(`login ok: ${describeRole(player)?.nickname} lv${describeRole(player)?.level}，${rounds > 0 ? `共 ${rounds} 轮` : '一直跑（Ctrl-C 停）'}，间隔 ${everySeconds}s`);
     console.log(`开关: 加速=${allowSpeedUp ? '开(只花' + SPEED_UP_ITEM + ')' : '关'} 拒绝重刷=${allowReroll ? '开' : '关'}`);
     await runLoop(client, protocol, {
+      getMilitarySettings: () => loadAutomationSettings(account.id).settings,
       config,
       refreshConfig: loadConfigSafe,
       player,

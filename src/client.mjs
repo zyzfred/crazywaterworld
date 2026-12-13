@@ -1,3 +1,4 @@
+import { assertMilitarySpendAllowed } from './military-reservations.mjs';
 import { inspectGameFrame } from './frame-header.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -202,6 +203,7 @@ export class GameClient extends EventEmitter {
   }
 
   send(name, body) {
+    assertMilitarySpendAllowed(this, name, body);
     if (!this.connected) throw new Error('not connected');
     const seq = this.bumpSeqNo();
     const frame = this.codec.encode(name, seq, body || {});

@@ -8,6 +8,7 @@
 // 这四条领取请求在协议表里都没有配套的 *Response：成功时服务端一声不吭，被拒时只推
 // PromptResponse，所以一律走 client.sendWatch()，见 docs/gameplay.md 第 11.3 节。
 
+import { seasonRows } from './extra-rewards.mjs';
 import { normalize } from './worlds.mjs';
 
 // 客户端 TaskUtil.taskProgress 的第二组：目标值取 params[1]（params[0] 是物品名或类型名）。
@@ -53,7 +54,7 @@ export function nextOrderTier(config, { orderNum = 0, rewardedNum = 0, player, n
     const { worldId, worldOpenTime } = normalize(player ?? {});
     const season = Math.floor(worldId / 1e6) % 1000;
     const maxSeason = Math.max(...rows.map(row => row.season));
-    rows = rows.filter(row => row.season === Math.min(season, maxSeason));
+    rows = seasonRows(config, 'OrderDailyRewardCfg', player);
     const days = [...new Set(rows.map(row => row.worldOpenDays))].sort((a, b) => a - b);
     const age = worldOpenTime > 0 && now >= worldOpenTime
       ? Math.floor((now + 28800) / 86400) - Math.floor((worldOpenTime + 28800) / 86400) + 1 : null;
@@ -67,8 +68,61 @@ export function nextOrderTier(config, { orderNum = 0, rewardedNum = 0, player, n
   return { tier, reqNums, claimable: orderNum >= tier };
 }
 
+// Separate the order read from main quests. A failed achievement probe must not
+// disable daily order rewards, and an order push may arrive after the first pass.
+export async function surveyDailyOrders(client, { config, water, timeout = 8000, scheduler, player } = {}) {
+  const summary = { orderOfTheDay: null, plan: [], notes: [] };
+  const { notes, plan } = summary;
+  if (scheduler && !scheduler.due('orderDaily')) return summary;
+  const now = scheduler?.now() ?? Math.floor((Date.now() + (client.serverClockOffsetMs || 0)) / 1000);
+  const order = normalize(water ?? await client.request('OnWaterRequest', {}, 'OnWaterResponse', timeout))?.orderOfTheDay;
+  if (!order) return summary;
+  const tier = nextOrderTier(config, { ...order, player, now });
+  const view = summary.orderOfTheDay = { orderNum: order.orderNum ?? 0, rewardedNum: order.rewardedNum ?? 0,
+    tier: tier.tier, claimable: tier.claimable };
+  const status = '今日已交 ' + view.orderNum + ' 单，已领至 ' + view.rewardedNum + ' 单';
+  if (!tier.reqNums.length) notes.push('每日订单：未能确认当前赛季的奖励档位');
+  else if (tier.tier === null) {
+    notes.push('每日订单：已领完本日全部档位');
+    scheduler?.defer('orderDaily', scheduler.nextDay());
+  } else if (!tier.claimable) {
+    notes.push('每日订单：下一档要 ' + tier.tier + ' 单，现在 ' + view.orderNum + ' 单');
+    scheduler?.defer('orderDaily', Math.min(now + 180, scheduler.nextDay()));
+  } else {
+    plan.push({ kind: 'orderDaily', id: tier.tier, request: 'GetNextOrderOTDRewardRequest', body: {},
+      tiers: tier.reqNums, day: Math.floor((now + 28800) / 86400),
+      label: '每日订单 ' + tier.tier + ' 单档位奖励', reward: null });
+  }
+  scheduler?.observe?.('orderDaily', status + ' · ' + (notes[0] ?? '下一档 ' + tier.tier + ' 单'));
+  return summary;
+}
+
+async function collectOrderTiers(client, step, enabled, window, report) {
+  const day = () => Math.floor(((Date.now() + (client.serverClockOffsetMs || 0)) / 1000 + 28800) / 86400);
+  const read = async () => normalize(await client.request('OnWaterRequest', {}, 'OnWaterResponse', 8000))?.orderOfTheDay;
+  let order = await read();
+  for (const tier of step.tiers ?? [step.id]) {
+    if (!order || !Number.isSafeInteger(order.orderNum) || !Number.isSafeInteger(order.rewardedNum ?? 0)) throw Error('订单进度未确认');
+    if (tier <= (order.rewardedNum ?? 0)) continue;
+    if (tier > order.orderNum || !enabled() || (step.day != null && day() !== step.day)) break;
+    const label = '每日订单 ' + tier + ' 单档位奖励';
+    const current = { ...step, id: tier, label };
+    try {
+      await client.sendWatch(step.request, {}, { window, beforeSend: () => enabled() && day() === step.day });
+      order = await read();
+      if (!order || (step.day != null && day() !== step.day) || !(order.rewardedNum >= tier)) {
+        throw Error('订单已发送，已领奖档位未确认，等待重新核对');
+      }
+      report({ step: current, ok: true, rewardedNum: order.rewardedNum });
+    } catch (error) {
+      report({ step: current, ok: false, error: error.message });
+      break;
+    }
+  }
+}
+
 // 只读探测：把三类任务和每日订单档位都拉一遍，算出每一条能不能领。
-export async function surveyTasks(client, protocol, { config = null, water = null, timeout = 8000, scheduler, player } = {}) {
+export async function surveyTasks(client, protocol, { config = null, water = null, timeout = 8000, scheduler, player, includeOrders = true } = {}) {
   const main = normalize(await client.request('MainTaskInfoRequest', {}, 'MainTaskInfoResponse', timeout));
   const achievement = normalize(await client.request('AchievementInfoRequest', {}, 'AchievementInfoResponse', timeout));
 
@@ -159,46 +213,17 @@ export async function surveyTasks(client, protocol, { config = null, water = nul
     achievementView.push(view);
   }
 
-  // 每日订单档位奖励：空体请求，服务端按 reqNum 发下一档。
   const summary = { main: mainView, branch: branchView, achievement: achievementView, orderOfTheDay: null, plan, notes };
-  if (scheduler && !scheduler.due('orderDaily')) return summary;
-  let order;
+  if (!includeOrders) return summary;
   try {
-    const waterBody = normalize(water ?? await client.request('OnWaterRequest', {}, 'OnWaterResponse', timeout));
-    order = waterBody?.orderOfTheDay;
+    const daily = await surveyDailyOrders(client, { config, water, timeout, scheduler, player });
+    summary.orderOfTheDay = daily.orderOfTheDay;
+    plan.push(...daily.plan);
+    notes.push(...daily.notes);
   } catch (error) {
     summary.orderError = error.message;
     notes.push('未能查询每日订单：' + error.message);
-    return summary;
   }
-  if (!order) return summary;
-  const now = scheduler?.now() ?? Math.floor((Date.now() + (client.serverClockOffsetMs || 0)) / 1000);
-  const tier = nextOrderTier(config, { ...order, player, now });
-  const orderView = {
-    orderNum: order.orderNum ?? 0,
-    rewardedNum: order.rewardedNum ?? 0,
-    tier: tier.tier,
-    claimable: tier.claimable,
-  };
-  summary.orderOfTheDay = orderView;
-  if (!tier.reqNums.length) notes.push('每日订单：未能确认当前赛季的奖励档位');
-  else if (tier.tier === null) {
-    notes.push('每日订单：已领完本日全部档位');
-    scheduler?.defer('orderDaily', scheduler.nextDay());
-  } else if (!tier.claimable) {
-    notes.push(`每日订单：下一档要 ${tier.tier} 单，现在 ${orderView.orderNum} 单`);
-    scheduler?.defer('orderDaily', Math.min(now + 180, scheduler.nextDay()));
-  } else {
-    plan.push({
-      kind: 'orderDaily',
-      id: tier.tier,
-      request: 'GetNextOrderOTDRewardRequest',
-      body: {},
-      label: `每日订单 ${tier.tier} 单档位奖励`,
-      reward: null,
-    });
-  }
-
   return summary;
 }
 
@@ -223,6 +248,10 @@ export async function runTasks(client, protocol, survey, { allowMutate = false, 
       continue;
     }
     try {
+      if (step.kind === 'orderDaily') {
+        await collectOrderTiers(client, step, enabled, window, entry => { results.push(entry); onStep?.(entry); });
+        continue;
+      }
       const sent = await client.sendWatch(step.request, step.body, { window });
       const entry = { step, ok: true, sent };
       results.push(entry);

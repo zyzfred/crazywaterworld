@@ -195,15 +195,18 @@ export function buildProductionSnapshot(raw, config, settings = {}) {
     }
   }
   if (settings.museum && settings.pet && settings.factory) {
-    const world = { buildings, factories: buildings.filter(b => b.factory), stockCap, have: id => stockMap.get(id) ?? 0 };
-    const extra = baseDemands({ now: serverNow, player: raw.player, world, museum: raw.museum, radar: raw.radar,
+    const world = { buildings, factories: buildings.filter(b => b.factory), stockCap, stock:stockMap, festivals:raw.festivals, have: id => stockMap.get(id) ?? 0 };
+    const museumAvailable = new Map(stockMap);
+    for (const order of orders) if (['merchant','cargo','resident'].includes(order.source))
+      for (const {id,num} of order.requirements) museumAvailable.set(id, Math.max(0,(museumAvailable.get(id)??0)-num));
+    const extra = baseDemands({ now: serverNow, player: raw.player, world, museumAvailable, museumDeadlines:raw.museumDeadlines, heroes:raw.heroes?.heroes??[], museum: raw.museum, radar: raw.radar,
       guildRecruitDemand: [], guildShipDemand: [], heroRaidDemand: [] }, config, settings);
     for (const [index, demand] of extra.entries()) {
       if (!priority.has(demand.source) || ['guildRecruit', 'guildShip', 'heroRaid', 'refugee'].includes(demand.source)) continue;
       if (demand.source !== 'factory' && !settings.loop?.world) continue;
       if (demand.source === 'petAdvance' && (!settings.pet.enabled || !settings.pet.advance)) continue;
       if (demand.source === 'petFeed' && (!settings.pet.enabled || !settings.pet.feed)) continue;
-      addOrder(demand.source, digest([index, demand.requirements]), demand.requirements, null, {}, demand.source === 'factory' ? 'stockTarget' : 'consumption');
+      addOrder(demand.source, digest([index, demand.requirements]), demand.requirements, null, demand.museumSupply ? {museumSupply:true} : {}, demand.source === 'factory' ? 'stockTarget' : 'consumption');
     }
   }
   if (priority.has('building') && settings.loop && settings.building && settings.factory
@@ -278,7 +281,7 @@ export async function readProductionSnapshot(client, protocol, config, player, s
     }
   };
   check();
-  const reads = [], cache = new Map(), raw = { player, reads };
+  const reads = [], cache = new Map(), raw = { player, reads, museumDeadlines:options.museumDeadlines };
   const allowed = new Set(['OnWaterRequest', 'AllItemRequest', 'AllResourceRequest', 'GameEffectRequest', 'WeekInfoRequest',
     'WeekOrderInfoRequest', 'CargoShipsRequest', 'GuildOrderRequest', 'GuildShipRequest', 'GuildInfoRequest', 'AllHeroRequest',
     'RadarInfoRequest', 'MuseumInfoRequest', 'MonthCardRequest']);

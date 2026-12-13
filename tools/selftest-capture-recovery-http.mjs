@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-recovery-http-'));
+const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cw-recovery-http-'));
 process.env.CW_DATA_DIR = directory;
 process.env.CW_CONFIG_PACK = path.join(directory, 'config.json');
 fs.writeFileSync(process.env.CW_CONFIG_PACK, '[]');

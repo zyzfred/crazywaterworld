@@ -71,5 +71,13 @@ try{
   assert.notEqual((await query({action:'apply',text:'请转让盟主',previousRound:null})).status,200);
   assert.equal((await ok({action:'stopApplication',round:appView.application.id})).application.status,'stopped');
   assert.equal(writes.length,before+2);
+  roles.set('10',5);roles.set('11',4);
+  const response=await fetch(route+'&refresh=1');
+  assert.equal(response.status,200);
+  const regained=await response.json();
+  assert.equal(regained.role,5);
+  assert.equal(regained.note,'');
+  assert.equal(regained.enabled,false);
+  assert.equal(writes.length,before+2);
   console.log('盟主管理 HTTP、聊天推送、后台消费、角色切换与账号隔离专项通过');
 }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}

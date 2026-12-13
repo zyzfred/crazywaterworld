@@ -57,6 +57,37 @@ function fixture(saved) {
   roles.set('10',2);await assert.rejects(cmd('batch',{ids:['12']}));f.alive=false;await assert.rejects(s.refresh());
 }
 {
+  const {s,cmd,enable,roles,state,writes}=fixture();
+  await enable();
+  await cmd('batch',{ids:['12']});
+  roles.set('10',4);roles.set('11',5);
+  s.authorityChanged(4);
+  await s.refresh();
+  assert.match(s.view().note,/本号已失去盟主权限/);
+  const saved=structuredClone(state);
+
+  roles.set('10',5);roles.set('11',4);
+  s.authorityChanged(5);
+  assert.equal(s.view().role,5);
+  assert.equal(s.view().note,'');
+  assert.equal(s.view().enabled,false);
+  assert.deepEqual(s.view().queue,[]);
+  await s.step();
+  assert.deepEqual(writes,[]);
+
+  // Reopening the console can miss the promotion push and load an older stop notice.
+  const reopened=fixture(saved);
+  await reopened.s.refresh();
+  assert.equal(reopened.s.view().role,5);
+  assert.equal(reopened.s.view().note,'');
+  assert.equal(reopened.state.note,'');
+  assert.equal(reopened.s.view().enabled,false);
+  await reopened.enable();
+  await reopened.cmd('enable',{value:false});
+  await reopened.s.refresh();
+  assert.equal(reopened.s.view().note,'盟主管理已关闭');
+}
+{
   const big='9007199254740995',player={worldId:8,playerId:10,guildId:101},calls=[];
   const member=(playerId,guildTitle)=>({playerId,guildTitle,nickname:'成员'+playerId});
   const client={request:async(name,body)=>{calls.push([name,body]);if(name==='GuildInfoRequest')return {myTitle:5,guild:{guildId:101}};

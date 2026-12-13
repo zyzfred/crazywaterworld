@@ -4,6 +4,12 @@ import { exactAutomationId as idOf, automationWireId } from './automation-policy
 
 const LEASE = 60_000;
 const nominationPrefix = '副盟提名 ';
+// These messages are also stored in existing accounts' rotation state.
+const authorityStopNotes = {
+  lost: '本号已失去盟主权限，轮换已停止',
+  transferred: '已确认转让盟主，轮换已停止',
+  otherSuccessor: '已确认本号失去盟主权限，轮换已停止；接任人和原转让目标不同',
+};
 const clean = code => typeof code === 'string' && code.trim().length > 0 && code.length <= 150 &&
   !/[\u0000-\u001f\u007f]/.test(code) && !code.startsWith(nominationPrefix);
 const idsValid = ids => Array.isArray(ids) && ids.length >= 1 && ids.length <= 4 &&
@@ -68,18 +74,25 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
     for(const pending of Object.values(state.pending))delete pending.source;
     revision++; persist();
   }
+  function observeRole(role) {
+    application?.observe(role);
+    if (role === 5 && Object.values(authorityStopNotes).includes(state.note)) {
+      state.note = '';
+      persist();
+    }
+  }
   async function refresh() {
     check(); const epoch=roleEpoch, fresh=await survey(); check();
     if(epoch!==roleEpoch)throw Error('联盟职级刚刚变化，请重新核对');
-    roster=fresh; application?.observe(fresh.role); return fresh;
+    roster=fresh; observeRole(fresh.role); return fresh;
   }
   function reconcile() {
     const previous=JSON.stringify(state);
     if(state.transfer && roster.role!==5) {
-      const note=known(state.transfer)?.title===5?'已确认转让盟主，轮换已停止':'已确认本号失去盟主权限，轮换已停止；接任人和原转让目标不同';
+      const note=known(state.transfer)?.title===5 ? authorityStopNotes.transferred : authorityStopNotes.otherSuccessor;
       state.transfer=null; state.pending={}; stop(note); report(note); return;
     }
-    if(roster.role!==5) {if(state.enabled)stop('本号已失去盟主权限，轮换已停止'); return;}
+    if(roster.role!==5) {if(state.enabled)stop(authorityStopNotes.lost); return;}
     if(state.transfer)return;
     for(const [id,p] of Object.entries(state.pending)){
       const role=known(id)?.title;
@@ -260,7 +273,13 @@ export function createLeaderService({scope,state,save,now,alive,survey,change,no
     wake(); return view(p.action==='batch'?'已按选择顺序入队':'已保存');
   }
   return {refresh,view,step,command,chat,active:()=>state.enabled||Boolean(state.transfer),get revision(){return revision;},get ready(){return Boolean(roster);},
-    authorityChanged(title){roleEpoch++; application?.observe(title); if(roster)roster={...roster,role:title}; if(title!==5 && state.enabled)stop('本号已失去盟主权限，轮换已停止'); wake();},
+    authorityChanged(title){
+      roleEpoch++;
+      if(roster)roster={...roster,role:title};
+      observeRole(title);
+      if(title!==5 && state.enabled)stop(authorityStopNotes.lost);
+      wake();
+    },
     cancel(){revision++; if(state.enabled && !state.transfer)stop('盟主管理已关闭');},
   };
 }

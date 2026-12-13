@@ -99,7 +99,7 @@ async function resolveAidRecords(state, ledger, player) {
   }
 }
 
-async function runMutual(client, protocol, config, player, { getSettings, ledger, enabled, report }) {
+export async function runMutual(client, protocol, config, player, { getSettings, ledger, enabled, report, daily = null }) {
   let state = await aidState(client, protocol, config, player, enabled);
   if (ledger.snapshot().day !== state.day) throw Error('账号账本与游戏日期尚未对齐');
   await resolveAidRecords(state, ledger, player);
@@ -153,7 +153,8 @@ async function runMutual(client, protocol, config, player, { getSettings, ledger
       }
       // First publish only one request. After an actual matching collection,
       // issue remaining daily requests for that material, rechecking each send.
-      for (let count = 0; count < state.askLimit && current() && getSettings().alliance.autoAsk; count++) {
+      const askLimit = daily ? Math.min(daily.ask, Math.max(0, daily.target - state.askUsed)) : state.askLimit;
+      for (let count = 0; count < askLimit && current() && getSettings().alliance.autoAsk; count++) {
         if (unfinished('guildAidAsk')) { report({ key: 'allianceAsk', label: '联盟自动求助', skipped: true, reason: '前次求助结果待确认，不重复发布' }); break; }
         if (state.askUsed >= state.askLimit) break;
         if (!sequence()?.received && state.ownRequests.some(row => row.itemId === askItem && (row.ready || row.endTime > state.now))) break;
@@ -180,7 +181,7 @@ async function runMutual(client, protocol, config, player, { getSettings, ledger
   if (unfinished('guildAidGift')) return report({ key: 'allianceHelp', label: '联盟自动帮助', skipped: true, reason: '前次赠送结果待确认，保留用量' });
   if ((ledger.snapshot().counters.guildAidGifts ?? 0) >= p.helpDailyLimit) return;
   const topUp = (nowOf(client) + 28800) % 86400 >= 23 * 3600 + 40 * 60;
-  const maxGifts = topUp ? Math.min(p.helpDailyLimit, 100) : 1;
+  const maxGifts = daily ? Math.min(daily.help, 1) : topUp ? Math.min(p.helpDailyLimit, 100) : 1;
   for (let gift = 0; gift < maxGifts && current(); gift++) {
   p = getSettings().alliance;
   if (!p.autoHelp || (ledger.snapshot().counters.guildAidGifts ?? 0) >= p.helpDailyLimit) return;
