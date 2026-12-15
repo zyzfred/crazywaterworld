@@ -37,12 +37,12 @@ export async function collectAntiqueFloaters(client,config,{enabled,report,ledge
   const ticket=ledger.reserve({}, {}, {}, {uniqueKey:key,details:{kind:'antiqueFloater',floaterId:item.id,countBefore:fresh.num}});
   if(!enabled()){ledger.cancel(ticket);return;}
   try {
-   const reply=await client.request('PickUpFloaterRequest',{floaterId:[item.id]},'PickUpFloaterResponse');
+   const reply=await client.request('PickUpFloaterRequest',{floaterId:[item.id]},'PickUpFloaterResponse',15000,{beforeSend:enabled});
    if(reply?.deniedFloaterIds?.includes(item.id)){ledger.cancel(ticket);state.denied.set(item.id,now()+1800);state.seen.delete(item.id);skip('游戏拒绝打捞此宝箱，稍后再检查');return;}
    const assets=normalize(reply?.reward)?.asset;
    if(!Array.isArray(assets)||!assets.some(x=>x.id===item.cfg.production[0] && x.num>=item.cfg.production[1]))throw Error('未收到藏品碎片奖励确认，已阻止重复打捞');
    ledger.confirm(ticket);state.seen.delete(item.id);
    report({label:'已打捞海面藏品宝箱，获得'+assets.map(x=>displayMaterial(config,x.id)+' ×'+x.num).join('、'),ok:true});
-  } catch(error){if(error.prompt && error.request==='PickUpFloaterRequest'){ledger.cancel(ticket);state.denied.set(item.id,now()+1800);}throw error;}
+  } catch(error){if(error.notSent && error.request==='PickUpFloaterRequest')ledger.cancel(ticket);else if(error.prompt && error.request==='PickUpFloaterRequest'){ledger.cancel(ticket);state.denied.set(item.id,now()+1800);}throw error;}
  } finally {state.busy=false;}
 }

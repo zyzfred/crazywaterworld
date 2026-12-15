@@ -73,6 +73,29 @@ try {
     assert.equal(settingsFromNative({ autoDive: true, autoSalvage: false }).gather.enabled, true);
     const invalid = defaultSettings(); invalid.gather.enabled = 'true'; assert.throws(() => validateSettings(invalid));
   });
+  await check('满仓捡垃圾拾取全部原料，藏品宝箱独立，发包前暂停不拾取',async()=>{
+    const { collectFloaters }=await import('../src/collections.mjs');
+    const settings=defaultSettings();settings.gather.floaters=true;
+    const config={tables:{GarbageProductionCfg:{data:[
+      {id:'塑料垃圾1',type:'拾取',production:['塑料',1]},
+      {id:'深海宝箱1',type:'打捞',production:['藏品红1碎片',1]}]}}};
+    const floating=[{floaterId:'塑料垃圾1',num:2},{floaterId:'深海宝箱1',num:1}];
+    const sent=[];
+    let active=true, paused=false;
+    const client={async request(name,body,reply,timeout,options){
+      if(name==='GameEffectRequest')return {effects:[{id:16,value:10}]};
+      if(name==='AllItemRequest')return {items:[{itemId:'塑料',num:10}]};
+      assert.equal(name,'PickUpFloaterRequest');
+      if (paused) active=false;
+      if (options?.beforeSend && !options.beforeSend()) throw Object.assign(Error('已暂停'),{notSent:true});
+      sent.push(body);return {deniedFloaterIds:[],reward:{asset:[]}};
+    }};
+    const run=()=>collectFloaters(client,config,floating,()=>active,()=>{},{settings});
+    await run();assert.equal(sent.length,0);
+    settings.gather.continueWhenFull=true;await run();
+    assert.deepEqual(sent,[{floaterId:['塑料垃圾1','塑料垃圾1']}]);
+    paused=true;await assert.rejects(run(),/暂停/);assert.equal(sent.length,1);
+  });
   await check('总开关关闭时预览无采集计划、无读取或写入', async () => {
     const s = defaultSettings(); for (const [, field] of pairs) s.gather[field] = true;
     s.gather.enabled = false; s.gather.keyOpen = true;

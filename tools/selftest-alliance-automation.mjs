@@ -122,6 +122,17 @@ try {
     f.settings.alliance.memberKeywords = ['不匹配']; await f.run(); assert.equal(f.gifts().length, 0);
     f.settings.alliance.memberKeywords = []; await f.run(); assert.equal(f.gifts().length, 3); assert.equal(f.state.stock.橡胶圈, 2);
   });
+  await test('互助从无库存的有效求助补一件，遵守赠送名单、保留量和日限', async () => {
+    const { readAidDemand } = await import('../src/alliance-automation.mjs');
+    const f=fixture(); f.state.stock.橡胶圈=0;
+    Object.assign(f.settings.alliance,{autoHelp:true,stockReserve:2,allowedMaterials:['橡胶圈']});
+    const demand=()=>readAidDemand(f.client,f.config,f.player,f.settings,f.ledger);
+    assert.deepEqual(await demand(),[{source:'guildAid',requirements:[{id:'橡胶圈',num:3}]}]);
+    f.settings.alliance.memberKeywords=['不匹配'];assert.deepEqual(await demand(),[]);
+    f.settings.alliance.memberKeywords=[];f.settings.alliance.helpDailyLimit=0;
+    assert.deepEqual(await demand(),[]);
+    assert.equal(f.state.writes.length,0);
+  });
   await test('募兵需求到用户上限或游戏上限即停止，缺料补产只准备当前订单', async () => {
     const s = settings(); Object.assign(s.alliance, { recruit: true, recruitProduction: true, recruitDailyLimit: 2 });
     const view = { doneToday: 1, day: 1, cityId: 1, maxNum: 10, nextRefreshTime: 200, checkedAt: 100, requirements: [{ id: '木材', need: 3, reserved: 2 }] };
@@ -129,7 +140,7 @@ try {
     assert.deepEqual(allianceRecruitDemand({ ...view, doneToday: 2 }, s), []);
     assert.deepEqual(allianceRecruitDemand({ ...view, maxNum: 1 }, s), []);
     assert.deepEqual(allianceRecruitDemand(view, s, { counters: { guildRecruit: 2 } }), []);
-    s.alliance.recruitDailyLimit = 0; assert.equal(allianceRecruitDemand(view, s).length, 1);
+    s.alliance.recruitDailyLimit = 0; s.alliance.recruitProduction = false; assert.equal(allianceRecruitDemand(view, s).length, 1);
     assert.deepEqual(allianceRecruitDemand({ ...view, nextRefreshTime: 50 }, s), []);
   });
   await test('联盟募兵未知请求在重建账本后阻止写入和备料，服务端计数可核销', async () => {

@@ -8,6 +8,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cw-offline-'));
 const cases = [
   ['selftest-daily-mode.mjs'],
+  ['selftest-daily-ads.mjs'],
+  ['selftest-world-fields.mjs'],
   ['selftest-military-race.mjs'],
   ['selftest-military-http.mjs'],
   ['selftest-guild-leader.mjs'],

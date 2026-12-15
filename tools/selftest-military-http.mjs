@@ -50,16 +50,22 @@ try {
   const body = {
     revision: a.revision,
     baseRevision: a.baseRevision,
-    military: { enabled: true, day2: '1' },
+    military: { enabled: true, day2: '1', farmAccelerators: 'reward', dailyAcceleratorLimit: 5000, dailyDiamondLimit: 2000 },
     resources: { keepAccelerators: 15, diamondThreshold: 1600 }
   };
   assert.equal((await api('/api/military/settings', ids[0], body))[0], 200);
   assert.notEqual((await api('/api/military/settings', ids[0], body))[0], 200);
   const [, saved] = await api('/api/settings', ids[0]);
   assert.equal(saved.settings.military.day2, '1');
+  assert.equal(saved.settings.military.dailyAcceleratorLimit, 5000);
+  assert.equal(saved.settings.military.dailyDiamondLimit, 2000);
+  assert.equal(saved.settings.military.farmAccelerators, 'reward');
   assert.equal(saved.settings.resources.diamondThreshold, 1600);
   const [, other] = await api('/api/military/settings', ids[1]);
   assert.equal(other.military.enabled, false);
+  assert.equal(other.military.dailyAcceleratorLimit, 0);
+  assert.equal(other.military.dailyDiamondLimit, 0);
+  assert.equal(other.military.farmAccelerators, 'off');
   assert.equal(other.resources.keepAccelerators, 0);
   const session = app.sessions.get(ids[0]);
   assert.equal(session.client, null);

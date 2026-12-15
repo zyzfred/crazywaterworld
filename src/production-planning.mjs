@@ -1,10 +1,10 @@
 import { optimizeProductionSchedule } from './production-optimizer.mjs';
 import { createProductionTiming } from './production-timing.mjs';
-import { resourceReserve, worldPreferenceEnabled } from './automation-policy.mjs';
+import { productionPriority, resourceReserve, worldPreferenceEnabled } from './automation-policy.mjs';
 import { activityProductionEnabled } from './activity-automation.mjs';
 
 const rows = (config, key) => config?.tables?.[key]?.data ?? [];
-const sourceNames = { resident: '居民订单', merchant: '不差钱商人', cargo: '贸易港', guildRecruit: '联盟招募',
+const sourceNames = { guildAid:'联盟互助', guildFort:'工事捐赠', resident: '居民订单', merchant: '不差钱商人', cargo: '贸易港', guildRecruit: '联盟招募',
   heroRaid: '超凡英雄', refugee: '难民订单', building: '建筑备料', museum: '博物馆', guildShip: '联盟商船',
   petAdvance: '海兽进阶', petFeed: '海兽投喂', factory: '常规备货' };
 const timingNames = { observed: '会话实测', server: '服务器完成时刻', 'effects-estimate': '加成公式估算', 'config-estimate': '配置耗时估算' };
@@ -27,15 +27,10 @@ export function buildProductionModel(snapshot, config, settings, { pendingMateri
   const now = snapshot.serverNow;
   const relative = time => Math.max(0, (time ?? now) - now);
   const timing = createProductionTiming({ config, ...snapshot.timing, serverNow: now });
-  const prioritySources = unique(settings.factory?.demandPriority ?? []);
-  if (settings.factory?.demandFirst && prioritySources.includes('museum') &&
-      snapshot.orders.some(o=>o.metadata?.museumSupply)) {
-    prioritySources.splice(prioritySources.indexOf('museum'),1);
-    prioritySources.unshift('museum');
-  }
-  const orderRows = snapshot.orders.filter(order => activityProductionEnabled(settings, order.source)).filter(order => order.kind === 'order'
-    || order.kind === 'consumption' && prioritySources.includes(order.source)
-      && (order.source !== 'building' || settings.building?.supply && worldPreferenceEnabled(settings, 'buildSupply')))
+  const prioritySources = productionPriority(settings, snapshot.orders.some(o => o.metadata?.museumSupply));
+  const orderRows = snapshot.orders.filter(order => activityProductionEnabled(settings, order.source) && !order.metadata?.negotiating)
+    .filter(order => order.kind === 'order' || order.kind === 'consumption' && prioritySources.includes(order.source)
+      && (order.source !== 'building' || worldPreferenceEnabled(settings, 'buildSupply')))
     .map(order => ({ ...order, priority: prioritySources.includes(order.source)
       ? prioritySources.indexOf(order.source) : prioritySources.length }))
     .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
@@ -43,7 +38,8 @@ export function buildProductionModel(snapshot, config, settings, { pendingMateri
     unique(orderRows.filter(order => order.priority === priority).map(order => sourceNames[order.source] || order.source)).join('、')]));
   const needed = dependencyItems(orderRows, snapshot.recipes);
   const missingReads = snapshot.missingReads.map(read => read.request + ' · ' + read.reason);
-  const notes = [];
+  const notes = snapshot.orders.filter(order => order.metadata?.negotiating)
+    .map(order => '居民订单 #' + order.metadata.index + ' 将协商换单，不为旧需求排产');
   const timingByJob = new Map();
   const machines = [], incoming = [], fixedTimeline = [];
   let capacityEstimated = false;

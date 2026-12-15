@@ -155,7 +155,30 @@ export function militaryPlan(state, chains, stock) {
     return { goal, need, free: route(need, false), budget: route(need, true) };
   });
   const start = tiers.findIndex((r) => r.goal === state.target);
-  const chosen = start < 0 ? null : (tiers.slice(start).find((r) => r.budget?.missing === 0) ?? null);
+  let chosen = start < 0 ? null : (tiers.slice(start).find((r) => r.budget?.missing === 0) ?? null);
+  // 一次只看到当前种植、生产、锻造或行军队列。先补下一档，再用回读后的实际积分重算。
+  if (state.ready && state.progressive && state.nextScore != null) {
+    const gap = state.nextScore - state.score;
+    if (gap <= 0) chosen = null; // 已达档但领奖尚未同步，暂停新增消耗。
+    else if (!chosen) {
+      const batch = route(gap, true);
+      const remaining = (id) => Math.max(0, (stock.get(id) ?? 0) - (batch.spent[id] ?? 0));
+      // 后续批次只有在剩余预算足以跨过下一档时才允许提前消耗。
+      const rates = new Map();
+      for (const chain of chains) for (const item of chain) {
+        if (!item.priority || item.costs.length !== 1) continue;
+        const [[id, amount]] = item.costs;
+        if ((id === '加速器' || id === 'RUBY') && positive(amount))
+          rates.set(id, Math.max(rates.get(id) ?? 0, item.points / amount));
+      }
+      const potential = [...rates].reduce((sum, [id, rate]) => sum + Math.floor(remaining(id) * rate), 0);
+      const first = batch.actions[0]?.item;
+      const resident = first?.request === 'FinishWorkerOrderRequest';
+      if (batch.gain > 0 && (batch.missing <= potential || resident)) {
+        chosen = { goal: 'reward', batch: true, need: gap, budget: batch };
+      }
+    }
+  }
   const capacity = route(Number.MAX_SAFE_INTEGER, false).gain;
   return { tiers, chosen, capacity: Math.max(capacity, ...tiers.map((t) => t.free?.gain ?? 0)) };
 }

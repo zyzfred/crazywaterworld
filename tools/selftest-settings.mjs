@@ -386,15 +386,19 @@ try {
     assert(plan().demands.some(row => row.sources.includes('merchant')));
   });
 
-  await check('生产优先级排序、清空来源与禁用工厂实际改变计划', () => {
+  await check('未解锁协商按优先级补产，清空来源保留任务缺口，解锁后直接协商', () => {
     const settings = quiet(); settings.resident.enabled = true; settings.factory.produce = true; settings.factory.keepStock = 0;
     const factory = building('食品厂', { factory: { factoryQ: [], finishedProducts: [] } });
     const state = survey({ 木材: 20 }, [factory], [order(0, [{ id: '产品乙', num: 1 }])]); state.cargoOrder.set('产品甲', 1);
+    state.player.level = 11;
     settings.factory.demandPriority = ['resident', 'cargo'];
     assert.equal(planWorld(state, { config, settings }).actions.find(a => a.kind === 'startProduce')?.body.productId, '产品乙');
     settings.factory.demandPriority = ['cargo', 'resident'];
     assert.equal(planWorld(state, { config, settings }).actions.find(a => a.kind === 'startProduce')?.body.productId, '产品甲');
-    settings.factory.demandPriority = []; assert.ok(!planWorld(state, { config, settings }).actions.some(a => a.kind === 'startProduce'));
+    settings.factory.demandPriority = [];
+    assert.equal(planWorld(state, { config, settings }).actions.find(a=>a.kind==='startProduce')?.body.productId,'产品乙');
+    state.player.level=12;
+    assert.deepEqual(planWorld(state,{config,settings}).actions.map(a=>a.kind),['negotiateOrder']);
     settings.factory.demandPriority = ['cargo']; settings.factory.disabledTypes = ['食品厂'];
     assert.ok(!planWorld(state, { config, settings }).actions.some(a => a.kind === 'startProduce'));
   });
@@ -434,7 +438,7 @@ try {
     const settings = quiet(); settings.resident.enabled = true; settings.factory.produce = true; settings.factory.keepStock = 0;
     settings.factory.demandPriority = ['cargo', 'resident', 'museum'];
     const factory = building('食品厂', { factory: { factoryQ: [], finishedProducts: [] } });
-    const state = survey({ 木材: 20 }, [factory], [order(0, [{ id: '产品乙', num: 1 }])]); state.cargoOrder.set('产品甲', 1); state.factorySlots = 3;
+    const state = survey({ 木材: 20 }, [factory], [order(0, [{ id: '产品乙', num: 1 }])]); state.cargoOrder.set('产品甲', 1); state.factorySlots = 3; state.player.level = 11;
     const extraDemand = [{ source: 'museum', requirements: [{ id: '产品甲', num: 2 }] }];
     assert.deepEqual(planWorld(state, { config, settings, extraDemand }).actions.filter(a => a.kind === 'startProduce').map(a => a.body.productId), ['产品甲', '产品乙', '产品甲']);
     const stocked = survey({ 产品甲: 1, 加速器: 5 }, [building('食品厂', { factory: { factoryQ: [{ idx: 0, productId: '产品甲', finishTime: 20000 }], finishedProducts: [] } })]); stocked.cargoOrder.set('产品甲', 1);

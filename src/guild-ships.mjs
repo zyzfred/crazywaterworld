@@ -162,9 +162,9 @@ export async function readGuildShips(client, protocol, config, {player,getSettin
 
 export function guildShipDemands(view,settings,ledger){
   const pref=prefOf(settings);
-  if(!pref.enabled||!pref.produceMissing||view?.state!=='ready')return [];
+  if(!pref.enabled||view?.state!=='ready')return [];
   if(ledger&&Object.values(ledger.keyRecords()).some(record=>!record.confirmed&&sameActor(record.details,view)&&record.details.kind?.startsWith('guildShip')))return [];
-  const chosen=view.candidates.find(row=>row.kind==='crew'&&row.type===3);
+  const chosen=view.candidates.find(row=>row.kind==='crew');
   return chosen?[{source:'guildShip',requirements:chosen.costs.map(row=>({id:row.id,num:row.need})),
     reserved:chosen.costs.map(row=>({id:row.id,num:row.reserved??0}))}]:[];
 }

@@ -10,7 +10,7 @@
 
 | 子系统 | 核心模块 (`src/*.mjs`) | 核心职责与关键约束 |
 | --- | --- | --- |
-| 海面总经营 | `world.mjs`, `factory-production.mjs`, `factory-schedule.mjs`, `order-reservations.mjs`, `gold-reservations.mjs` | 收成品、建筑竣工、空位首建、余料升级、居民订单（12级起自动协商含「不准消耗」材料的订单）、工厂按空位批量串行下单（最多 6 格）、协作调整原生自动生产（≥60s 间隔）、完工时钟接续 |
+| 海面总经营 | `world.mjs`, `factory-production.mjs`, `factory-schedule.mjs`, `order-reservations.mjs`, `gold-reservations.mjs` | 收成品、建筑竣工、空位首建、余料升级、居民订单（12级起实际缺料或禁耗时协商，本轮可收齐则先等收货）、工厂按空位批量串行下单（最多 6 格）、协作调整原生自动生产（≥60s 间隔）、完工时钟接续 |
 | 需求联合排产 | `production-planning.mjs`, `production-optimizer.mjs`, `production-snapshot.mjs`, `production-timing.mjs`, `production-planning-ui.js` | **只读**分层排程优化器：汇总订单/建筑/联盟募兵/红船/博物馆/海兽需求，按「需求优先级」逐级最小化齐套时间，上游继承优先级，输出实测/估算工期上下界与最优性证明 |
 | 农田与贸易港 | `farm-planting.mjs`, `cargo.mjs` | 农田自动选种与自定义作物互斥、收割独立；播种先核对地块与完整库存；贸易港按每日装货批次上限发货（收货不占额度） |
 | 采集、船只与钓鱼 | `boats.mjs`, `fishing.mjs`, `fishing-upgrade.mjs`, `collections.mjs`, `antique-floaters.mjs`, `resource-fields.mjs` | 统一挂于「采集」总开关；潜水/拾荒/钓鱼需对应玩法 ≥2 级；潜水钥匙每轮最多开 1 把；漂浮物/藏品箱打捞；钓具金币预留独立 |
@@ -36,9 +36,10 @@
 | 海盗讨伐与扫荡 | `pirates.mjs`, `pirate-advance.mjs`, `pirate-board.mjs`, `pirate-recovery.mjs`, `pirate-sweeps.mjs` | 首杀按本人首杀记录推进；日常扫荡用每日免费次数（无舰队、不耗汽油）；未知首杀等待个人战报证据或 15 分钟归队窗口 |
 | 万吨巨轮 | `treasure-loot.mjs`, `treasure-follow.mjs`, `treasure-reward-filter.mjs`, `treasure-refresh.mjs` | 默认「只抢万吨货轮」。可按北京时间 08:00、09:00、10:00 的刷新批次筛选万吨，也可在 21:00 后用中小货轮兜底补足每日 3 次奖励。跟随名单用于同船首次出征，确认后按反复攻占设置接续。遵守避战、外盟以及奖励的精确与通配筛选 |
 | 城战接续 | `city-war.mjs`, `city-war-targets.mjs`, `city-war-speed.mjs` | 逐队设置攻守、维修及行军加速档位。原生委任关闭或已达配置额度后接续，在职责允许的目标中按队列分流，同队列从实际返城点就近，拥挤不停派。派遣确认后，行军剩余时间高于目标时按钻石预算逐次加速。免费驻防保持 0 行军汽油 |
-| 城战奖励加倍 | `world-online-double-rewards.mjs`, `world-online-rewards.mjs` | R5 到点普通领取，等待期间接任盟主也按 R5 处理。其余成员到点发暗号，至少两分钟后才重发。R4 领取并核对回执，通过暗号升任者领完自降 R3 或 R2。两种领取共用同一档位的防重记录 |
-| 中心驻扎 | `fleet-station.mjs` | 独立世界开关。非城战时段，舰队任务安排后的空闲队伍驻扎山景城附近的高级己城，城战从确认的己城驻点计算出发路程 |
-| 世界 Boss 与战后维修 | `world-boss.mjs`, `fleet-maintenance.mjs`, `fleet-availability.mjs`, `fleet-settlement.mjs` | Boss 当天参与为 0 时派 1 支空闲舰队。专用阵容由 `world-boss-preset.mjs` 和 `world-boss-loadout.mjs` 管理，指定时段内动态选船、定向撤回、换阵出征及战后还原。战后维修复用启用城战/巨轮参数，空闲即普通补满耐久 |
+| 城战奖励加倍 | `world-online-double-rewards.mjs`, `world-online-rewards.mjs` | R5 到点普通领取，等待期间接任盟主也按 R5 处理。其余成员到点发暗号，至少两分钟后才重发。R4 领取并核对回执，通过暗号升任者领完自降 R3 或 R2。剩余时间不足后续档位总冷却加 90 秒时，R2/R3 复核后普通领。两种领取共用同一档位的防重记录 |
+| 世界资源 | `world-fields.mjs`、`world.mjs` | 场景城市表 guildIndex 识别本部，地图资源格与实时归属、本人地块交叉核对。按玩家排序优先，再按同类等级降序。空位可补，失城地在非战时先换。有效地换优须在 21:00 和服务器城战结束之后。专项为 `tools/selftest-world-fields.mjs` |
+| 中心驻扎 | `fleet-station.mjs` | 常规派遣和资源地之后，空闲舰队按山景城到所有安全己城的距离取最小值。已在等距驻点则不动。城战从实际己城驻点计算出发路程 |
+| 世界 Boss 与战后维修 | `world-boss.mjs`, `fleet-maintenance.mjs`, `fleet-availability.mjs`, `fleet-settlement.mjs` | Boss 当天参与为 0 时派 1 支空闲舰队。专用阵容由 `world-boss-preset.mjs` 和 `world-boss-loadout.mjs` 管理，首选时段动态选船、定向撤回、换阵出征及战后还原。当天错过后补打，19:00 后仍受阻时只用勾选舰队兜底。战后维修复用启用城战/巨轮参数，空闲即普通补满耐久 |
 
 ### 域 D：联盟与硅矿自动化
 
@@ -55,7 +56,7 @@
 | 日常与基础领奖 | `dailies.mjs`, `daily-single.mjs`, `tasks.mjs`, `claim-rewards.mjs`, `mail.mjs`, `free-rewards.mjs`, `extra-free-rewards.mjs`, `extra-rewards.mjs`, `missing-rewards.mjs`, `side-rewards.mjs`, `world-online-rewards.mjs`, `hero-recruit-rewards.mjs`, `hero-show-rewards.mjs` | 邮件按服务端总数逐页读取，再以邮件 ID 回读确认。漫剧每日重看末集。擂台赛仅靠推送记录状态。赛季宝箱默认关（每箱 3 钥匙、每轮最多 5 箱） |
 | 海商王全套 | `merchant-activity.mjs`, `merchant-planner.mjs`, `merchant-strategy.mjs`, `merchant-speed.mjs`, `merchant-upgrade.mjs`, `merchant-monitor.mjs`, `merchant-journal.mjs`, `merchant-report.mjs` | 批次成本核算、多商品采购、到港核价、紧缺情报自动共享、刷新等待、活动末期清仓窗口、指针加速与补购、商船回本评估升级、分期成交账本 |
 | 超凡英雄 & 不差钱 & 周期活动 | `hero-raid-automation.mjs`, `activities.mjs`, `activity-actions.mjs`, `activity-automation.mjs`, `activity-availability.mjs`, `activity-catalog.mjs`, `seasonal-activities.mjs` | 超凡英雄（挑战/订单/转盘/领奖）；不差钱商人（统一调用 `runWeekOrder`，共用防重与预留）；军备/走江/酆都/罗盘/风采；按服务端下发时间自动启停并持久化目录 |
-| 广告奖励 | `ad-rewards.mjs`, `ad-shop.mjs` | 原有入口默认关闭，每日模式独立核对广告商店（9 级开放）；有免广权益立即领，无权益提交申请等待设定秒数（默认 15s）后直接领（挂机每轮最多 1 次无权益等待，防阻塞队列） |
+| 广告奖励 | `ad-rewards.mjs`、`ad-shop.mjs`、`extra-free-rewards.mjs`、`trial-sweeps.mjs` | 每日模式默认核对广告商店、英雄与藏品招募、试炼以及闯关收益。手机渠道读取登录客户端版本，核对免广告权益。原开关共用同一次执行和防重记录。专项为 `tools/selftest-daily-ads.mjs` |
 
 ### 域 F：只读总览、地图、礼包与平台基础设施
 
@@ -73,7 +74,7 @@
 
 ```mermaid
 flowchart LR
-  Sources["需求来源汇总\n1. 商人订单 (不差钱)\n2. 贸易港 (cargo)\n3. 居民订单 (过滤不准消耗材料)\n4. 建筑首建/升级缺料\n5. 联盟募兵 / 商船红船独立备料\n6. 博物馆 / 海兽消费备料\n7. 常规备货水位"] --> Inherit["原料配方展开\n中间材料与农田种子继承上游需求优先级\n扣除现有库存 + 在途队列 + 待收成品 + 独占预留"]
+  Sources["需求来源汇总\n1. 商人订单 (不差钱)\n2. 贸易港 (cargo)\n3. 居民订单 (剔除待协商单)\n4. 建筑首建/升级缺料\n5. 联盟募兵 / 商船空舱 / 互助 / 工事\n6. 博物馆 / 海兽消费备料\n7. 常规备货水位"] --> Inherit["原料配方展开\n中间材料与农田种子继承上游需求优先级\n扣除现有库存 + 在途队列 + 待收成品 + 独占预留"]
   Inherit --> Mode{"运行场景"}
   Mode -->|"只读联合排产\n(production-optimizer)"| Opt["按需求优先级分层最小化齐套时间\n共享设备排队 / 独立设备并行 / 等料插空\n输出分层上下界 + 投料序列 + 最优性证明"]
   Mode -->|"实际自动排产\n(world.mjs)"| Batch["同等优先级优先短耗时\n按工厂当前空余格数(最多6格)连续串行下单\n单次失败/拒绝/暂停立即中止后续并保留已发核对记录"]
@@ -146,8 +147,10 @@ flowchart LR
 
 ### 军备估分和执行
 
-`military-plan.mjs` 读取当期主题、分组和奖励，`military-actions.mjs` 把本主题的已支持动作转为收益、成本和先后条件，`military-estimate.mjs` 用可执行组合比较三个排名档。小组合枚举可负担的升级和队列用量，大组合比较不同选择顺序找到的方案。预估只涵盖当前可核实的资源和队列，城战胜负产生的功勋及尚未明确的贸易收入按实际到账计分。已到港货轮与可装货格按明确的金币奖励估算。`military-race.mjs` 负责实时预估、复查、执行和待确认消费核对。回归入口为 `node tools/selftest-military-race.mjs` 与 `node tools/selftest-military-http.mjs`。
+`military-plan.mjs` 读取当期主题、分组和奖励，`military-actions.mjs` 把本主题的已支持动作转为收益、成本和先后条件，`military-estimate.mjs` 用可执行组合比较三个排名档。小组合枚举可负担的升级和队列用量，大组合比较不同选择顺序找到的方案。「仅领末档」目标为第五档。已授权长期预算时，当前批次不足以直接达到第五档可按下一档差额分批推进。确认积分或消费以后再重算，已达档未回读领奖时不追加。预估只涵盖当前可核实的资源和队列，城战胜负产生的功勋及尚未明确的贸易收入按实际到账计分。已到港货轮与可装货格按明确的金币奖励估算。`military-race.mjs` 负责实时预估、复查、执行和待确认消费核对。回归入口为 `node tools/selftest-military-race.mjs` 与 `node tools/selftest-military-http.mjs`。
 
 ## 每日任务模式
 
-tasks.mjs 按最近适用赛季和开服天数识别每日订单档位，逐档回读。ad-shop.mjs 对手机渠道单独核验版本及资格。museum-planner.mjs 分配整批任务，材料和英雄不能重复占用，补产、派遣、生产预览共用决策。验证入口为 tools/selftest-daily-mode.mjs。
+tasks.mjs 按最近适用赛季和开服天数识别每日订单档位，逐档回读。ad-shop.mjs 对手机渠道单独核验版本及资格。museum-planner.mjs 分配整批任务，材料和英雄不能重复占用，补产、派遣、生产预览共用决策。职业、阵营、品质和星级仅影响推荐匹配，预读红色碎片地图的所有推荐名单，跨队匹配时每图最多两名推荐英雄，三人队发包前再核对一次。验证入口为 tools/selftest-daily-mode.mjs 和 tools/selftest-museum-materials.mjs。
+
+实际生产与联合排产共用 automation-policy.mjs 的 productionPriority。来源排序控制顺序，已开启的任务自动补齐未列出的来源。原建筑、募兵、商船备料项改为提高优先级。

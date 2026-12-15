@@ -4,13 +4,13 @@ import { dispatchReservationReason, fleetRecordReason } from './fleet-availabili
 import { registerFleetReservations } from './fleet-reservations.mjs';
 import { fleetAtHome } from './fleet-settlement.mjs';
 import { runSiliconMining } from './silicon-mining.mjs';
-import { readWorldBoss, runWorldBoss } from './world-boss.mjs';
-import { driveFormationChanges, planBossLoadout, readBossLoadout } from './world-boss-loadout.mjs';
+import { readWorldBoss, runWorldBoss, worldBossDailyCount } from './world-boss.mjs';
+import { driveFormationChanges, planBossLoadout, readBossLoadout, refreshBossCores } from './world-boss-loadout.mjs';
 
 const owner = 'boss-loadout';
 const dayMs = 86400000;
 const offset = 8 * 3600000;
-const clock = client => Date.now() + (client.serverClockOffsetMs || 0);
+const clock = client => (client.serverClockOffsetMs || 0) + Date.now();
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ask = (client, name, body = {}) => client.request(name + 'Request', body, name + 'Response');
 const minute = text => /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? Number(text.slice(0, 2)) * 60 + Number(text.slice(3)) : NaN;
@@ -27,6 +27,18 @@ export function bossPresetWindow(now, policy) {
   const start = now < today ? today - dayMs : today;
   const end = start + span;
   return { active: now < end, start, end, next: start + dayMs };
+}
+
+const dayOf = ms => Math.floor((ms + offset) / dayMs);
+const completedToday = (run, now) => run?.completedDay === dayOf(now)
+  || Boolean(run?.battleEnded && run.sentAt && dayOf(run.sentAt * 1000) === dayOf(now));
+
+export function bossDispatchWindow(now, policy) {
+  const base = bossPresetWindow(now, policy);
+  const midnight = dayOf(now) * dayMs - offset;
+  if (base.active || !(base.start >= midnight)) return base;
+  return { ...base, active: true, catchUp: true, start: base.end, end: midnight + dayMs,
+    standby: now >= midnight + 19 * 3600000 && Boolean(policy.fleetIds?.length) };
 }
 
 function worldKey(player) {
@@ -89,9 +101,12 @@ export function nextBossPresetCheck(client, player, policy, ledger, nextPoll = 0
   }
   const damageCheck = run?.awaitingDamageUntil > now ? nextPoll : Infinity;
   if (!policy?.enabled || !policy.usePreset || !policy.preset) return damageCheck;
-  const window = bossPresetWindow(now, policy);
-  return Math.min(damageCheck, window.active && run?.start !== window.start
-    ? Math.min(nextPoll, window.end - (client.serverClockOffsetMs || 0)) : window.next - (client.serverClockOffsetMs || 0));
+  const window = bossDispatchWindow(now, policy);
+  const midnight = (dayOf(now) + 1) * dayMs - offset;
+  const delta = client.serverClockOffsetMs || 0;
+  if (!window.active || completedToday(run, now)) return Math.min(damageCheck, Math.min(midnight, window.next) - delta);
+  const retry = run?.start === window.start && run.retryAt > now ? run.retryAt - delta : nextPoll;
+  return Math.min(damageCheck, retry, window.end - delta);
 }
 
 function blockingReservation(client, settings, ledger, world, id) {
@@ -107,9 +122,10 @@ export async function previewBossPreset(client, config, player, settings, ledger
   if (!settings.worldBoss.preset) return { state, reason: '请先保存 Boss 专用阵容', blockers: [], summary: [] };
   const context = await readBossLoadout(client, config, player);
   const world = worldKey(player);
-  const plan = planBossLoadout(context, config, settings.worldBoss.preset, state.fleets.filter(fleet => !fleet.reason),
+  const { preset, upgrades } = refreshBossCores(context, config, settings.worldBoss.preset);
+  const plan = planBossLoadout(context, config, preset, state.fleets.filter(fleet => !fleet.reason),
     id => options.cityReservedFleetIds?.includes(id) ? '城战时段预留' : blockingReservation(client, settings, ledger, world, id));
-  return { summary: [], ...plan, state };
+  return { ...plan, preset, upgrades, summary: [...upgrades, ...(plan.summary ?? [])], state };
 }
 
 async function recentReports(client) {
@@ -127,20 +143,24 @@ function matchedReport(reports, run) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-export async function tickBossPreset(client, protocol, config, player, { getSettings, ledger, enabled, report = () => {} }) {
+export async function tickBossPreset(client, protocol, config, player, { getSettings, ledger, enabled, mayDispatch = () => true, onCoreUpgrade, report = () => {} }) {
   const world = worldKey(player);
   if (!world || !ledger || !enabled()) return;
   const settings = getSettings(), policy = settings?.worldBoss;
-  const now = clock(client), window = bossPresetWindow(now, policy);
+  const now = clock(client), window = bossDispatchWindow(now, policy);
   const stored = getRun(ledger, world);
   if (stored?.phase === 'done' && stored.awaitingDamageUntil > now) {
     const battle = matchedReport(await recentReports(client).catch(() => []), stored);
-    if (battle && enabled()) storeRun(ledger, world, { ...stored, damage: toNumber(battle.worldBoss.damage),
-      awaitingDamageUntil: 0, updatedAt: Math.floor(clock(client) / 1000) });
+    if (battle && enabled()) {
+      const damage = toNumber(battle.worldBoss.damage);
+      storeRun(ledger, world, { ...stored, damage, awaitingDamageUntil: 0, updatedAt: Math.floor(clock(client) / 1000) });
+      report({ label: '世界 Boss 个人战报 · 伤害 ' + damage, ok: true });
+    }
   }
-  if (terminal(stored?.phase) && (!policy?.enabled || !policy.usePreset || !policy.preset || !window.active || stored?.start === window.start)) return;
+  if (terminal(stored?.phase) && (!policy?.enabled || !policy.usePreset || !policy.preset || !window.active ||
+      completedToday(stored, now) || !mayDispatch() || stored?.start === window.start && stored.retryAt > now)) return;
   const run = (!terminal(stored?.phase) ? stored : null) ?? {
-    start: window.start, end: window.end, phase: 'waiting', held: [], recalled: [], cursor: 0,
+    start: window.start, end: window.end, catchUp: Boolean(window.catchUp), phase: 'waiting', held: [], recalled: [], cursor: 0,
   };
   const save = patch => {
     Object.assign(run, patch, { updatedAt: Math.floor(clock(client) / 1000) });
@@ -149,18 +169,66 @@ export async function tickBossPreset(client, protocol, config, player, { getSett
   const operating = () => enabled() && world === worldKey(player);
   const applyAllowed = () => {
     const latest = getSettings()?.worldBoss;
-    return operating() && latest?.enabled && latest.usePreset && clock(client) < run.end;
+    return operating() && mayDispatch() && latest?.enabled && latest.usePreset && latest.preset
+      && clock(client) < run.end && clock(client) >= run.start
+      && bossDispatchWindow(clock(client), latest).start === run.start
+      && (!run.originalPreset || equal(run.originalPreset, latest.preset));
   };
   const finish = (text, recovered = false) => save({
-    phase: 'done', text, recovered, waiting: [], held: [], heroIds: [], steps: [], pending: null,
+    phase: 'done', text, recovered, retryAt: clock(client) + 60000, waiting: [], held: [], heroIds: [], steps: [], pending: null,
     awaitingDamageUntil: run.battleEnded && run.damage == null ? clock(client) + 10 * 60000 : 0,
   });
+  const dispatch = async standby => {
+    const beforeReports = (await recentReports(client)).map(row => exactAutomationId(row.uid)).filter(Boolean);
+    const mode = standby ? '晚间勾选舰队兜底' : (run.catchUp ? '专用阵容补打' : '按时使用专用阵容')
+      + ' · 阵法 ' + run.preset.presetId + ' · ' + run.preset.heroes.map(h => h.heroId).join('、');
+    let outcome;
+    await runWorldBoss(client, config, player, {
+      getSettings, ledger, enabled: operating, onlyFleet: standby ? null : run.fleet, standby,
+      maySend: () => applyAllowed() && settings === getSettings()
+        && (!standby || bossDispatchWindow(clock(client), policy).standby),
+      beforeChallenge({ key, boss, sentAt, buildingId }) {
+        save({ phase: 'battle', key, sentAt, fleet: buildingId, held: standby ? [buildingId] : run.held,
+          bossId: boss.bossId, grid: boss.gridIdx, beforeReports, mode, standby, text: buildingId + ' · 正在核对派遣' });
+      },
+      report(entry) { outcome = entry; report({ ...entry, label: entry.label + ' · ' + mode }); },
+    });
+    if (run.phase !== 'battle' || !ledger.hasKey(run.key)) {
+      const reason = outcome?.reason || outcome?.error || '未出征';
+      if (standby) finish(reason);
+      else save({ phase: 'restore', text: reason + '，正在还原' });
+    }
+  };
   try {
     if (run.phase === 'waiting') {
       if (!applyAllowed()) { finish('备战时段已结束，未出征'); return; }
-      const planned = await previewBossPreset(client, config, player, settings, ledger);
+      let planned;
+      try {
+        planned = await previewBossPreset(client, config, player, settings, ledger);
+      } catch (error) {
+        planned = { reason: error.message, blockers: [] };
+      }
       if (!applyAllowed() || settings !== getSettings()) return;
+      if (planned.state?.count > 0) {
+        run.completedDay = dayOf(planned.state.checkedAt * 1000);
+        finish('服务器今日挑战 ' + planned.state.count + ' 次，无需再次出征');
+        report({ label: '世界 Boss · ' + run.text, ok: true });
+        return;
+      }
+      if (planned.upgrades?.length && onCoreUpgrade) {
+        if (onCoreUpgrade(policy.preset, planned.preset)) {
+          report({ label: '世界 Boss 核芯预设已更新 · ' + planned.upgrades.join('、'), ok: true });
+        }
+        return;
+      }
       if (planned.reason) {
+        if (run.text !== planned.reason) report({ label: '世界 Boss 专用阵容', skipped: true, reason: planned.reason });
+        if (window.standby && !planned.state?.reason) {
+          save({ held: [], waiting: [], heroIds: [], steps: [], text: '专用阵容暂不可用，复核已勾选舰队' });
+          await dispatch(true);
+          return;
+        }
+        if (run.catchUp && !planned.blockers.length) { finish(planned.reason); return; }
         const active = planned.blockers.filter(row => planned.state.fleets.find(fleet => fleet.buildingId === row.id)?.state === 5);
         const ids = active.map(row => row.id).filter(id => !run.recalled.includes(id));
         save({ held: planned.blockers.map(row => row.id), waiting: planned.blockers, text: planned.reason });
@@ -180,7 +248,7 @@ export async function tickBossPreset(client, protocol, config, player, { getSett
         return;
       }
       save({ phase: 'apply', held: planned.touched, fleet: planned.fleet, steps: planned.steps, heroIds: planned.heroIds,
-        waiting: [], cursor: 0, preset: policy.preset, text: '已保存原配置，开始应用 Boss 阵容' });
+        waiting: [], cursor: 0, preset: planned.preset, originalPreset: policy.preset, text: '已保存原配置，开始应用 Boss 阵容' });
     }
     if ((run.phase === 'apply' || run.phase === 'challenge') && !applyAllowed()) {
       save({ phase: 'restore', text: '本次未出征，正在还原' });
@@ -190,7 +258,6 @@ export async function tickBossPreset(client, protocol, config, player, { getSett
       if (completed) save({ phase: 'challenge', text: '阵容已应用，正在复核出征条件' });
     }
     if (run.phase === 'challenge' && applyAllowed()) {
-      const beforeReports = (await recentReports(client)).map(row => exactAutomationId(row.uid)).filter(Boolean);
       const live = await readBossLoadout(client, config, player);
       const prepared = live.docks.get(run.fleet);
       const matches = prepared?.presetId === run.preset.presetId
@@ -200,17 +267,7 @@ export async function tickBossPreset(client, protocol, config, player, { getSett
       if (!matches) { save({ phase: 'restore', text: '出征前阵容已变化，正在还原' }); return; }
       const check = planBossLoadout(live, config, run.preset, [{ buildingId: run.fleet }], () => '');
       if (check.reason || check.steps.length) { save({ phase: 'restore', text: '出征前穿戴已变化，正在还原' }); return; }
-      let outcome;
-      await runWorldBoss(client, config, player, {
-        getSettings, ledger, enabled: operating, onlyFleet: run.fleet, maySend: applyAllowed,
-        beforeChallenge({ key, boss, sentAt }) {
-          save({ phase: 'battle', key, sentAt, bossId: boss.bossId, grid: boss.gridIdx, beforeReports, text: run.fleet + ' · 正在核对派遣' });
-        },
-        report(entry) { outcome = entry; report(entry); },
-      });
-      if (run.phase === 'challenge' || run.phase === 'battle' && !ledger.hasKey(run.key)) {
-        save({ phase: 'restore', text: (outcome?.reason || outcome?.error || '未出征') + '，正在还原' });
-      }
+      await dispatch(false);
     }
     if (run.phase === 'battle') {
       const own = (await ask(client, 'MyFleets')).fleets;
@@ -218,17 +275,31 @@ export async function tickBossPreset(client, protocol, config, player, { getSett
       const fleet = own.find(item => item.buildingId === run.fleet);
       const record = ledger.keyRecords()[run.key];
       const atTarget = fleet && (fleet.state === 2 && fleet.targetGridIdx === run.grid || [3, 5].includes(fleet.state) && fleet.curGridIdx === run.grid);
-      const report = matchedReport(await recentReports(client).catch(() => []), run);
-      if (report || atTarget) ledger.resolveKey(run.key, true, { ...(record?.details ?? {}), observed: true });
-      if (atTarget) save({ seenOnCourse: true, text: run.fleet + ' · 挑战中，等待返航' });
-      const damage = report ? toNumber(report.worldBoss.damage) : run.damage ?? null;
-      if (fleetAtHome(fleet) && (report || run.seenOnCourse || record?.details?.observed || record?.confirmed && record?.details?.active === false)) {
+      const battle = matchedReport(await recentReports(client).catch(() => []), run);
+      const home = fleetAtHome(fleet);
+      let counted = false;
+      if (home && !battle && !run.seenOnCourse && !record?.details?.observed && dayOf(run.sentAt * 1000) === dayOf(clock(client))) {
+        const counter = await ask(client, 'CounterInfo');
+        const checked = clock(client);
+        counted = dayOf(run.sentAt * 1000) === dayOf(checked) && worldBossDailyCount(counter.counters, Math.floor(checked / 1000)) > 0;
+      }
+      const observed = battle || atTarget || counted || run.seenOnCourse || record?.details?.observed;
+      if (observed && (!record?.details?.observed || home && record?.details?.active)) {
+        ledger.resolveKey(run.key, true, { ...(record?.details ?? {}), observed: true, active: !home });
+      }
+      const damage = battle ? toNumber(battle.worldBoss.damage) : run.damage ?? null;
+      if (battle && run.damage == null) report({ label: '世界 Boss 个人战报 · ' + run.fleet + ' · 伤害 ' + damage, ok: true });
+      if (home && (observed || record?.confirmed && record?.details?.active === false)) {
         save({ phase: 'restore', damage, battleEnded: true, text: '已归队，正在还原原配置' });
-      } else save({ damage, text: run.fleet + ' · 等待首战或返航确认' });
+      } else save({ damage, seenOnCourse: Boolean(run.seenOnCourse || atTarget),
+        text: run.fleet + (atTarget ? ' · 挑战中，等待返航' : ' · 等待首战或返航确认') });
     }
     if (run.phase === 'restore') {
       const completed = await driveFormationChanges(client, config, run, save, operating, applyAllowed);
-      if (completed) finish(run.key ? 'Boss 舰队已归队，原配置已还原' : '本次备战已结束，原配置已还原', true);
+      if (completed) {
+        finish(run.standby ? '兜底舰队已归队，未改动阵容' : run.battleEnded ? 'Boss 舰队已归队，原配置已还原' : '本次未出征，原配置已还原', true);
+        report({ label: '世界 Boss · ' + run.text, ok: true });
+      }
     }
   } catch (error) {
     if (operating()) {

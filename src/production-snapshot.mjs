@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { RESOURCE } from './config.mjs';
 import { toNumber } from './client.mjs';
-import { exactAutomationId, resourceReserve, worldPreferenceEnabled } from './automation-policy.mjs';
+import { normalize } from './worlds.mjs';
+import { productionPriority, exactAutomationId, resourceReserve, worldPreferenceEnabled } from './automation-policy.mjs';
 import { makeTypeResolver, upgradeRow, factoryRecipeAvailability } from './world.mjs';
 import { readWeekOrder, weekSchedule } from './activities.mjs';
-import { baseDemands } from './base-automation.mjs';
+import { baseDemands, donationDemands } from './base-automation.mjs';
 import { readGuildShips } from './guild-ships.mjs';
 import { watchHeroRaidPushes } from './hero-raid-automation.mjs';
 import { activityProductionEnabled } from './activity-automation.mjs';
@@ -125,13 +126,22 @@ export function buildProductionSnapshot(raw, config, settings = {}) {
     orders.push({ id, source, kind, requirements: costs,
       deadline: timestamp(deadline), metadata });
   };
+  const afterHarvest = new Map(stockMap);
+  const credit = (id, n) => afterHarvest.set(id, (afterHarvest.get(id) ?? 0) + n);
+  if (settings.factory?.enabled && settings.factory.gain) for (const factory of factories)
+    for (const item of factory.finished) credit(item.id, item.num);
+  if (settings.farm?.enabled && settings.farm.harvest) for (const farm of farms)
+    if (farm.ripeTime && farm.ripeTime < serverNow) credit(farm.productId, farm.num);
   if (!Array.isArray(raw.water?.workerOrder)) incomplete('OnWaterRequest', '居民订单列表未完整返回');
   for (const order of list(raw.water?.workerOrder)) {
     if (!order) { incomplete('OnWaterRequest', '居民订单条目无效'); continue; }
     if (amount(order.refreshTime ?? 0) === null) { incomplete('OnWaterRequest', '居民订单刷新状态无效'); continue; }
     if (amount(order.refreshTime) > 0) continue;
+    const negotiating = settings.loop?.world && settings.resident?.enabled && raw.player?.level >= 12 &&
+      requirements(order.requirements)?.some(item => settings.resident.blockedMaterials?.includes(item.id)
+        || inventory && (afterHarvest.get(item.id) ?? 0) < item.num);
     addOrder('resident', String(order.index ?? 0) + ':' + digest([order.workerId, order.textId, order.requirements]), order.requirements,
-      null, { index: order.index ?? 0, refreshTime: timestamp(order.refreshTime), enabled: settings.resident?.enabled !== false });
+      null, { index: order.index ?? 0, refreshTime: timestamp(order.refreshTime), enabled: settings.resident?.enabled !== false, ...(negotiating ? { negotiating: true } : {}) });
   }
   if (merchantEnabled && raw.weekOrder && !raw.weekOrder.finished) {
     const items = raw.weekOrder.needed instanceof Map ? [...raw.weekOrder.needed].map(([id, num]) => ({ id, num })) : raw.weekOrder.requirements;
@@ -153,8 +163,8 @@ export function buildProductionSnapshot(raw, config, settings = {}) {
   else if (raw.guildOrder != null) incomplete('GuildOrderRequest', '联盟订单未完整返回');
   // A confirmed cabin.player is the existing guild-ship module's receipt for
   // GuildShipOrderRequest. Its materials have already been submitted.
-  const shipCandidate = raw.guildShipView?.candidates?.find(row => row.kind === 'crew' && row.type === 3);
-  if (settings.guildShip?.enabled && settings.guildShip.produceMissing && shipCandidate) {
+  const shipCandidate = raw.guildShipView?.candidates?.find(row => row.kind === 'crew');
+  if (settings.guildShip?.enabled && shipCandidate) {
     addOrder('guildShip', [raw.guildShipView.period, shipCandidate.shipId, shipCandidate.crewId].join(':'), shipCandidate.costs,
       shipCandidate.preparedEndTime, { shipId: shipCandidate.shipId, crewId: shipCandidate.crewId, candidate: true }, 'consumption');
   }
@@ -180,7 +190,7 @@ export function buildProductionSnapshot(raw, config, settings = {}) {
         { raidId: raid.raidId, orderId: raid.order.orderId, enabled: settings.heroRaid?.enabled === true && settings.heroRaid.orders === true });
     }
   }
-  const priority = new Set(settings.factory?.demandPriority ?? []);
+  const priority = new Set(productionPriority(settings));
   if (raw.radar) {
     if (!Array.isArray(raw.radar.radarInfo?.events)) incomplete('RadarInfoRequest', '难民订单事件列表未完整返回');
     const events = [...list(raw.radar.radarInfo?.events)];
@@ -199,8 +209,8 @@ export function buildProductionSnapshot(raw, config, settings = {}) {
     const museumAvailable = new Map(stockMap);
     for (const order of orders) if (['merchant','cargo','resident'].includes(order.source))
       for (const {id,num} of order.requirements) museumAvailable.set(id, Math.max(0,(museumAvailable.get(id)??0)-num));
-    const extra = baseDemands({ now: serverNow, player: raw.player, world, museumAvailable, museumDeadlines:raw.museumDeadlines, heroes:raw.heroes?.heroes??[], museum: raw.museum, radar: raw.radar,
-      guildRecruitDemand: [], guildShipDemand: [], heroRaidDemand: [] }, config, settings);
+    const extra = baseDemands({ now: serverNow, player: raw.player, world, museumAvailable, museumDeadlines:raw.museumDeadlines, heroes:normalize(raw.heroes?.heroes ?? []), museum: normalize(raw.museum), radar: raw.radar,
+      donations:raw.donations, guildRecruitDemand: [], guildShipDemand: [], heroRaidDemand: [] }, config, settings);
     for (const [index, demand] of extra.entries()) {
       if (!priority.has(demand.source) || ['guildRecruit', 'guildShip', 'heroRaid', 'refugee'].includes(demand.source)) continue;
       if (demand.source !== 'factory' && !settings.loop?.world) continue;
@@ -232,11 +242,12 @@ export function buildProductionSnapshot(raw, config, settings = {}) {
       const costs = requirements(next.consume);
       if (!costs) { incomplete('building', '建筑材料需求未完整确认'); continue; }
       const missing = costs.filter(item => free(item.id) < item.num);
-      if (missing.some(item => !craftable.has(item.id))) continue;
+      if (missing.length && !missing.some(item => craftable.has(item.id))) continue;
+      const supplies = costs.filter(item => craftable.has(item.id) || free(item.id) >= item.num);
       // Fully prepared construction materials remain an exclusive target too,
       // so lower-priority demands cannot borrow them while planning new work.
       const targetLevel = building.level + 1;
-      addOrder('building', building.id + ':' + targetLevel, costs, null,
+      addOrder('building', building.id + ':' + targetLevel, supplies, null,
         { buildingId: building.id, level: targetLevel, action: building.level === 0 ? 'build' : 'upgrade', ready: missing.length === 0 }, 'consumption');
     }
   }
@@ -286,10 +297,14 @@ export async function readProductionSnapshot(client, protocol, config, player, s
     'WeekOrderInfoRequest', 'CargoShipsRequest', 'GuildOrderRequest', 'GuildShipRequest', 'GuildInfoRequest', 'AllHeroRequest',
     'RadarInfoRequest', 'MuseumInfoRequest', 'MonthCardRequest']);
   const optional = new Set(['MonthCardRequest', 'AllHeroRequest', 'MuseumInfoRequest', 'GuildInfoRequest', 'GuildShipRequest']);
+  for (const name of ['GuildCityInfoRequest','CityFortInfoRequest','GuildMemberRequest','GuildAidListRequest','MyGuildAidRequest']) {
+    allowed.add(name); optional.add(name);
+  }
   const request = async (name, body = {}, response = name.replace(/Request$/, 'Response')) => {
     check();
     if (!allowed.has(name)) throw new Error('生产快照不允许此请求 ' + name);
-    if (cache.has(name)) return cache.get(name);
+    const key = name === 'CityFortInfoRequest' ? name + ':' + body.cityId : name;
+    if (cache.has(key)) return cache.get(key);
     if (!protocol?.[name] || !protocol?.[response]) {
       reads.push({ request: name, status: 'missing', required: !optional.has(name), reason: '当前协议缺少请求或响应' });
       throw new Error(name + '协议不可用');
@@ -298,7 +313,7 @@ export async function readProductionSnapshot(client, protocol, config, player, s
       const result = await client.request(name, body, response, options.timeout ?? 8000);
       check();
       if (result == null) throw new Error('响应为空');
-      cache.set(name, result);
+      cache.set(key, result);
       reads.push({ request: name, status: 'ok', required: !optional.has(name) });
       return result;
     } catch (error) {
@@ -354,11 +369,16 @@ export async function readProductionSnapshot(client, protocol, config, player, s
     else await get('cargo', 'CargoShipsRequest');
     if (exactAutomationId(player?.guildId)) {
       await get('guildOrder', 'GuildOrderRequest');
+      const notes = [];
+      raw.donations = await donationDemands(readonly, protocol, config, player, settings,
+        {ledger: options.ledger, enabled:()=>{check(); return true;}, notes});
+      check();
+      for (const reason of notes) reads.push({request:'donations',status:'missing',required:false,reason});
       const radarLevel = amount(rows(config, 'ModuleOpenCfg').find(row => row.moduleId === '联盟情报')?.playerLevel);
       if (radarLevel === null || amount(player?.level) === null) reads.push({ request: 'RadarInfoRequest', status: 'missing', reason: '联盟情报开放条件未确认' });
       else if (player.level < radarLevel) reads.push({ request: 'RadarInfoRequest', status: 'notApplicable', reason: '联盟情报尚未开放' });
       else await get('radar', 'RadarInfoRequest');
-      if (settings.guildShip?.enabled && settings.guildShip.produceMissing) {
+      if (settings.guildShip?.enabled) {
         try {
           const gate = amount(rows(config, 'ModuleOpenCfg').find(row => row.moduleId === '联盟商船')?.playerLevel);
           if (gate === null || amount(player?.level) === null) throw new Error('商船开放条件未确认');
@@ -381,7 +401,7 @@ export async function readProductionSnapshot(client, protocol, config, player, s
       for (const request of ['GuildOrderRequest', 'RadarInfoRequest', 'GuildShipRequest']) reads.push({ request, status: 'notApplicable', reason: '当前未加入联盟' });
     }
     else reads.push({ request: 'GuildOrderRequest', status: 'missing', reason: '当前联盟身份未完整确认' });
-    const sources = new Set(settings.factory?.demandPriority ?? []);
+    const sources = new Set(productionPriority(settings));
     if (sources.has('museum') && settings.museum?.runEnabled !== false && (settings.museum?.enabled || settings.museum?.upgrade)) await get('museum', 'MuseumInfoRequest');
     if (heroState) raw.heroRaids = { observed: heroState.observed, invalid: heroState.invalid, raids: [...heroState.raids.values()].map(raid => ({ ...raid, order: raid.order && { ...raid.order } })) };
     raw.festivals = Array.isArray(client.festivals) ? client.festivals : null;

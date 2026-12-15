@@ -15,6 +15,17 @@ const read=f=>readGuildForts(f.client,protocol,config,f.options);
 const run=f=>serviceGuildForts(f.client,protocol,config,f.options);
 try{
  await check('真实工事协议编码字段，默认关闭和赛季未开放无消费',async()=>{const f=fixture();const body={cityId:1,item:{itemId:'耐火砖',num:10},selectPackNum:0};assert.equal(protocol.DonateFortRequest.decode(protocol.DonateFortRequest.encode(body).finish()).selectPackNum,0);f.settings.guildFort.enabled=false;assert((await run(f)).skipped);assert.equal(f.state.calls.length,0);f.settings.guildFort.enabled=true;f.player.worldId='2000001';assert.match((await run(f)).reason,/赛季/);assert.equal(f.state.writes.length,0);});
+ await check('工事备料受已选材料、日限和库存保留约束，零库存也能产生需求',async()=>{
+   const {guildFortDemands}=await import('../src/guild-forts.mjs');
+   const f=fixture();f.settings.guildFort.reserve=3;f.settings.guildFort.dailyLimit=20;
+   f.state.stock.耐火砖=0;f.state.dailyDonateNum=18;
+   assert.deepEqual(guildFortDemands(await read(f),f.settings,f.ledger),
+     [{source:'guildFort',requirements:[{id:'耐火砖',num:5}]}]);
+   f.state.dailyDonateNum=20;assert.deepEqual(guildFortDemands(await read(f),f.settings,f.ledger),[]);
+   f.settings.guildFort.materials=[];f.state.dailyDonateNum=0;
+   assert.deepEqual(guildFortDemands(await read(f),f.settings,f.ledger),[]);
+   assert.equal(f.state.writes.length,0);
+ });
  await check('名单为空仅沿用明确互助白名单，没有选择不任意捐材料',async()=>{const f=fixture();f.settings.guildFort.materials=[];assert.deepEqual(guildFortMaterials(f.settings),[]);assert.equal((await read(f)).candidates.length,0);f.settings.alliance.allowedMaterials=['耐火砖'];assert.deepEqual(guildFortMaterials(f.settings),['耐火砖']);assert.equal((await read(f)).candidates[0].id,'耐火砖');f.settings.guildFort.materials=['高温合金'];assert.deepEqual(guildFortMaterials(f.settings),['高温合金']);});
  await check('只捐库存选中材料，预留竞争订单和库存阈值，从不购买/兑换/建造',async()=>{const f=fixture();f.state.stock.耐火砖=30;f.settings.guildFort.reserve=5;f.state.workerOrder=[{index:1,requirements:[{type:0,id:'耐火砖',num:10}]}];assert.equal((await read(f)).candidates[0].num,15);const r=await run(f);assert.equal(r.ok,true,r.error);assert.deepEqual(f.state.writes,[{name:'DonateFortRequest',body:{cityId:1,item:{itemId:'耐火砖',num:15},selectPackNum:0}}]);assert.equal(f.state.stock.耐火砖,15);assert.equal(f.ledger.snapshot().uncertain,0);assert.equal(pendingOrderMaterialSpends(f.player).length,0);});
  await check('总进度上限和每日已捐数量限制，0仅表示不加额外日限',async()=>{const f=fixture();f.state.fort.process[0].num=90;f.state.dailyDonateNum=17;f.settings.guildFort.dailyLimit=20;assert.equal((await read(f)).candidates[0].num,3);assert.equal((await run(f)).ok,true);assert.equal(f.state.fort.process[0].num,93);assert((await run(f)).skipped);assert.equal(f.state.writes.length,1);const g=fixture();g.state.fort.process[0].num=99;assert.equal((await run(g)).ok,true);assert.equal(g.state.writes[0].body.item.num,1);});

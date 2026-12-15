@@ -64,7 +64,8 @@ export async function collectFloaters(client, config, floaters, enabled, report,
   }
   if (!ids.length || !enabled('floaters')) return;
   if (dryRun) { report({ planned: true, action: { kind: 'floaters', label: '打捞当前可拾取的 ' + ids.length + ' 个漂浮物', costs: [] } }); return; }
-  const reply = await client.request('PickUpFloaterRequest', { floaterId: ids }, 'PickUpFloaterResponse');
+  const reply = await client.request('PickUpFloaterRequest', { floaterId: ids }, 'PickUpFloaterResponse', 15000,
+    { beforeSend: () => enabled('floaters') && client.connected !== false });
   const denied = reply.deniedFloaterIds ?? [];
   for (const id of denied) until.set(id, now(client) + 1800);
   report({ label: '漂浮物拾取 ' + (ids.length - denied.length) + ' 个' + (denied.length ? '，跳过 ' + denied.length + ' 个' : '') + ' ' + rewardText(config, reply.reward), ok: true });

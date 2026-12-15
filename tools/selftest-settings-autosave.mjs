@@ -120,6 +120,20 @@ await test('连续自动保存只更新常驻状态，不显示成功横幅或�
   assert.equal(f.env.renders, renders); assert.equal(f.env.focuses, 0);
 });
 
+await test('世界资源排序和每日广告按账号独立自动保存，顺序回读不变', async () => {
+  const f = fixture(); await f.load();
+  f.set('worldFields.priority', ['油桶','农田','工厂']);
+  f.set('dailyMode.trialAdSweep', false);
+  await f.tick(600);
+  assert.equal(f.posts().length, 1);
+  assert.deepEqual(f.view('a').settings.worldFields.priority, ['油桶','农田','工厂']);
+  assert.equal(f.view('a').settings.dailyMode.trialAdSweep, false);
+  assert.deepEqual(f.view('b').settings.worldFields.priority, ['工厂','农田','油桶']);
+  assert.equal(f.view('b').settings.dailyMode.trialAdSweep, true);
+  assert.equal(f.view('a').settings.trials.paid, false);
+  assert(!f.dirty());
+});
+
 await test('保存规范化补齐舰队任务后重绘一次，草稿与已保存配置同步', async () => {
   const f = fixture(); await f.load(); const renders = f.env.renders;
   const priority = f.editor.draft.fleetDispatch.priority.filter(key => !['worldBoss', 'follow'].includes(key));

@@ -1,3 +1,4 @@
+import { pendingPetrol } from './dispatch-preview.mjs';
 import {fleetRecordReason,legacyFleetReservationReason,reserveDispatch} from './fleet-availability.mjs';
 import { fleetAtHome, recordsInWorld, settleFleetSnapshot } from './fleet-settlement.mjs';
 // 按原生委任策略接管后的城战攻守。只移动本人舰队和正常维修，不宣战。
@@ -374,7 +375,7 @@ export async function runCityWar(client, protocol, config, player, { getSettings
     }
     if (accelerated !== snapshot) snapshot = await read();
     snapshot.attackDura = rows(config, 'WorldParamCfg').find(row => row.paramName === '攻城战消耗耐久')?.paramValue;
-    const pending = () => { const p = ledger.pendingCounters(); return (p.cityWarPetrol ?? 0) + (p.treasurePetrol ?? 0) + (p.piratePetrol ?? 0) + (p.radarPetrol ?? 0) + (p.worldBossPetrol ?? 0) + (p.siliconPetrol ?? 0); };
+    const pending = () => pendingPetrol(ledger);
     const settings = getSettings();
     const preferencesAtPlan = JSON.stringify(settings.cityWar);
     let plan = planCityWar(snapshot, settings, { usage: ledger.snapshot(), keys: ledger.keyRecords(), pendingPetrol: pending() });

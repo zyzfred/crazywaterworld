@@ -1,6 +1,7 @@
 // 挂机收益与工厂/建筑/博物馆加速的广告入口，广告次数读 OnWaterResponse.adv。
 import { normalize } from './worlds.mjs';
 import { displayMaterial } from './config.mjs';
+import { trialAdEffects } from './trial-sweeps.mjs';
 import { adAccess, takeAdSlot, prepareAd, coolAd, isAdNotFinished, AD_PACED_REASON, AD_NOT_FINISHED_REASON, AD_PAUSED_REASON } from './ad-shop.mjs';
 
 const EFFECT_AFK = 1, EFFECT_PRODUCTION = 6, EFFECT_BUILDING = 8;
@@ -37,6 +38,29 @@ function hasUnresolved(ledger, effectId, day, used) {
     else unresolved = true;
   }
   return unresolved;
+}
+
+// 仅用于配置预览。所有入口共用同一份计数，不申请广告也不占用次数。
+export async function dailyAdProgress(client, config, player, settings, channel) {
+  const p = settings.dailyMode;
+  const selections = [];
+  if (p.heroAdRecruit) selections.push(['英雄广告招募', 2]);
+  if (p.antiqueAdRecruit) selections.push(['藏品广告招募', 7]);
+  if (p.afkAd) selections.push(['闯关挂机广告收益', EFFECT_AFK]);
+  if (p.trialAdSweep) for (const id of settings.trials.raidIds) {
+    const raid = rows(config, 'TrialRaidCfg').find(r => r.raidId === Number(id));
+    if (raid) selections.push([raid.title + '广告扫荡', trialAdEffects[id]]);
+  }
+  if (!selections.length) return [];
+  const access = await adAccess(client, config.tables, { ...channel, player, settings, dailyReward:true, privilegeOnly:true });
+  if (access.reason) return ['每日广告 · ' + access.reason];
+  const water = await readWater(client);
+  return selections.map(([name, id]) => {
+    try {
+      const { used, limit } = effectTimes(config, water, id);
+      return name + ' ' + used + '/' + limit + (used >= limit ? ' · 已完成' : ' · 剩余 ' + (limit - used) + ' 次');
+    } catch { return name + ' · 次数未确认'; }
+  });
 }
 
 async function spendEffect(client, config, ctx, access, { key, label, effectId, used, urgent = false, stillValid = () => true, recheck, request, send, confirmed }) {
@@ -97,32 +121,66 @@ export async function claimAfkAd(client, config, ctx) {
   const key = 'afkAd', label = '闯关挂机广告收益';
   if (!ctx.enabled(key)) return;
   if (!ctx.ledger) return ctx.report({ label, taskKey: key, skipped: true, reason: '账号执行记录不可用' });
-  const access = await adAccess(client, config.tables, { ...ctx, settings: ctx.getSettings?.() });
+  const access = await adAccess(client, config.tables, { ...ctx, settings: ctx.getSettings?.(), dailyReward: true });
   if (access.reason) {
     ctx.report({ label, taskKey: key, skipped: true, reason: access.reason });
     deferUnavailable(ctx, [key]);
     return;
   }
+  const day = dayOf(clock(client));
   const { used, limit } = effectTimes(config, await readWater(client), EFFECT_AFK);
+  const active = () => ctx.enabled(key) && client.connected !== false && dayOf(clock(client)) === day;
+  if (!active()) return;
+  const pending = hasUnresolved(ctx.ledger, EFFECT_AFK, day, used);
   if (used >= limit) {
-    ctx.report({ label, taskKey: key, skipped: true, reason: '今日广告次数已用完' });
+    ctx.report({ label, taskKey: key, skipped: true, reason: '今日广告次数已用完 ' + used + '/' + limit });
     ctx.scheduler?.defer?.(key, ctx.scheduler.nextDay());
     return;
   }
-  const afk = normalize((await client.request('AfkInfoRequest', {}, 'AfkInfoResponse'))?.afkInfo);
+  const readAfk = async () => normalize((await client.request('AfkInfoRequest', {}, 'AfkInfoResponse'))?.afkInfo);
+  let afk = await readAfk();
   if (!afk) throw new Error('挂机收益状态未同步');
   if (!(afk.level > 0) || !natural(afk.afkStartTime)) {
     ctx.report({ label, taskKey: key, skipped: true, reason: '挂机收益尚未开放' });
     return;
   }
-  if (clock(client) - afk.afkStartTime - 1 > AFK_AD_WINDOW) {
+  const now = clock(client), midnight = (day + 1) * 86400 - 28800;
+  const inWindow = () => natural(afk?.afkStartTime) && afk.afkStartTime <= clock(client) + 1 &&
+    clock(client) - afk.afkStartTime - 1 <= AFK_AD_WINDOW;
+  const uniqueKey = 'daily-afk-open:' + day;
+  const prior = ctx.ledger.keyRecords()[uniqueKey];
+  if (prior && !prior.confirmed && afk.afkStartTime > prior.details?.start && active())
+    ctx.ledger.resolveKey(uniqueKey, true);
+  // 满额时间已跨日时，先领取本段积累以取得今天的广告窗口。每天最多提前收一次。
+  if (!prior && !pending && !inWindow() && ctx.daily && !access.waitMs && afk.afkStartTime > 0 && afk.afkStartTime < now &&
+      natural(afk.afkFinishTime) && afk.afkFinishTime >= midnight && active()) {
+    const ticket = ctx.ledger.reserve({}, {}, {}, { uniqueKey, details: { kind: 'dailyAfk', start: afk.afkStartTime } });
+    const beforeSend = () => active() && ctx.getSettings()?.dailyMode?.afkAd === true;
+    if (!beforeSend()) { ctx.ledger.cancel(ticket); return; }
+    try {
+      const reply = await client.request('DrawAfkRewardRequest', {}, 'DrawAfkRewardResponse', 15000, { beforeSend });
+      const after = await readAfk();
+      if (!(after?.afkStartTime > afk.afkStartTime) || reply?.afkStartTime !== after.afkStartTime)
+        throw Error('普通收益的开始时间尚未更新');
+      ctx.ledger.confirm(ticket);
+      afk = after;
+      ctx.report({ label:'闯关挂机普通收益 · 满额时间跨日，提前领取本段', taskKey:key, ok:true, status:'confirmed', note:rewardText(config,reply) });
+    } catch (error) {
+      const rejected = error.request === 'DrawAfkRewardRequest' && (error.notSent || error.prompt);
+      if (rejected) ctx.ledger.cancel(ticket);
+      ctx.report({ label:'闯关挂机普通收益', taskKey:key, ok:false, status:rejected?'rejected':'pending', error:error.message, reason:error.message });
+      return;
+    }
+  }
+  if (!active()) return;
+  if (!inWindow()) {
     ctx.report({ label, taskKey: key, skipped: true, reason: '只在普通挂机收益领取后的 60 秒内可用，等待下一次领取' });
     return;
   }
   await spendEffect(client, config, ctx, access, {
     key, label, effectId: EFFECT_AFK, used, urgent: true, request: 'DrawAfkRewardRequest',
-    recheck: () => true,
-    send: () => client.request('DrawAfkRewardRequest', { useAdvCard: true }, 'DrawAfkRewardResponse'),
+    stillValid: inWindow, recheck: () => active() && inWindow(),
+    send: () => client.request('DrawAfkRewardRequest', { useAdvCard: true }, 'DrawAfkRewardResponse', 15000, { beforeSend: () => active() && inWindow() }),
     confirmed: reply => (reply?.afkStartTime >= afk.afkStartTime ? rewardText(config, reply) : false),
   });
 }
@@ -241,7 +299,8 @@ export async function claimAdSpeedUps(client, config, ctx) {
   const access = await adAccess(client, config.tables, { ...ctx, settings });
   if (access.reason) {
     const active = SPEED_UP_KEYS.filter(ctx.enabled);
-    for (const key of active) ctx.report({ label: '广告加速', taskKey: key, skipped: true, reason: access.reason });
+    const names = { adSpeedUpProduce:'工厂广告加速', adSpeedUpBuilding:'建筑广告加速', adSpeedUpMuseum:'博物馆广告加速' };
+    for (const key of active) ctx.report({ label: names[key], taskKey: key, skipped: true, reason: access.reason });
     deferUnavailable(ctx, active);
     return;
   }

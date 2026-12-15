@@ -18,9 +18,14 @@ import path from 'node:path';
 import { SERVER, assetUrl } from '../tools/sync-art.mjs';
 import { activeResources } from './resource-store.mjs';
 import { randomUUID, createHash } from 'node:crypto';
-import { militaryHold } from './military-reservations.mjs';
+import { militaryHold, withReviewedMilitaryStep } from './military-reservations.mjs';
+import { DEMAND_SOURCES } from './automation-settings.mjs';
+import { nextOrderTier } from './tasks.mjs';
+import { militaryState } from './military-plan.mjs';
+import { rankWindow } from './seasonal-activities.mjs';
+import { read as readActivity } from './activity-actions.mjs';
 import { normalize } from './worlds.mjs';
-import { residentFilter, resourceReserve, worldPreferenceEnabled, worldActionAllowed, exactAutomationId, AutomationSkip, createActionGuard } from './automation-policy.mjs';
+import { productionPriority, residentFilter, resourceReserve, worldPreferenceEnabled, worldActionAllowed, exactAutomationId, AutomationSkip, createActionGuard } from './automation-policy.mjs';
 import { readWeekOrder } from './activities.mjs';
 import { RESOURCE, displayMaterial } from './config.mjs';
 import { captureFarmMaterialState, farmInventory, settleFarmMaterialState } from './farm-planting.mjs';
@@ -38,6 +43,7 @@ export function factoryRecipeAvailability(recipe, festivals, now) {
   return {allowed,reason:allowed?'':'当前活动未开放此配方',signature:JSON.stringify(valid)};
 }
 const factoryFailures = new WeakMap();
+const demandNames = { ...Object.fromEntries(DEMAND_SOURCES), guildAid:'联盟互助', guildFort:'工事捐赠' };
 
 export const SPEED_UP_ITEM = '加速器';
 export const SPEED_UP_ITEM_TYPE = 2;
@@ -179,7 +185,26 @@ function rememberResidentOrders(session, orders) {
 }
 
 // 只读探测：一次拉齐海面状态、库存、资源田、舰队。
-export async function surveyWorld(client, protocol, { config = null, player = null, includeWeekOrder = true, includeCargo = false, ordersOnly = false, timeout = 8000 } = {}) {
+// 每日奖励档位只决定优先补差。军备只有在当期居民单能计分且目标未达时才接管额外订单。
+async function residentRace(client, config, player, settings, progress) {
+  if (!settings?.military?.enabled || !settings.loop?.dailies || !settings.dailies?.enabled ||
+      !settings.resident?.enabled || !rankWindow(client, config, player)) return null;
+  const now = Math.floor((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000);
+  const last = nextOrderTier(config, { player, now }).reqNums.at(-1);
+  if (!Number.isSafeInteger(progress?.orderNum) || progress.orderNum < (last ?? 0)) return null;
+  try {
+    const data = await readActivity(client, 'CrossRankInfo');
+    const state = militaryState(config, data, player, now, settings);
+    if (!state.open || state.target === 'skip' ||
+        !state.rules.some(rule => rule.accessId === '居民订单' && rule.score > 0)) return null;
+    if (state.claimed && (state.target === 'reward' || (state.rank && state.rank <= Number(state.target)))) return null;
+    return '当前军备「' + state.theme + '」仍需居民订单计分，交给军备执行';
+  } catch {
+    return '军备主题暂未确认，稍后复核居民订单';
+  }
+}
+
+export async function surveyWorld(client, protocol, { config = null, player = null, residentSettings = null, includeWeekOrder = true, includeCargo = false, ordersOnly = false, timeout = 8000 } = {}) {
   const get = async (name) => {
     const responseName = `${name.slice(0, -7)}Response`;
     if (!protocol[name] || !protocol[responseName]) return null;
@@ -367,7 +392,8 @@ export async function surveyWorld(client, protocol, { config = null, player = nu
     orderCheckError,
     weekOrder,
     cargoOrder,
-    orderOfTheDay: water.orderOfTheDay ?? { orderNum: 0, rewardedNum: 0 },
+    orderOfTheDay: water.orderOfTheDay ?? null,
+    residentRaceReason: await residentRace(client, config, player, residentSettings, water.orderOfTheDay),
     autoProduceEndTime: water.autoProduceEndTime ?? 0,
     autoProduceForever: water.autoProduceForever === true,
     festivals: Array.isArray(client.festivals)?normalize(client.festivals):null,
@@ -401,6 +427,7 @@ export function planWorld(survey, {
   settings = null,
   usage = { counters: {} },
   extraDemand = [],
+  forMilitary = false,
 } = {}) {
   const { now, have } = survey;
   const enabled = kind => taskEnabled(kind) && worldPreferenceEnabled(settings, kind);
@@ -549,8 +576,8 @@ export function planWorld(survey, {
     const consume = (row.consume ?? []).map(([id, n]) => ({ id, num: Number(n) }));
     if (!consume.every((c) => free(c.id) >= c.num)) {
       const missing = consume.filter(c => free(c.id) < c.num);
-      if (enabled('buildSupply') && enabled('startProduce') && missing.every(c => craftable.has(c.id))) {
-        for (const c of missing) {
+      if ((settings || enabled('buildSupply')) && enabled('startProduce')) {
+        for (const c of missing.filter(item => craftable.has(item.id))) {
           if ((buildMaterials.get(c.id)?.num ?? 0) < c.num) buildMaterials.set(c.id, { num: c.num, name: buildingName(b) });
         }
       }
@@ -615,7 +642,11 @@ export function planWorld(survey, {
       }
     }
   }
-  // 4. 交居民订单：材料齐就交；不齐时按开关决定要不要拒绝重刷。
+  const military = settings?.military?.enabled && !forMilitary;
+  const progress = survey.orderOfTheDay;
+  const countKnown = Number.isSafeInteger(progress?.orderNum) && progress.orderNum >= 0;
+  const completed = Math.max(Number(progress?.orderNum ?? 0), Number(usage.counters?.residentOrders ?? 0));
+  // 4. 交居民订单：确实缺料时协商，已能收齐的先等本轮收货。
   const lendable = id => {
     if (!weeklyIncomplete) return 0;
     const cargoOverlap = Math.max(0, (survey.cargoOrder?.get(id) ?? 0) - (cargoHeld.get(id) ?? 0));
@@ -637,9 +668,13 @@ export function planWorld(survey, {
       decision('unknown', survey.orderCheckError || '尚未收到完整订单需求');
       continue;
     }
-    const countBefore = Math.max(Number(survey.orderOfTheDay?.orderNum ?? 0), Number(usage.counters?.residentOrders ?? 0));
+    const countBefore = completed + residentPlanned;
+    if (military && settings.resident.enabled && !countKnown) {
+      decision('military', '每日交单进度未确认，稍后核对');
+      continue;
+    }
     const filter = residentFilter(order, { ...survey, available: id => Math.max(0, free(id) + lendable(id)), cropIds: survey.cropIds ?? new Set(rowsOf(config, 'FarmlandPlantCfg').map(row => row.id)),
-      orderOfTheDay: { ...survey.orderOfTheDay, orderNum: countBefore + residentPlanned } }, settings, usage);
+      orderOfTheDay: { ...survey.orderOfTheDay, orderNum: countBefore }, dueHarvest }, settings, usage);
     if (filter) {
       const kind = filter.refresh;
       const negotiate = kind === 'negotiateOrder';
@@ -649,6 +684,11 @@ export function planWorld(survey, {
         actions.push({ kind, request: 'DenyOrderRequest', response: null, body: { index: order.index }, orderKey: order.orderKey,
           label: `${negotiate ? '协商' : '刷新'}${label}：${filter.reason}` });
       }
+      continue;
+    }
+    // 军备接管交付时，缺料单仍走同一套复核与协商流程。
+    if (military && survey.residentRaceReason) {
+      decision('military', survey.residentRaceReason);
       continue;
     }
     const shortages = order.requirements.filter(r => free(r.id) < r.num).map(({ id, num }) => {
@@ -679,6 +719,7 @@ export function planWorld(survey, {
         response: 'FinishWorkerOrderResponse',
         body: { index: order.index },
         costs: order.requirements,
+        ...(military && countKnown ? { orderDay: Math.floor(((survey.serverNow ?? now) + 28800) / 86400) } : {}),
         counters: { residentOrders: 1 },
         counterMinimums: { residentOrders: Number(survey.orderOfTheDay?.orderNum ?? 0) },
         weeklyBorrowed,
@@ -736,7 +777,7 @@ export function planWorld(survey, {
     demand.set(id, Math.max(0, required - free(id) - lendable(id) - (incomingForResidents.get(id) ?? 0)));
   }
   const buildingSupplies = [];
-  if (settings?.building.supply && enabled('buildSupply')) for (const b of survey.buildings) {
+  if (settings && worldPreferenceEnabled(settings, 'buildSupply')) for (const b of survey.buildings) {
     if (!b.type || blockedBuilding(b) || b.buildStartTime || b.buildFinishTime || (b.level === 0 ? !settings.building.build : !settings.building.upgrade)) continue;
     const row = b.level === 0 ? unlocks.get(b.buildingId) : upgradeRow(config, b.type, b.level + 1);
     if (!row || row.playerLevel > (survey.player?.level ?? 1) || row.curPeople > survey.population) continue;
@@ -745,15 +786,11 @@ export function planWorld(survey, {
     if (unmet) continue;
     const costs = (row.consume ?? []).map(([id, num]) => ({ id, num: Number(num) }));
     const missing = costs.filter(item => free(item.id) < item.num);
-    if (missing.length && missing.every(item => craftable.has(item.id))) buildingSupplies.push({ source: 'building', requirements: costs });
+    if (missing.some(item => craftable.has(item.id))) buildingSupplies.push({ source: 'building',
+      requirements: costs.filter(item => craftable.has(item.id)) });
   }
-  const independentSources = settings?.alliance?.enabled ? [
-    ...(settings.alliance.recruit && settings.alliance.recruitProduction ? ['guildRecruit'] : []),
-    ...(settings.guildShip?.enabled && settings.guildShip.produceMissing ? ['guildShip'] : []),
-  ] : [];
-  const expedite = settings?.museum?.smart && extraDemand.some(d=>d.museumSupply) &&
-    settings.factory.demandFirst && settings.factory.demandPriority.includes('museum');
-  const demandPriority = settings ? [...new Set([...(expedite ? ['museum'] : []), ...settings.factory.demandPriority, ...independentSources])] : [];
+  const expedite = settings?.museum?.smart && extraDemand.some(d => d.museumSupply);
+  const demandPriority = productionPriority(settings, expedite);
   const detailedNeeds = settings ? settingDemands(survey, config, [
     { source: 'merchant', requirements: weeklyNeeds.map(([id, num]) => ({ id, num })) },
     { source: 'cargo', requirements: [...(survey.cargoOrder ?? [])].map(([id, num]) => ({ id, num })) },
@@ -762,8 +799,7 @@ export function planWorld(survey, {
     ...buildingSupplies,
     ...extraDemand.filter(demand => activityProductionEnabled(settings, demand.source)),
   ], demandPriority) : null;
-  const productionNeeded = id => (detailedNeeds?.get(id)?.num ?? 0) > 0 && (settings?.factory.demandFirst ||
-    detailedNeeds.get(id).sources.some(source => independentSources.includes(source)));
+  const productionNeeded = id => (detailedNeeds?.get(id)?.num ?? 0) > 0;
   if(detailedNeeds)for(const crop of rowsOf(config,'FarmlandPlantCfg')) {const need=detailedNeeds.get(crop.id),seed=detailedNeeds.get(crop.material?.[0]);if(need?.num>0 && seed?.num>0)notes.push('生产依赖：缺'+name(crop.id)+' '+need.num+' → 缺'+name(crop.material[0])+' '+seed.num+' → 种子厂按需求补产'+(settings.factory.cooperateNative?'（已允许调整原生自动目标）':'（原生协同尚未开启）'));}
   if (enabled('farm') && settings && survey.autoFarming && (settings.farm.customPlant || !settings.farm.autoPlant)) {
     actions.push({ kind: 'farm', request: 'SetAutoFarmingRequest', response: null, body: { isOn: false }, label: '暂停游戏内自动种植，应用当前种植设置' });
@@ -903,7 +939,9 @@ export function planWorld(survey, {
       const displayFactory = buildingName(b);
       const displayProduct = name(best.itemId);
       const reason = forDemand && weeklyNeed ? `商人订单缺 ${weeklyNeed} 件` + (needsConfirmedBorrow ? '，居民交单后补回' : '') : forDemand && cargoNeed ? `贸易港缺 ${cargoNeed} 件`
-        : forDemand && need ? `居民订单缺 ${need} 件` : forDemand && buildNeed ? `${buildMaterials.get(best.itemId).name}建造缺 ${buildNeed} 件` : `补库存，排入后预计共 ${projected + 1} 件（含待收和在产）`;
+        : forDemand && need ? `居民订单缺 ${need} 件` : forDemand && buildNeed ? `${buildMaterials.get(best.itemId).name}建造缺 ${buildNeed} 件`
+        : demandSources.some(source => source !== 'factory') ? '任务补料 · ' + demandSources.filter(source => source !== 'factory').map(source => demandNames[source]).join('、')
+          : `补库存，排入后预计共 ${projected + 1} 件（含待收和在产）`;
       actions.push({
         kind: 'startProduce',
         request: 'StartFactoryProduceRequest',
@@ -1156,7 +1194,7 @@ export async function runWorldRound(client, protocol, plan, {
   if (!slots.size) return result;
   try {
     const includeCargo = cargoEnabled();
-    const survey = await surveyWorld(client, protocol, { config, player, ordersOnly: true, includeCargo });
+    const survey = await surveyWorld(client, protocol, { config, player, ordersOnly: true, includeCargo, residentSettings:options.getSettings?.() ?? options.settings });
     const allow = kind => kind === 'finishOrder' && canFinish() && (includeCargo || !cargoEnabled());
     if (!allow('finishOrder')) return result;
     if (survey.orderCheckError) throw new Error(survey.orderCheckError);
@@ -1183,7 +1221,7 @@ export async function runWorldRound(client, protocol, plan, {
 async function confirmResidentOrder(client, protocol, step, config, player, cargoEnabled, settings, usage) {
   if (!config || !player) return { reason: '无法复核商人订单和贸易港预留' };
   const includeCargo = cargoEnabled();
-  const survey = await surveyWorld(client, protocol, { config, player, ordersOnly: true, includeCargo });
+  const survey = await surveyWorld(client, protocol, { config, player, ordersOnly: true, includeCargo, residentSettings:step.manualCheck ? null : settings });
   if (survey.orderCheckError) return { reason: survey.orderCheckError };
   const order = survey.orders.find(row => row.index === step.body.index);
   if (!order || (step.orderKey && order.orderKey !== step.orderKey)) return { reason: '这条居民订单已刷新或已处理，请查看当前订单' };
@@ -1203,7 +1241,7 @@ async function confirmResidentOrder(client, protocol, step, config, player, carg
 }
 
 async function refreshResidentOrder(client, protocol, {
-  index, orderKey, config, player, ledger, enabled = () => true, validateOrder = () => true,
+  index, orderKey, config, player, ledger, residentSettings, enabled = () => true, validateOrder = () => true,
 }) {
   if (!Number.isSafeInteger(index) || index < 0 || index > 2147483647 || typeof orderKey !== 'string' || !orderKey) {
     throw new AutomationSkip('请从当前订单列表选择换单');
@@ -1216,7 +1254,7 @@ async function refreshResidentOrder(client, protocol, {
   if (!identity || !ledger) throw new AutomationSkip('换单记录或角色身份不可用');
   if (session.get(index)?.key !== orderKey) throw new AutomationSkip('这条订单已变化，请刷新后再选择');
 
-  const read = () => surveyWorld(client, protocol, { config, player, ordersOnly: true, includeWeekOrder: false });
+  const read = () => surveyWorld(client, protocol, { config, player, residentSettings, ordersOnly: true, includeWeekOrder: false });
   const before = await read();
   const order = before.orders.find(row => row.index === index);
   if (!order || order.orderKey !== orderKey || session.get(index)?.key !== orderKey) {
@@ -1233,7 +1271,9 @@ async function refreshResidentOrder(client, protocol, {
   const ticket = ledger.reserve({}, {}, {}, { uniqueKey: key, details: { kind: 'manualOrderRefresh', identity, index, signature } });
   session.delete(index);
   try {
-    await client.sendWatch('DenyOrderRequest', { index }, { window: 600 });
+    await client.sendWatch('DenyOrderRequest', { index }, { window: 600,
+      beforeSend: () => enabled() && ledger.hasKey(key) && session.refresh?.identity === identity &&
+        (!session.has(index) || session.get(index).signature === signature) });
   } catch (error) {
     if (error.notSent === true || (error.prompt && error.request === 'DenyOrderRequest')) {
       ledger.cancel(ticket);
@@ -1307,7 +1347,19 @@ export async function runWorld(client, protocol, plan, {
   };
   for (let stepIndex = 0; stepIndex < plan.actions.length; stepIndex++) {
     const step = plan.actions[stepIndex];
-    if (!enabled(step.kind) || militaryHold(client, step.request, step.body)) continue;
+    if (!enabled(step.kind)) continue;
+    const held = militaryHold(client, step.request, step.body);
+    const dailyDelivery = Boolean(held && step.kind === 'finishOrder' && step.request === 'FinishWorkerOrderRequest'
+      && Number.isSafeInteger(step.orderDay) && !step.manualCheck && step.orderKey && ledger &&
+      !Object.values(ledger.keyRecords()).some(record => !record.confirmed &&
+        record.details?.request === step.request && record.details.playerId === exactAutomationId(player?.playerId)));
+    if (held && !dailyDelivery) {
+      if (step.kind === 'finishOrder') {
+        const entry = { step, ok:false, skipped:true, reason:'已为军备保留，暂未确认每日交单条件' };
+        results.push(entry); onStep?.(entry);
+      }
+      continue;
+    }
     const currentSettings = getSettings?.() ?? settings;
     if (!step.manualCheck && !worldActionAllowed(currentSettings, step, config)) {
       const entry = { step, ok: false, skipped: true, error: '此动作已在设置中关闭或禁用' };
@@ -1317,9 +1369,14 @@ export async function runWorld(client, protocol, plan, {
       let entry;
       try {
         const result = await refreshResidentOrder(client, protocol, {
-          index: step.body.index, orderKey: step.orderKey, config, player, ledger,
+          index: step.body.index, orderKey: step.orderKey, config, player, ledger, residentSettings:currentSettings,
           enabled: () => client.connected !== false && enabled(step.kind) && worldActionAllowed(getSettings?.() ?? settings, step, config),
-          validateOrder: (order, survey) => residentFilter(order, survey, getSettings ? getSettings() : settings, getUsage?.() ?? usage)?.refresh === step.kind,
+          validateOrder: (order, survey) => {
+            if (survey.orderCheckError) return false;
+            const fresh = planWorld({ ...survey, orders:[order] }, { config, settings:getSettings?.() ?? settings,
+              usage:getUsage?.() ?? ledger?.snapshot() ?? usage, enabled:kind=>kind==='negotiateOrder' });
+            return fresh.actions.some(a => a.kind === step.kind && a.orderKey === step.orderKey);
+          },
         });
         entry = { step, ...result, ok: result.status === 'confirmed' };
       } catch (error) {
@@ -1371,7 +1428,7 @@ export async function runWorld(client, protocol, plan, {
       // Direct CLI calls and manual orders use the same cross-connection
       // resource barrier, while a manual order keeps its own explicit consent.
       const localGuard = step.manualCheck || !beforeStep ? createActionGuard(client,
-        () => step.manualCheck ? null : getSettings?.() ?? settings, null,
+        () => step.manualCheck ? null : getSettings?.() ?? settings, step.manualCheck ? null : ledger,
         { player, enabled: () => enabled(step.kind) }) : null;
       const prepareAction = localGuard?.before ?? beforeStep;
       const finishAction = localGuard?.after ?? afterStep;
@@ -1391,8 +1448,8 @@ export async function runWorld(client, protocol, plan, {
           const delay = (lastOrderSent.get(client) ?? 0) + 2000 - Date.now();
           if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
           if (!enabled(step.kind)) continue;
-          if (step.manualCheck || step.weeklyBorrowed?.length || currentSettings) {
-            const fresh = await confirmResidentOrder(client, protocol, step, config, player, cargoEnabled, currentSettings, getUsage?.() ?? usage);
+          if (dailyDelivery || step.manualCheck || step.weeklyBorrowed?.length || currentSettings) {
+            const fresh = await confirmResidentOrder(client, protocol, step, config, player, cargoEnabled, currentSettings, getUsage?.() ?? ledger?.snapshot() ?? usage);
             if (fresh.reason) {
               entry = { step, ok: false, skipped: true, error: fresh.reason };
               results.push(entry);
@@ -1423,9 +1480,16 @@ export async function runWorld(client, protocol, plan, {
           if (prior && Date.now() < prior.until) { results.push({step,skipped:true,reason:prior.pending?'前次目标调整待确认':'目标调整冷却中'}); continue; }
           checks.set(step.body.buildingId,{until:Date.now()+300000,pending:true});
         }
-        ticket = await prepareAction?.(actual);
+        // 只放行本次复核过的同一个请求对象。库存检查、账本和底层发包仍走原路径。
+        const currentDay = () => Math.floor(((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000 + 28800) / 86400);
+        const dailyLive = () => !dailyDelivery || (actual.orderDay === step.orderDay && currentDay() === actual.orderDay &&
+          (getSettings?.() ?? settings) === currentSettings && currentSettings?.military?.enabled &&
+          client.connected !== false && enabled(step.kind));
+        if (!dailyLive()) throw new AutomationSkip('每日订单目标、日期或设置已变化，稍后复查');
+        ticket = dailyDelivery ? await withReviewedMilitaryStep(client, actual, () => prepareAction(actual))
+          : await prepareAction?.(actual);
         prepared = true;
-        if (!enabled(step.kind) || (!step.manualCheck && !worldActionAllowed(getSettings?.() ?? settings, actual, config))) {
+        if (!dailyLive() || !enabled(step.kind) || (!step.manualCheck && !worldActionAllowed(getSettings?.() ?? settings, actual, config))) {
           if (prepared) await cancelAction?.(actual, ticket, { notSent: true });
           if(step.request==='SetFactoryAutoProduceRequest')nativeTargetChecks.get(client)?.delete(step.body.buildingId);
           continue;
@@ -1438,11 +1502,18 @@ export async function runWorld(client, protocol, plan, {
         }
         if (response && protocol[response]) {
           dispatched = writePending = true;
-          const body = await client.request(step.request, step.body, response, timeout);
+          const body = dailyDelivery
+            ? await withReviewedMilitaryStep(client, actual, () =>
+              client.request(actual.request, actual.body, response, timeout, { beforeSend: dailyLive }))
+            : await client.request(step.request, step.body, response, timeout);
           writePending = false;
           if (step.kind === 'finishOrder' && !body?.reward?.asset?.length) throw new Error('服务端尚未返回居民订单的交付奖励');
           for (const item of actual.weeklyBorrowed ?? []) confirmedBorrow.set(item.id, (confirmedBorrow.get(item.id) ?? 0) + item.num);
           entry = { step: actual, ok: true, body };
+          const n = actual.counterMinimums?.residentOrders;
+          if (actual.kind === 'finishOrder' && Number.isSafeInteger(n)) {
+            entry.step = { ...actual, label: actual.label + ' · 今日第 ' + (n + 1) + ' 单' };
+          }
         } else {
           // 没有配套 Response：静默即成功，回包是 PromptResponse 就是被拒。
           dispatched = writePending = true;
@@ -1490,7 +1561,7 @@ export async function runWorld(client, protocol, plan, {
 // 「哪些 gridIdx 是田、是什么类型」不在协议里也不在 591 张配置表里，只在 CDN bundle world_map 的
 // JsonAsset 里。地图首次读取时自动缓存到 work/cdn/，编码是 resType * 10000 + cityId。
 // 占田（ChallengeResFieldRequest）要求「该田所属城是我方城 + 有闲置且 durability > 0 的舰队」，
-// 账号没有舰队时这一步必然失败，所以本模块只做只读报告 + 显式手动占田/放弃，不做无人值守的自动占田。
+// CLI 保留显式手动入口。世界资源挂机的优先级和发送前核对由 world-fields.mjs 管理。
 
 export const MAP_DIR = path.resolve(import.meta.dirname, '../work/cdn');
 

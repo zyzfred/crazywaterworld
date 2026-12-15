@@ -76,15 +76,19 @@ const configGroups = [
     configField('dailyMode.radar','联盟情报达标即停','switch',{parent:'dailyMode.enabled',help:'先领奖，扣除在途任务再派舰。遵守舰队优先级和汽油保留量。'}),
     configField('dailyMode.mutual','联盟互刷','switch',{parent:'dailyMode.enabled',help:'帮助与求助分别补足。保留物料、盟友筛选及上限。'}),
     configField('dailyMode.adShop','广告商店逐项领奖','switch',{parent:'dailyMode.enabled',help:'按服务器开放条件和商品剩余次数领取。需要观看广告时等待游戏内完成。'}),
-    configField('dailyMode.museum','博物馆智能续派','switch',{parent:'dailyMode.enabled',help:'先保证出发队数，再延长至 8 或 12 小时。工厂补料最多等 15 分钟，首选不可用时随机派往有红色碎片的地图。'}),
+    configField('dailyMode.heroAdRecruit','英雄广告招募','switch',{parent:'dailyMode.enabled',help:'按免广告资格和今日剩余次数招募，最多 3 次，不花券和钻石。与原广告招募共用次数。'}),
+    configField('dailyMode.antiqueAdRecruit','藏品广告招募','switch',{parent:'dailyMode.enabled',help:'按免广告资格和今日剩余次数招募，最多 3 次，不花券和钻石。与原广告招募共用次数。'}),
+    configField('dailyMode.trialAdSweep','试炼免费及广告扫荡','switch',{parent:'dailyMode.enabled',help:'所选试炼先用免费档，再核对各副本每日广告资格和剩余次数。默认选择三个副本，不开启钻石扫荡。'}),
+    configField('dailyMode.afkAd','闯关挂机广告收益','switch',{parent:'dailyMode.enabled',help:'领取普通收益后 60 秒内按免广告资格领一次。若满额时间已跨日且今天尚可领，会提前收一次普通收益。'}),
+    configField('dailyMode.museum','博物馆智能续派','switch',{parent:'dailyMode.enabled',help:'先保证出发队数，再延长至 8 或 12 小时。每队先分 4 小时用料，再延长到 8 或 12 小时。空闲队缺料最多等 15 分钟，无法补齐或超时后改派有红色碎片的地图。预读红色碎片地图的推荐英雄。三人队至少安排一名本图非推荐英雄，避免占用其他地图的稀缺人选。'}),
     configField('dailyMode.shop','折扣店独立花钻','switch',{parent:'dailyMode.enabled',summary:d=>'每天最多 1 件 · 日预算 '+d.resources.diamondDailyLimit+' 钻 · 保留 '+d.resources.diamondThreshold+' 钻',help:'即使全局自动花钻关闭，仍可为未完成的折扣任务买一件。遵守日预算和余额保留，不付费刷新。'}),
     configField('dailyMode.preferredPrice','优先购买价','number',{parent:'dailyMode.shop',unit:'钻石',help:'最低价超出时只用免费刷新。免费次数用完后即使超过此价格，也会购买当前最便宜的一件。'}),
   ]},
   {id:'alliance',title:'联盟 · 募兵与互助',category:'world',fields:[
     configField('alliance.enabled','联盟自动化总开关','switch',{help:'开启后接管联盟募兵、互助和福利任务；关闭保留本组细项。原有独立任务开关仍可在原入口管理。'}),
-    configField('alliance.recruit','自动在联盟城市募兵'),
+    configField('alliance.recruit','自动在联盟城市募兵','switch',{help:'军备周计划开启时先完成当天的募兵任务，超出每日目标的部分由军备安排。'}),
     configField('alliance.recruitDailyLimit','每日募兵上限','number',{ parent: 'alliance.recruit',help:'0 表示不额外限制，仍遵守游戏按赛季和等级配置的每日次数。'}),
-    configField('alliance.recruitProduction','募兵缺料自动备料','switch',{ parent: 'alliance.recruit',help:'独立于按需优先生产；仍需开启工厂生产。次数用完或上次募兵结果未知时停止下一次备料。'}),
+    configField('alliance.recruitProduction','优先补募兵材料','switch',{ parent: 'alliance.recruit',help:'募兵缺料自动排产。开启此项提高补料优先级。次数用完或上次募兵结果未知时停止备料。'}),
     configField('alliance.mutual','联盟互助总开关'),
     configField('alliance.mutualMode','互助模式','choice',{ parent: 'alliance.mutual',options:[['custom','自定义'],['exchange','刷贡献互助']],when:d=>d.alliance.mutual,help:'贡献模式按当前赛季选择对应已解锁物料；先求助一次，收到并确认领取后继续同物料求助。切换模式保留自定义选择。'}),
     configField('alliance.autoHelp','自动赠送盟友','switch',{ parent: 'alliance.mutual',when:d=>d.alliance.mutual,help:'关闭只停止赠送，已收到的援助仍会领取；自动求助独立。'}),
@@ -110,12 +114,12 @@ const configGroups = [
     configField('guildShip.rewardFilter','按奖励物品筛选'),
     configField('guildShip.rewardItems','期望奖励物品','multi',{ parent: 'guildShip.rewardFilter',catalog:'materials',when:d=>d.guildShip.rewardFilter}),
     configField('guildShip.disabledMaterials','禁止消耗物料','multi',{catalog:'materials'}),
-    configField('guildShip.produceMissing','红船缺料自动备料','switch',{help:'与工厂开关联动；只为符合当前策略的红船备料，不购买材料。'}),
+    configField('guildShip.produceMissing','优先补商船材料','switch',{help:'按当前选船策略为可用空舱备料，开启此项提高补料优先级。'}),
     configField('guildShip.redStartEnabled','指定红船申请船长时间'),
     configField('guildShip.redStartTime','红船申请船长时间','time',{ parent: 'guildShip.redStartEnabled',when:d=>d.guildShip.redStartEnabled,help:'北京时间。只控制申请船长的最早时间，满员或准备结束后由游戏服务器开船。'}),
   ]},
   {id:'guildFort',title:'联盟 · 工事捐赠',category:'world',fields:[
-    configField('guildFort.enabled','自动捐赠工事','switch',{gates:['alliance.enabled'],help:'同时需要联盟自动化总开关。只捐现有库存；不购买、不兑换，不创建或拆除工事。'}),
+    configField('guildFort.enabled','自动捐赠工事','switch',{gates:['alliance.enabled'],help:'仅为已选捐赠材料补产，遵守保留量和日限。需要开启联盟自动化，不购买、兑换、创建或拆除工事。'}),
     configField('guildFort.materials','捐赠物料','multi',{catalog:'materials',empty:'未选择，使用联盟互助允许物料；两处均为空则不捐赠'}),
     configField('guildFort.reserve','捐赠后库存保留','number'),configField('guildFort.dailyLimit','每日捐赠上限','number',{help:'0 表示不额外限制，仍遵守游戏日上限。'}),
   ]},
@@ -160,7 +164,10 @@ const configGroups = [
       options:[['skip','跳过'],['reward','仅领末档'],['3','前3'],['2','前2'],['1','第1']],
       help:'实时主题、当期覆盖和资源预算在「资源与玩法 → 日常 → 军备竞赛」中查看。'
     })),
-    configField('military.enabled','按军备周计划追分','switch',{help:'在资源与玩法 → 日常 → 军备竞赛设置每天的目标、预估和当期预算。启用后统一安排各自动任务的军备计分消耗，免费招募照常进行。'}),
+    configField('military.enabled','按军备周计划追分','switch',{help:'在资源与玩法 → 日常 → 军备竞赛设置每天的目标、预估和当期预算。已启用的居民交单和联盟募兵优先完成每日目标，剩余计分消耗由军备安排。免费招募照常进行。'}),
+    configField('military.dailyAcceleratorLimit','军备每天最多使用加速器','number',{unit:'个',help:'0 表示没有长期额度，可另设当期预算或种田日专用策略。'}),
+    configField('military.dailyDiamondLimit','军备每日钻石预算','number',{unit:'钻石',help:'与其他任务共享全局每日上限，同时遵守钻石保留量。0 表示没有长期额度。'}),
+    configField('military.farmAccelerators','种田日加速器','choice',{options:[['off','按常规军备预算'],['reward','最多 4800 个，不用钻石']],help:'仅在实际种田日生效。分批补至第五档，遵守更低的预算和全局保留量。'}),
     configField('schedule.armsRaceRewards','军备竞赛达标奖励与免费补给','switch',{help:'周期活动。按本人积分、房间等级、当日主题判断5档奖励；独立补给页只领标价为零的礼包。'}),
   ]},
   {id:'river-series',title:'限时 · 联动系列',category:'daily',fields:[
@@ -186,7 +193,7 @@ const configGroups = [
   { id: 'building', title: '建筑', category: 'base', fields: [
     configField('building.enabled', '总开关'), configField('building.collect', '自动领取产出'), configField('building.build', '自动建造'),
     configField('building.upgrade', '自动升级'), configField('building.finish', '自动完工'),
-    configField('building.supply', '缺料时为建筑备料', 'switch', { help: '为符合等级和前置条件的建造、升级补产材料，遵守工厂开关、禁用名单和需求优先级。' }),
+    configField('building.supply', '优先补建筑材料', 'switch', { help: '已开启的建造和升级自动补料。开启此项提高补料优先级，仍遵守等级、前置条件和禁用名单。' }),
     configField('building.disabledTypes', '禁止建筑', 'multi', { catalog: 'buildings', empty: '未选择，允许全部建筑', help: '所选类型不再自动建造、升级或备料；产出领取与已有施工的完工独立控制。' }),
     configField('building.speedUp', '自动加速', 'switch', { help: '只使用已有加速器，并遵守公共保留数量。' }),
     configField('building.keepBlueprints', '保留建筑蓝图数量', 'number', { unit: '张', help: '消耗后的蓝图数量不得低于此值，0 表示不保留。' }),
@@ -209,8 +216,8 @@ const configGroups = [
     configField('factory.disabledTypes', '禁用工厂', 'multi', { catalog: 'factories', empty: '未选择，允许全部工厂', help: '控制台不再新增生产或加速，已完成产品仍按领取开关处理。游戏内已有的原生自动生产设置保持原状。' }),
     configField('factory.keepStock', '备货水位', 'number', { unit: '件 / 产品', help: '计入库存、待领取与在产数量，实际不超过游戏仓库上限。0 表示只为需求生产。' }),
     configField('factory.checkEverySeconds', '兜底检查间隔', 'number', { unit: '秒', help: '优先按服务端完工时间和建筑状态推送领取、补产；没有可靠完工时间、缺料、满仓或发生错误时，按此间隔复查。独立于主循环间隔；账号队列占用时等待。' }),
-    configField('factory.demandFirst', '按需优先生产', 'switch', { help: '开启后先补所选需求来源，同等优先级先排耗时短的产品；关闭后普通排产只按备货水位从短到长补库存。联盟募兵、红船的独立备料开关仍各自生效。' }),
-    configField('factory.demandPriority', '需求优先级', 'priority', { wide: true, help: '按列表顺序优先补料。勾选“工厂加速”后，会加速该来源仍缺少的在产物品；移除的来源不会自动补回。' }),
+    configField('factory.demandFirst', '按需优先生产', 'switch', { help: '开启后按下方列表安排优先级。关闭后按默认顺序补齐已启用任务的缺口，剩余空位按备货水位补库存。' }),
+    configField('factory.demandPriority', '需求优先级', 'priority', { wide: true, help: '列表决定优先顺序。未列出的已启用任务仍会补料，常规备货最后处理。勾选“工厂加速”仅加速该来源仍缺少的在产品。' }),
     configField('factory.speedUp', '自动加速生产', 'switch', { help: '与按来源加速独立；两种方式都遵守加速器保留量。' }),
     configField('factory.speedUpItems', '加速物品', 'multi', { parent: 'factory.speedUp', catalog: 'materials', empty: '未选择，允许全部在产物品', when: d => d.factory.speedUp }),
   ] },
@@ -225,8 +232,8 @@ const configGroups = [
     configField('gather.enabled', '采集总开关'),
     configField('gather.fishing', '自动钓鱼', 'switch', { help: '钓具达到 2 级后，每轮一竿；鱼库存满时跳过。' }),
     configField('gather.fishBook','满仓继续开拓大鱼图鉴','switch',{ parent: 'gather.fishing',when:d=>d.gather.fishing,help:'每轮最多一竿。图鉴集齐后自动关闭此项，常规钓鱼仍按仓储上限执行。'}),
-    configField('gather.floaters', '自动打捞'), configField('gather.antiqueFloaters','打捞藏品宝箱'),
-    configField('gather.continueWhenFull', '满仓继续打捞', 'switch', { parent: 'gather.floaters', help: '仅控制海面原料漂浮物；潜水和拾荒开启后满仓也会继续搜索。', when: d => d.gather.floaters }),
+    configField('gather.floaters', '自动捡垃圾（海面原料漂浮物）', 'switch', {help:'自动拾取塑料、海藻、玻璃等海面原料。深海藏品宝箱单独控制。'}), configField('gather.antiqueFloaters','打捞藏品宝箱'),
+    configField('gather.continueWhenFull', '满仓继续打捞', 'switch', { parent: 'gather.floaters', help: '仅控制海面原料漂浮物。开启后满仓仍拾取，超出仓储上限的材料可能溢出。', when: d => d.gather.floaters }),
     configField('gather.diving', '自动潜水', 'switch', { help: '玩法达到 2 级后，每轮搜索一次；满仓、溢出或空奖励均继续，升级后按新等级执行。' }),
     configField('gather.keyOpen', '钥匙开箱', 'switch', { parent: 'gather.diving', help: '每轮潜水成功后最多使用 1 把现有保险箱钥匙，不会购买钥匙。', when: d => d.gather.diving }),
     configField('gather.salvage', '自动拾荒', 'switch', { help: '玩法达到 2 级后，每轮搜索一次；满仓、溢出或空奖励均继续，升级后按新等级执行。' }),
@@ -235,11 +242,11 @@ const configGroups = [
     configField('gather.fishingGoldReserve', '钓具强化后保留金币', 'number', { parent: 'gather.upgradeFishing', unit: '金币', when: d => d.gather.upgradeFishing }),
   ] },
   { id: 'resident', title: '居民需求', category: 'base', fields: [
-    configField('resident.enabled', '自动满足'), configField('resident.skipCrops', '跳过农作物订单'), configField('resident.skipProduction', '跳过需生产的订单'),
+    configField('resident.enabled', '自动满足', 'switch', { help: '材料齐就交，12 级起缺料自动协商换单。能在本轮收齐的先收货。领奖末档后继续交单，直至个人上限。军备当日需要订单计分时接管额外订单。' }), configField('resident.skipCrops', '跳过农作物订单'), configField('resident.skipProduction', '跳过需生产的订单'),
     configField('resident.blockedMaterials', '不准消耗', 'multi', { catalog: 'materials', empty: '未选择，允许消耗所有材料', help: '自动交单时，包含所选材料的订单会先协商，等游戏换单后再检查。角色12级开放协商。' }),
     configField('resident.minExp', '最低经验', 'number', { help: '奖励低于此值或无法确认奖励时跳过，0 表示不限制。' }),
     configField('resident.minGold', '最低金币', 'number', { unit: '金币', help: '0 表示不限制。' }),
-    configField('resident.reroll', '不达最低经验或金币时自动换单', 'switch', { help: '控制低奖励、跳过农作物或需生产等订单的换单。角色12级开放，达到每日上限后暂停。' }),
+    configField('resident.reroll', '不达最低经验或金币时自动换单', 'switch', { help: '控制低奖励等筛选条件的换单。12 级起实物缺料和禁耗材料自动协商，达到每日上限后暂停。' }),
     configField('resident.dailyCap', '每日满足上限', 'number', { unit: '单', help: '同时参考游戏今日完成数和本工具记录，0 表示不限。' }),
     configField('resident.rewards', '自动领取进度奖励'),
   ] },
@@ -372,7 +379,7 @@ const configGroups = [
     configField('schedule.guildWelfare', '领取联盟福利礼包'),
     configField('schedule.guildTitleReward', '联盟每日职级礼包', 'switch', { help:'默认开启。按服务器提供的可领取职级核对每日礼包，不以当前职位替代；确认奖励回执及当日领取时间后才记为成功。' }),
     configField('schedule.worldOnlineRewards', '领取城战在线奖励', 'switch', { help: '在服务器城战时段内按计时逐档领取。开启城战奖励加倍后，盟主仍直接普通领取，其他成员按副盟主加倍流程领取。' }),
-    configField('cityWar.rewardDouble', '城战奖励加倍', 'switch', { help: '盟主到点直接普通领取。其他成员可领时发联盟暗号，两次至少间隔两分钟。副盟主直接领奖，通过暗号升任的成员领完退回 R3，R3 满员时退回 R2。默认关闭。' }),
+    configField('cityWar.rewardDouble', '城战奖励加倍', 'switch', { help: '盟主到点直接普通领取。其他成员可领时发联盟暗号，两次至少间隔两分钟。剩余时间仅够后续档位和 90 秒缓冲时，普通成员直接普通领取。副盟主优先双倍领奖，通过暗号升任的成员领完退回 R3，R3 满员时退回 R2。默认关闭。' }),
     configField('cityWar.rewardCode', '联盟暗号', 'text', { parent: 'cityWar.rewardDouble', when: d => d.cityWar.rewardDouble, maxLength: 150 }),
     configField('cityWar.enabled', '城战接续总开关', 'switch', { help: '按服务器开战时间和原生委任状态接续出战。逐队选择攻守、自动维修和加速，并按本侧排队数选城，同队列就近；只有一个可达目标时直接出征。' }),
     configField('cityWar.exclusiveDuringWar', '盟战期间独占调度', 'switch', { keepInConfig: true, help: '开启城战接续后生效。开战期间暂停其他舰队派遣，采矿船可撤时撤回。各队从系统返回的己城直接接战，期间暂停中心驻扎。' }),
@@ -435,16 +442,21 @@ const configGroups = [
   ] },
   { id:'worldBoss',title:'世界Boss',category:'world',fields:[
     configField('worldBoss.enabled','每日首战自动派遣'),
-    configField('worldBoss.usePreset','使用专用阵容','switch',{help:'在备战时段内动态选择可应用已保存阵容的空闲舰队。'}),
+    configField('worldBoss.usePreset','使用专用阵容','switch',{help:'优先按时使用保存的阵容。错过时段后继续补打，19:00 起仍受阻时可用勾选舰队。当日已挑战就不再出征。'}),
     configField('worldBoss.presetStart','开始备战（北京时间）','time',{parent:'worldBoss.usePreset'}),
-    configField('worldBoss.presetEnd','停止新出征（北京时间）','time',{parent:'worldBoss.usePreset'}),
+    configField('worldBoss.presetEnd','首选时段结束（北京时间）','time',{parent:'worldBoss.usePreset'}),
     configField('worldBoss.preset','Boss 专用阵容','bossPreset',{wide:true}),
-    configField('worldBoss.fleetIds','普通首战可用舰队','multi',{when:d=>!d.worldBoss.usePreset,catalog:'expeditionFleets',empty:'未选择，使用任意符合条件的空闲舰队',help:'此名单只在普通首战模式使用。'}),
+    configField('worldBoss.fleetIds','普通首战及晚间兜底舰队','multi',{catalog:'expeditionFleets',empty:'未选择，普通模式可用任意合格舰队，专用模式不兜底',help:'专用模式只用已勾选舰队兜底，保留其现有编队，仍检查耐久、汽油和在途任务。'}),
     configField('worldBoss.minDurabilityPercent','最低耐久','number',{unit:'%',help:'0表示不设百分比门槛，仍须有耐久。'}),
     configField('worldBoss.petrolReserve','汽油保留量','number',{unit:'汽油',help:'0表示不保留，仍核对实际库存和其他任务待确认费用。'}),
   ]},
+  { id: 'world-fields', title: '世界资源', category: 'world', fields: [
+    configField('worldFields.enabled','自动占领世界资源','switch',{help:'保护本部，战时暂停。战后先替换确认失城的地块，即使替补等级更低。跨日恢复会继续修复失效地。普通换优只在 21:00 后且城战结束时执行。'}),
+    configField('worldFields.priority','资源优先级','dispatchOrder',{wide:true,labels:{工厂:'工厂（科技点）',农田:'农田（绿洲 · 种子）',油桶:'油桶（油罐 · 汽油）'},help:'从上到下优先，同类从高等级到低等级。工厂排在前时，2 级工厂优先于 15 级农田。本部不参与淘汰。'}),
+    configField('worldFields.petrolReserve','出征后保留汽油','number',{unit:'汽油',help:'按游戏配置核对每次出征消耗，汽油不足时不弃地。'}),
+  ] },
   { id: 'fleet-station', title: '舰队中心驻扎', category: 'world', fields: [
-    configField('fleetStation.enabled', '舰队中心驻扎', 'switch', { help: '空闲远征舰队在山景城及最近一圈的本盟城市中，优先前往等级更高的城市。最多选择三座。城战期间暂停驻扎，由系统就近返城。' }),
+    configField('fleetStation.enabled', '舰队中心驻扎', 'switch', { help: '只按距山景城的地图距离，在所有可驻扎的本盟城市中选最近的一座。同距时留在原城，城战期间暂停。' }),
   ] },
   { id:'fleet-dispatch',title:'舰队调度',category:'world',fields:[configField('fleetDispatch.priority','任务优先顺序','dispatchOrder',{wide:true,help:'从上到下检查，已出征舰队不抢占。有效城战时段预留优先；已启动首杀对较低优先级任务预留舰队，无目标后释放。巨轮跟随独立排序；当天世界Boss首战完成后释放舰队。'})]},
   { id: 'runtime', title: '运行安排', category: 'runtime', fields: [
@@ -837,7 +849,7 @@ function configRenderField(spec) {
   } else if (spec.kind === 'dispatchOrder') {
     control = el('div'); control.id=id;
     const paint=()=>{clear(control);const values=configGet(spec.key);values.forEach((value,index)=>{
-      const line=el('div','config-dispatch-row');const label=({cityWar:'城战接续',pirateHunt:'海盗讨伐 / 首杀',treasure:'巨轮普通参战',follow:'巨轮跟随',worldBoss:'世界Boss首战',radar:'联盟情报'})[value];line.append(el('span','config-order-num',String(index+1)),el('span','config-order-name',label));const actions=el('div','config-order-tools');
+      const line=el('div','config-dispatch-row');const label=(spec.labels??{cityWar:'城战接续',pirateHunt:'海盗讨伐 / 首杀',treasure:'巨轮普通参战',follow:'巨轮跟随',worldBoss:'世界Boss首战',radar:'联盟情报',silicon:'硅矿采集'})[value];line.append(el('span','config-order-num',String(index+1)),el('span','config-order-name',label));const actions=el('div','config-order-tools');
       for(const [offset,text] of [[-1,'上移'],[1,'下移']]){const button=configButton(text,()=>{const next=[...values];[next[index],next[index+offset]]=[next[index+offset],next[index]];configSet(spec.key,next);paint();});button.disabled=index+offset<0||index+offset>=values.length;button.setAttribute('aria-label',label+text);actions.append(button);}line.append(actions);control.append(line);
     });};paint();box.append(control);
   } else if (spec.kind === 'priority') {
@@ -1318,7 +1330,7 @@ async function configPreview() {
   configBusy(true); configUpdateState(); $('config-preview').textContent = '读取真实状态…';
   try {
     const selected=scope.startsWith('module:')?configEditor.groups.get(scope.slice(7)):null;
-    const dedicated={alliance:'alliance',guildShip:'guildShip',guildFort:'guildFort',silicon:'silicon','hero-raid':'heroRaid',treasure:'world',radar:'radar','fleet-dispatch':'fleetDispatch','fleet-station':'fleetStation','pirate-sweep':'pirateSweep','pirate-hunt':'pirateHunt',worldBoss:'worldBoss',cityWar:'cityWar',forge:'forge',antique:'antique',heroes:'heroes',runtime:'runtime'};
+    const dedicated={alliance:'alliance',guildShip:'guildShip',guildFort:'guildFort',silicon:'silicon','hero-raid':'heroRaid',treasure:'world',radar:'radar','fleet-dispatch':'fleetDispatch','fleet-station':'fleetStation','world-fields':'worldFields','pirate-sweep':'pirateSweep','pirate-hunt':'pirateHunt',worldBoss:'worldBoss',cityWar:'cityWar',forge:'forge',antique:'antique',heroes:'heroes',runtime:'runtime'};
     const runtime=await call('/api/loop');
     const source=selected?dedicated[selected.id]:scope;
     let data;
@@ -1376,7 +1388,7 @@ async function configPreview() {
         fleet.autoFight == null ? '未取得' : fleet.autoFight ? '开启' : '关闭', fleet.reason || '满足',
       ])));
     }
-    if (data.fleetStations?.length) root.append(table(['中心驻点', '城市等级'], data.fleetStations.map(station => [station.name, String(station.level)])));
+    if (data.fleetStations?.length) root.append(table(['最近驻点', '距山景城'], data.fleetStations.map(station => [station.name, String(Math.round(station.distance))])));
     if (data.cityWar) {
       const state = data.cityWar;
       root.append(el('p', 'config-help', '原生每队每日委任额度：' + (state.nativeLimit ?? '未确认') + '；本工具原生委任设置：' +

@@ -3,7 +3,7 @@ import { normalize } from './worlds.mjs';
 import { reconcilePirateFlights } from './pirates.mjs';
 import { emitDiagnostic } from './trace-log.mjs';
 
-const fleetKey = /^(?:radar-send|world-boss|pirate-first|cityWar|cityWarSpeed|fleetStation|treasureRepair|treasureFollow|treasure|silicon|silicon-repair|silicon-retreat|silicon-speed):(\d+):/;
+const fleetKey = /^(?:radar-send|world-boss|pirate-first|cityWar|cityWarSpeed|fleetStation|worldField|treasureRepair|treasureFollow|treasure|silicon|silicon-repair|silicon-retreat|silicon-speed):(\d+):/;
 const repairKinds = new Set(['cityRepair', 'treasureRepair']);
 const integer = Number.isSafeInteger;
 const dayOf = (seconds) => Math.floor((seconds + 28800) / 86400);

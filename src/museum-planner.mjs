@@ -37,86 +37,103 @@ function rewardsAt(stage, config, red) {
   return !!pool?.randomRewards?.some(([id, n], i) => red.has(id) && n > 0 && pool.randomRewardWeights?.[i] > 0);
 }
 
-// Match heroes to slots across all maps, so a flexible slot cannot take the
-// only hero satisfying a later faction / career requirement.
-function assign(trips) {
-  const slots = trips.flatMap((t) => Array(t.count).fill(t)).sort((a, b) => a.heroes.length - b.heroes.length);
-  const owner = new Map();
-  function fill(index, seen) {
-    for (const id of slots[index].heroes) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      if (!owner.has(id) || fill(owner.get(id), seen)) {
-        owner.set(id, index);
-        return true;
-      }
-    }
-    return false;
+// 先读整张地图的加分条件，没勾选、暂时缺料的红碎片图也参与用人排序。
+export function museumTeams(stages, heroes, config, occupied = []) {
+  const busy = new Set([...occupied, ...stages.filter(s => s.expedition?.endTime > 0).flatMap(s => s.expedition.heroIds ?? [])]);
+  const heroCfg = new Map(rows(config, 'HeroCfg').map(r => [r.id, r]));
+  const idle = heroes.filter(h => h.heroId && !busy.has(h.heroId) && (!heroCfg.size || heroCfg.has(h.heroId)))
+    .sort((a,b) => (b.power ?? 0) - (a.power ?? 0));
+  const all = [...new Set(idle.map(h => h.heroId))];
+  const red = new Set(rows(config,'ItemCfg').filter(r => r.type === '藏品碎片' && r.quality === 'RED').map(r => r.id));
+  const teams = new Map(), demand = new Map();
+  for (const stage of stages) {
+    const e = stage.expedition;
+    if (!e || e.endTime > 0) continue;
+    const rule = rows(config,'MuseumExpeditionConditionCfg').find(r => r.conditionId === e.conditionId);
+    if (!rule || !valid(rule.heroCount) || !rule.heroCount || rule.heroCount > all.length) continue;
+    if (rule.heroCount > 2 && (!heroCfg.size || !valid(rule.heroStar) || !valid(rule.heroQualityIndex))) continue;
+    const preferred = new Set(idle.filter(h => {
+      const c = heroCfg.get(h.heroId);
+      return c && c.qualityIndex >= rule.heroQualityIndex &&
+        (h.star ?? 0) + (h.exclusive?.star ?? 0) >= rule.heroStar &&
+        (!rule.careerLimit || rule.careerLimit === c.career) && (!rule.factionLimit || rule.factionLimit === c.faction);
+    }).map(h => h.heroId));
+    const shard = rewardsAt(stage, config, red);
+    if (shard) for (const id of preferred) sum(demand, id, 1 / preferred.size);
+    teams.set(stage.stageId, { shard, count: rule.heroCount, preferred });
   }
-  for (let i = 0; i < slots.length; i++) if (!fill(i, new Set())) return null;
-  const groups = new Map(trips.map((t) => [t, []]));
-  for (const [id, index] of owner) groups.get(slots[index]).push(id);
-  return groups;
+  for (const t of teams.values()) {
+    // 先用其他红图较少需要的人，候选越少的另一张图越应保留。相同情况下按战力。
+    const byDemand = (a,b) => (demand.get(a) ?? 0) - (demand.get(b) ?? 0);
+    t.recommended = [...t.preferred].sort(byDemand);
+    t.ordinary = all.filter(id => !t.preferred.has(id)).sort(byDemand);
+  }
+  return teams;
 }
 
-function candidates(snapshot, config, pref, stages) {
-  const busy = new Set(stages.filter((s) => s.expedition?.endTime > 0).flatMap((s) => s.expedition.heroIds ?? []));
-  const heroCfg = new Map(rows(config, 'HeroCfg').map((r) => [r.id, r]));
-  const red = new Set(
-    rows(config, 'ItemCfg')
-      .filter((r) => r.type === '藏品碎片' && r.quality === 'RED')
-      .map((r) => r.id),
-  );
+// 为每队指定推荐人数，再做二分图匹配。最多三队，每队仅有 0、1、2 三种选择。
+// 不允许靠重复占用同一英雄或用第三个推荐英雄填满队伍。
+export function assignMuseumTeams(trips) {
+  let best = null, bestScore = -1;
+  const slots = [];
+  function match() {
+    const owner = new Map();
+    function fill(slot, seen) {
+      for (const id of slot.ids) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (!owner.has(id) || fill(owner.get(id), seen)) {
+          owner.set(id, slot);
+          return true;
+        }
+      }
+      return false;
+    }
+    const ordered = [...slots].sort((a,b) => a.ids.length - b.ids.length);
+    if (!ordered.every(slot => fill(slot, new Set()))) return null;
+    const teams = new Map(trips.map(t => [t, []]));
+    for (const [id, slot] of owner) teams.get(slot.trip).push(id);
+    return teams;
+  }
+  function visit(i, score) {
+    if (score + 2 * (trips.length - i) <= bestScore) return;
+    if (i === trips.length) {
+      const teams = match();
+      if (teams) { best = teams; bestScore = score; }
+      return;
+    }
+    const trip = trips[i];
+    const max = Math.min(2, trip.count, trip.recommended.length);
+    for (let n = max; n >= Math.max(0, trip.count - trip.ordinary.length); n--) {
+      for (let k = 0; k < trip.count; k++) slots.push({ trip, ids:k < n ? trip.recommended : trip.ordinary });
+      visit(i + 1, score + n);
+      slots.length -= trip.count;
+    }
+  }
+  visit(0, 0);
+  return best;
+}
+
+function candidates(snapshot, config, pref, stages, notes) {
+  const teams = museumTeams(stages, snapshot.heroes, config);
   const result = [];
   for (const stage of stages) {
     const e = stage.expedition;
     if (!e || e.endTime > 0 || !e.cost?.asset?.length) continue;
-    const map = rows(config, 'MuseumExpeditionStageCfg').find((r) => r.stageId === stage.stageId);
-    if (
-      !map ||
-      (map.areaLevelReq?.length &&
-        !snapshot.museum.exhibitions?.some(
-          (x) => x.exhibitionId === map.areaLevelReq[0] && x.level >= map.areaLevelReq[1],
-        ))
-    )
-      continue;
+    const map = rows(config, 'MuseumExpeditionStageCfg').find(r => r.stageId === stage.stageId);
+    if (!map || (map.areaLevelReq?.length && !snapshot.museum.exhibitions?.some(
+      x => x.exhibitionId === map.areaLevelReq[0] && x.level >= map.areaLevelReq[1]))) continue;
     const primary = !pref.maps.length || pref.maps.includes(String(stage.stageId));
-    const shard = rewardsAt(stage, config, red);
-    if (!primary && !shard) continue;
-    const condition = rows(config, 'MuseumExpeditionConditionCfg').find((r) => r.conditionId === e.conditionId);
-    if (
-      !condition ||
-      !valid(condition.heroCount) ||
-      !condition.heroCount ||
-      condition.heroCount > snapshot.heroes.length
-    )
+    const team = teams.get(stage.stageId);
+    if (!team || (!primary && !team.shard)) continue;
+    if (team.ordinary.length < team.count - 2) {
+      notes.push('地图 ' + stage.stageId + ' 缺少非推荐空闲英雄，继续检查其他地图');
       continue;
-    const heroes = snapshot.heroes
-      .filter((h) => {
-        const cfg = heroCfg.get(h.heroId);
-        return (
-          cfg &&
-          !busy.has(h.heroId) &&
-          cfg.qualityIndex >= condition.heroQualityIndex &&
-          (h.star ?? 0) + (h.exclusive?.star ?? 0) >= condition.heroStar &&
-          (!condition.careerLimit || condition.careerLimit === cfg.career) &&
-          (!condition.factionLimit || condition.factionLimit === cfg.faction)
-        );
-      })
-      .sort((a, b) => (b.power ?? 0) - (a.power ?? 0))
-      .map((h) => h.heroId);
-    if (heroes.length < condition.heroCount) continue;
+    }
     const cost = new Map();
-    if (!e.cost.asset.every((r) => r.id && valid(r.num) && r.num > 0 && (r.type ?? 0) === 0)) continue;
+    if (!e.cost.asset.every(r => r.id && valid(r.num) && r.num > 0 && (r.type ?? 0) === 0)) continue;
     for (const r of e.cost.asset) sum(cost, r.id, r.num);
-    result.push({
-      stage,
-      primary,
-      shard,
-      heroes,
-      count: condition.heroCount,
-      costs: [...cost].map(([id, num]) => ({ id, num })),
-    });
+    result.push({ stage, primary, ...team, costs: [...cost].map(([id, num]) => ({ id, num })) });
   }
   return result;
 }
@@ -134,13 +151,16 @@ function canSupply(snapshot, config, settings, id, need, seen = new Set()) {
     0,
   );
   if (coming >= need && f.gain) return true;
-  if (!f.gain || !(f.produce || f.cooperateNative) || !f.demandFirst || !f.demandPriority.includes('museum'))
+  if (!f.gain || !(f.produce || f.cooperateNative))
     return false;
   return rows(config, 'BuildingProduceCfg').some(
     (r) =>
       r.itemId === id &&
       !f.disabledTypes.includes(r.buildType) &&
-      factories.some((b) => b.type === r.buildType && b.level >= r.unlockLevel) &&
+      factories.some((b) => b.type === r.buildType && b.level >= r.unlockLevel &&
+        !f.disabledTypes.includes(b.buildingId) &&
+        (b.factory?.autoProductId && (world.autoProduceForever || world.autoProduceEndTime > snapshot.now)
+          ? b.factory.autoProductId === id || f.cooperateNative : f.produce)) &&
       factoryRecipeAvailability(r, world.festivals, snapshot.now).allowed &&
       (r.costItem ?? []).every(
         ([item, n]) =>
@@ -177,7 +197,8 @@ export function planMuseumTrips(snapshot, config, settings, { random = Math.rand
     .filter((r) => r.playerLevel <= player.level && [1, 2, 3].includes(r.factor))
     .map((r) => r.factor);
   if (!factors.includes(1)) return empty;
-  const options = candidates(snapshot, config, settings.museum, stages);
+  const teamNotes = [];
+  const options = candidates(snapshot, config, settings.museum, stages, teamNotes);
   const available = new Map(snapshot.museumAvailable ?? world.stock);
   const fits = (t, stock) => t.costs.every((c) => (stock.get(c.id) ?? 0) >= c.num);
   const take = (t, stock) => {
@@ -205,7 +226,7 @@ export function planMuseumTrips(snapshot, config, settings, { random = Math.rand
       if (selected.length >= capacity) return;
       for (let i = from; i < pool.length; i++) {
         const t = pool[i];
-        if (!fits(t, left) || !assign([...prior, ...selected, t])) continue;
+        if (!fits(t, left) || !assignMuseumTeams([...prior, ...selected, t])) continue;
         const rest = new Map(left);
         take(t, rest);
         visit(i + 1, [...selected, t], rest);
@@ -221,7 +242,7 @@ export function planMuseumTrips(snapshot, config, settings, { random = Math.rand
   const reserved = new Map(available);
   for (const t of pref) {
     if (chosen.length + waits.length >= count) break;
-    if (chosen.includes(t) || !assign([...chosen, ...waits.map((w) => w.trip), t])) continue;
+    if (chosen.includes(t) || !assignMuseumTeams([...chosen, ...waits.map((w) => w.trip), t])) continue;
     const missing = t.costs
       .map((c) => ({ id: c.id, num: c.num - (reserved.get(c.id) ?? 0) }))
       .filter((c) => c.num > 0);
@@ -247,9 +268,9 @@ export function planMuseumTrips(snapshot, config, settings, { random = Math.rand
       waits.findIndex((w) => w.deadline <= now),
       1,
     );
-  const assignments = assign(chosen);
+  const assignments = assignMuseumTeams([...chosen, ...waiting.map(w => w.trip)]);
   const budget = new Map(available);
-  for (const w of waits) take(w.trip, budget);
+  for (const w of waiting) take(w.trip, budget);
   // Explore all duration choices for the selected teams, with shorter teams
   // extended first on a tie. Different stages can use different materials.
   let lengths = chosen.map(() => 1),
@@ -281,7 +302,8 @@ export function planMuseumTrips(snapshot, config, settings, { random = Math.rand
     body: { stageId: t.stage.stageId, heroIds: assignments.get(t), factor: lengths[i] },
     costs: scale(t, lengths[i]),
     verify: { progress: t.stage.progress, conditionId: t.stage.expedition.conditionId },
-    label: (t.primary ? '首选' : '红色碎片备选') + '地图 ' + t.stage.stageId + ' · ' + lengths[i] * 4 + ' 小时',
+    label: (t.primary ? '首选' : '红色碎片备选') + '地图 ' + t.stage.stageId + ' · ' + lengths[i] * 4 + ' 小时 · 推荐 ' +
+      assignments.get(t).filter(id => t.preferred.has(id)).length + '/' + t.count,
   }));
   const notes = waits.map(
     (w) =>
@@ -293,15 +315,38 @@ export function planMuseumTrips(snapshot, config, settings, { random = Math.rand
         ? ' · 优先补产，剩余 ' + Math.ceil((w.deadline - now) / 60) + ' 分钟'
         : ' · 已超时，暂无可派的红碎片地图'),
   );
-  if (!starts.length && !notes.length) notes.push('尚无材料、空闲英雄和奖励均符合条件的地图');
+  notes.push(...teamNotes);
+  if (!starts.length && !notes.length) {
+    const missing = options.map(t => {
+      const gaps = t.costs.filter(c => (available.get(c.id) ?? 0) < c.num)
+        .map(c => c.id + ' ×' + (c.num - (available.get(c.id) ?? 0)));
+      return gaps.length ? '地图 ' + t.stage.stageId + ' 缺 ' + gaps.join('、') : '';
+    }).filter(Boolean);
+    notes.push(missing.length ? '4 小时仍缺料，暂无可派的红碎片地图 · ' + missing.join('，')
+      : '没有满足解锁、人数和奖励要求的地图，检查可用英雄和探险状态');
+  }
   const demands = [
-    ...starts.filter((_, i) => chosen[i].primary).map((s) => s.costs),
+    ...starts.map(s => s.costs),
     ...waits.map((w) => w.trip.costs),
   ];
+  // 可立即出发的备选已分配完，剩余空队为能补齐的红图备料。稳定选择避免每轮改产。
+  const preparing = [...chosen, ...waits.map(w => w.trip)];
+  const makeUp = [...fallback].sort((a,b) => b.stage.stageId - a.stage.stageId);
+  for (const trip of makeUp) {
+    if (preparing.length >= count) break;
+    if (preparing.includes(trip) || !assignMuseumTeams([...preparing,trip])) continue;
+    const gaps = trip.costs.map(c => ({id:c.id, num:c.num - (budget.get(c.id) ?? 0)})).filter(c => c.num > 0);
+    if (!gaps.length || !gaps.every(c => canSupply(snapshot,config,settings,c.id,c.num))) continue;
+    demands.push(trip.costs);
+    preparing.push(trip);
+    take(trip,budget);
+    notes.push('为红色碎片备选地图 ' + trip.stage.stageId + ' 补料');
+  }
   return {
     starts,
     waits,
     demands,
+    supplying: preparing.length > chosen.length,
     notes,
     synchronized: true,
     nextAt: Math.min(nextAt, ...waiting.map((w) => w.deadline)),

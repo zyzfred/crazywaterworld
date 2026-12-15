@@ -410,6 +410,68 @@ try {
     const records = baseDemands(f.snap, { tables: f.tables }, f.settings);
     assert.equal(settingDemands(f.world, { tables: f.tables }, records, ['museum']).get('木').num, 2);
   });
+  await test('首选补不齐时直接用空闲英雄去红碎片图，材料够几档就派几档',()=>{
+    for(const factor of [1,2,3]){
+      const f=museum(2,0);
+      f.settings.museum.maps=['1'];
+      f.tables.MuseumExpeditionTeamCfg.data[0].teamCount=1;
+      f.tables.MuseumExpeditionConditionCfg.data[0].heroStar=45;
+      f.stages[0].expedition.cost.asset[0].id='无法制造';
+      f.world.stock.set('木',factor*2);
+      const plan=f.plan();
+      assert.equal(plan.starts[0]?.body.stageId,2);
+      assert.equal(plan.starts[0]?.body.factor,factor);
+      assert.equal(plan.waits.length,0);
+    }
+  });
+  await test('首选缺不可制造的物品且红图也缺料时，仍生产可补齐的红图原料',()=>{
+    const f=museum(2,0);
+    f.settings.museum.maps=['1'];
+    f.tables.MuseumExpeditionTeamCfg.data[0].teamCount=1;
+    f.stages[0].expedition.cost.asset[0].id='仅掉落';
+    const plan=f.plan();
+    assert.equal(plan.starts.length,0);
+    assert.deepEqual(plan.demands,[[{id:'木',num:2}]]);
+    f.world.stock.set('木',4);
+    assert.equal(f.plan().starts[0].body.factor,2);
+  });
+  function preferenceFixture() {
+    const f=museum(2,12);
+    f.snap.heroes=Array.from({length:6},(_,i)=>({heroId:'h'+i,star:i<4?40:5,power:100-i}));
+    f.tables.HeroCfg.data=f.snap.heroes.map((h,i)=>({id:h.heroId,qualityIndex:4,career:i<2?'法师':'射手'}));
+    f.tables.MuseumExpeditionConditionCfg.data=[
+      {conditionId:1,heroCount:3,heroQualityIndex:1,heroStar:40},
+      {conditionId:2,heroCount:3,heroQualityIndex:1,heroStar:0,careerLimit:'法师'},
+    ];
+    f.stages[1].expedition.conditionId=2;
+    return f;
+  }
+  await test('预读未勾选红图的推荐条件，一队最多两名推荐英雄，跨图保留稀缺英雄',()=>{
+    const f=preferenceFixture();
+    f.settings.museum.maps=['1'];
+    f.tables.MuseumExpeditionTeamCfg.data[0].teamCount=1;
+    f.stages[1].expedition.cost.asset[0].num=99;
+    const a=f.plan().starts[0];
+    assert.deepEqual(a.body.heroIds.slice().sort(),['h2','h3','h4']);
+    assert.match(a.label,/推荐 2\/3/);
+    f.stages[1].expedition.cost.asset[0].num=2;
+    f.tables.MuseumExpeditionTeamCfg.data[0].teamCount=2;
+    const teams=f.plan().starts;
+    assert.equal(teams.length,2);
+    assert.equal(new Set(teams.flatMap(t=>t.body.heroIds)).size,6);
+    assert(teams.find(t=>t.body.stageId===2).body.heroIds.includes('h0'));
+    assert(teams.find(t=>t.body.stageId===2).body.heroIds.includes('h1'));
+    assert(teams.every(t=>/推荐 2\/3/.test(t.label)));
+  });
+  await test('三名全为首选图推荐时改派其他红图，不可行时无重复队员或违规派遣',()=>{
+    const f=preferenceFixture();f.settings.museum.maps=['1'];
+    f.snap.heroes=f.snap.heroes.slice(0,3);
+    const plan=f.plan();
+    assert.deepEqual(plan.starts.map(a=>a.body.stageId),[2]);
+    f.stages[1].progress=0;
+    assert.equal(f.plan().starts.length,0);
+    assert.match(f.plan().notes.join(''),/非推荐/);
+  });
   await test('不同职业英雄按全队匹配，未解锁倍数不派，领完后才重排', () => {
     const f = museum(2, 12);
     f.tables.HeroCfg.data[0].career = '战士';

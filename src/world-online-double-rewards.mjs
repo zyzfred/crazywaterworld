@@ -5,6 +5,12 @@ import { claimWorldOnlineReward, readWorldOnlineReward, reconcileWorldOnlineClai
 
 const title = '城战奖励加倍';
 const resendSeconds = 120;
+const safetySeconds = 90;
+// 各档冷却从上一次领取起算，给后续档位留出全部计时及串行队列缓冲。
+export function ordinaryRewardAt(config, state) {
+  const future = config.tables.WorldOnlineRwdCfg.data.filter(r => r.stage > state.stage);
+  return state.endTime - safetySeconds - future.reduce((s, r) => s + r.seconds, 0);
+}
 const active = new WeakSet();
 const timeOf = client => Math.floor((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000);
 const dayOf = seconds => Math.floor((seconds + 28800) / 86400);
@@ -105,8 +111,8 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
       finish();
       job = null;
     }
-    if (!isLeader && (!channel || !textType || !protocol.SendChatRequest || !protocol.GuildMemberRequest ||
-        !protocol.ChangeGuildMemberTitleRequest)) return wait('奖励加倍所需协议未确认');
+    const canAsk = channel && textType && protocol.SendChatRequest && protocol.GuildMemberRequest &&
+      protocol.ChangeGuildMemberTitleRequest;
     if (job) {
       const rewardKey = worldOnlineRewardKey(player, job);
       const claim = ledger.keyRecords()[rewardKey];
@@ -138,8 +144,21 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
       save(job);
       return await demote(job, await readRole(), rewardNote);
     }
+    const fallbackAt = ordinaryRewardAt(config, state);
+    if (timeOf(client) >= fallbackAt && [roles.MEMBER, roles.ELITE].includes(role)) {
+      const result = await claimWorldOnlineReward(client, config, player, {
+        ledger, enabled: stillEnabled, scheduler, doubleReward: false, scheduleKey: 'cityWar.rewardDouble',
+        authorize: async fresh => fresh.startTime === state.startTime && fresh.endTime === state.endTime &&
+          fresh.stage === state.stage && timeOf(client) >= ordinaryRewardAt(config, fresh) &&
+          await readRole() === role,
+      });
+      if (!result.ok) return { ...result, status: result.pending ? 'pending' : result.status };
+      if (job) finish();
+      return { ...result, title: result.title + '（剩余时间不足，普通领取）' };
+    }
+    if (!canAsk) return wait('奖励加倍所需协议未确认');
     if (job && timeOf(client) < job.lastChatAt + resendSeconds) {
-      defer(job.lastChatAt + resendSeconds);
+      defer(Math.min(fallbackAt, job.lastChatAt + resendSeconds));
       return wait('等待盟主任命副盟主，暗号重发间隔两分钟');
     }
     const fresh = await readWorldOnlineReward(client, config, player);
@@ -153,7 +172,7 @@ export async function runWorldOnlineDoubleReward(client, protocol, config, playe
       if (previous) save(previous); else finish();
       return wait('发暗号前城战奖励加倍已暂停或城战已结束');
     }
-    defer(job.lastChatAt + resendSeconds);
+    defer(Math.min(fallbackAt, job.lastChatAt + resendSeconds));
     try {
       await client.sendWatch('SendChatRequest', { channel, content: { type: textType, text: code, attachment: {} } },
         { window: 600, beforeSend: () => stillEnabled() && timeOf(client) < fresh.endTime });

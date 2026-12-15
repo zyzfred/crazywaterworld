@@ -59,6 +59,7 @@ import {watchTreasureTravel,matchesFollowDeparture} from './treasure-follow.mjs'
 import {watchFleetMaintenance,fleetMaintenanceEnabled,fleetMaintenanceInterval,runFleetMaintenance} from './fleet-maintenance.mjs';
 import { cityWarEnabled, cityWarReservedFleets, refreshCityWarReservations, runCityWar } from './city-war.mjs';
 import { fleetStationEnabled, runFleetStations } from './fleet-station.mjs';
+import { runWorldFields, worldFieldsPending } from './world-fields.mjs';
 import { forgeEnabled, runEquipmentForge } from './equipment-forge.mjs';
 import { antiqueEnabled, runAntiqueUpgrade } from './antique-upgrade.mjs';
 import { planHeroes, runHeroPlan } from './heroes.mjs';
@@ -115,7 +116,7 @@ export async function runLoop(client, protocol, {
   isStageBusy = () => false,
   isTrialBusy = () => false, isPirateBusy = () => false,
   challengeRun = createChallengeRun(),
-  getSettings: readSettings = () => null, getMilitarySettings = readSettings, getLeagueSettings = () => readSettings()?.league, onFishBookComplete,
+  getSettings: readSettings = () => null, getMilitarySettings = readSettings, getLeagueSettings = () => readSettings()?.league, onFishBookComplete, onBossCoreUpgrade,
   usageLedger = null,
   getEveryMs = () => everyMs,
   schedule = work => work(),
@@ -178,6 +179,10 @@ export async function runLoop(client, protocol, {
   const doubleRewardActive = () => Boolean(isEnabled && !stop.aborted && client.connected && getSettings()?.cityWar?.rewardDouble);
   const doubleRewardNext = () => doubleRewardActive() ? doubleRewardAt : Infinity;
   let fleetStationAt = 0, stationPreference = null;
+  let fieldsAt = 0, fieldPreference = null, lastFields = '', lastStation = '';
+  let fieldPending = worldFieldsPending(player, usageLedger);
+  const fieldsNext = () => (!getSettings()?.worldFields?.enabled && !fieldPending) || warExclusiveActive()
+    ? Infinity : fieldPreference === getSettings()?.worldFields ? fieldsAt - (client.serverClockOffsetMs || 0) : 0;
   const stationNext = () => !fleetStationEnabled(getSettings()) || warExclusiveActive() ? Infinity
     : stationPreference === getSettings()?.fleetStation ? fleetStationAt : 0;
   // rounds <= 0 表示一直跑，靠 stop.aborted（Ctrl-C 或网页停止按钮）退出。
@@ -272,6 +277,8 @@ export async function runLoop(client, protocol, {
     doubleRewardAt = 0; doubleRewardVersion++;
     rewards?.clearTask('guildShip'); rewards?.clearTask('guildFort'); wakeActivities(); wakeTreasure(); };
   const extendedPush = ({ name }) => {
+    if (['SCResFieldCampaignEnd','SCResFieldInfo','SCCityWarTime','SCWarDeclaration','SCJoinGuild','SCLeaveGuild','SCServerTimeChanged'].includes(name) &&
+        (getSettings()?.worldFields?.enabled || fieldPending)) { fieldsAt = 0; scheduler.wake(); }
     if (/^SCGuildShip|^SCFort|^SCHeroRaid/.test(name) || ['SCAllActivity','SCGuildOrder','SCNewGuildAidAsk','SCGuildAidHelp','SCGuildAidRemove','SCNewGuildWelfarePack'].includes(name)) {
       extendedAt = 0; scheduler.wake();
     }
@@ -306,6 +313,10 @@ export async function runLoop(client, protocol, {
     const settings = getSettings();
     const enabled = key => !stop.aborted && isActivityTaskAvailable(key, client) && nativePreferenceEnabled(getSettings(), key) && (!isEnabled || (isEnabled(key) && rewards.due(key)));
     const daily = () => !!isEnabled && enabled('dailyMode') && getSettings()?.dailyMode?.enabled;
+    const dailyAd = key => daily() && getSettings().dailyMode[key] === true && rewards.due(key);
+    const adEnabled = key => enabled(key) || dailyAd(key);
+    const adKey = key => daily() && getSettings().dailyMode[key] ? 'dailyMode.' + key : key;
+    const afkEnabled = () => enabled('afk') || dailyAd('afkAd');
     const guard = createActionGuard(client, getSettings, usageLedger, { player, enabled: () => !stop.aborted && client.connected });
     const usage = () => usageLedger?.snapshot() ?? { counters: {} };
     let museumAt = Infinity, museumWaiting = false;
@@ -435,7 +446,7 @@ export async function runLoop(client, protocol, {
       && (active(key) || Boolean((getSettings() || key === 'battleReportRewards') && aliases[key]?.some(active)));
     const takeoverReason = key => {
       const s = getSettings();
-      if (s?.military?.enabled && ['equipmentCraft','guildOrders','petBreed'].includes(key)) return '军备周计划';
+      if (s?.military?.enabled && ['equipmentCraft','petBreed'].includes(key)) return '军备周计划';
       if (s?.radar?.runEnabled !== false && s?.radar?.enabled && ['radarAuto','radarRepair'].includes(key)) return '联盟情报';
       if (s?.forge?.enabled && ['equipmentCollect','equipmentCraft'].includes(key)) return '装备锻造';
       if (s?.loop?.world && s.museum?.runEnabled !== false && s.museum?.enabled && ['museumCollect','museumExplore','museumAchievements'].includes(key)) return '博物馆';
@@ -466,7 +477,10 @@ export async function runLoop(client, protocol, {
     }
     // 主轮内已持有账号队列，直接调用；轮间由 schedule 调用。推送回调不执行协议。
     async function checkFactoryDue({ checkUpgrade = false, checkpoint = false } = {}) {
-      if (checkpoint && !stop.aborted && client.connected !== false) await onGuildLeaderCheckpoint?.();
+      if (checkpoint && !stop.aborted && client.connected !== false) {
+        await onGuildLeaderCheckpoint?.();
+        if (doubleRewardNext() <= Date.now()) await checkDoubleReward();
+      }
       if (stop.aborted || client.connected === false || checkpoint && !factorySchedule.hasChecked()) return;
       const factoryDue = factorySchedule.due();
       if (!factoryDue && !checkUpgrade) return;
@@ -587,14 +601,40 @@ export async function runLoop(client, protocol, {
           if (task === 'silicon') await checkSilicon();
         }
       }
+      if (!stop.aborted && fieldsNext() <= Date.now()) {
+        fieldPreference = getSettings()?.worldFields;
+        const taskKey = 'worldFields.enabled', category = '世界资源';
+        fieldsAt = Date.now() + (client.serverClockOffsetMs || 0) + 60000;
+        try {
+          const plan = await runWorldFields(client, protocol, config, player, {
+            getSettings, ledger: usageLedger, enabled: () => !stop.aborted && client.connected && !warExclusiveActive(),
+            onStep(entry) {
+              summary.world.planned++; summary.world.results.push(entry);
+              stepLog('world')({ ...entry, title: entry.label, category, taskKey });
+            },
+          });
+          const info = plan.notes.join('，');
+          if (info && info !== lastFields && !plan.actions.length) {
+            const pending = worldFieldsPending(player, usageLedger);
+            stepLog('world')({ title: info, note: info, category, taskKey, ok: !pending,
+              ...(pending ? { status: 'pending', reason: '保留原记录' } : {}) });
+          }
+          lastFields = info;
+          fieldsAt = plan.nextAt * 1000;
+          rewards?.expect(taskKey, plan.nextAt);
+        } catch (error) { phaseFailure('world', '世界资源检查', error); }
+        finally { fieldPending = worldFieldsPending(player, usageLedger); }
+      }
       if (!stop.aborted && stationNext() <= Date.now()) {
         stationPreference = getSettings().fleetStation;
         try {
           const plan = await runFleetStations(client, protocol, config, player, { getSettings, ledger: usageLedger,
             enabled: () => !stop.aborted && client.connected && fleetStationEnabled(getSettings()) && !warExclusiveActive(),
-            onStep(entry) { summary.world.planned++; summary.world.results.push(entry); stepLog('world')({ ...entry, title: entry.label, taskKey: 'fleetStation.enabled' }); },
+            onStep(entry) { summary.world.planned++; summary.world.results.push(entry); stepLog('world')({ ...entry, title: entry.label, note: entry.label, category: '舰队中心驻扎', taskKey: 'fleetStation.enabled' }); },
           });
-          rewards?.observe('fleetStation.enabled', plan.notes.join('，') || '已核对山景城附近驻点');
+          const info = plan.notes.join('，');
+          if (info && info !== lastStation) stepLog('world')({ title: info, note: info, ok: true, category: '舰队中心驻扎', taskKey: 'fleetStation.enabled' });
+          lastStation = info;
         } catch (error) { phaseFailure('world', '舰队中心驻扎检查', error); }
         finally { fleetStationAt = Date.now() + 60_000; }
       }
@@ -658,6 +698,7 @@ export async function runLoop(client, protocol, {
       if (stop.aborted || bossPresetNext() > Date.now()) return;
       try {
         await tickBossPreset(client, protocol, config, player, { getSettings, ledger: usageLedger,
+          mayDispatch: () => !warExclusiveActive(), onCoreUpgrade: onBossCoreUpgrade,
           enabled: () => !stop.aborted && client.connected,
           report: entry => { summary.world.results.push(entry); stepLog('world')({ ...entry, title: entry.label, taskKey: 'worldBoss' }); } });
       } catch (error) { phaseFailure('world', '世界Boss专用阵容', error); }
@@ -775,10 +816,11 @@ export async function runLoop(client, protocol, {
     }
 
     const adContext = { ...adChannel, player, getSettings, enabled, ledger: usageLedger, scheduler: rewards };
-    const claimAfkAdNow = () => isEnabled && enabled('afkAd') && observed(['afkAd'], () => claimAfkAd(client, config, { ...adContext, report(entry) {
+    const claimAfkAdNow = () => isEnabled && adEnabled('afkAd') && observed(['afkAd'], () => claimAfkAd(client, config, {
+      ...adContext, daily: dailyAd('afkAd'), enabled: adEnabled, privilegeOnly: !enabled('afkAd'), report(entry) {
       summary.tasks.results.push(entry);
       if (!entry.skipped) summary.tasks.planned++;
-      logReward(entry, '领奖');
+      logReward({ ...entry, taskKey: adKey('afkAd') }, '领奖');
     } }));
     await scheduler.run(async () => {
       if (stop.aborted) return;
@@ -844,8 +886,9 @@ export async function runLoop(client, protocol, {
         try{await runPirateSweeps(client,config,player,{getSettings,ledger:usageLedger,enabled:()=>enabled('pirate'),scheduler:rewards,report:entry=>{summary.dailies.results.push(entry);if(!entry.skipped)summary.dailies.planned++;stepLog('dailies')({...entry,title:entry.label,taskKey:'pirate'});}});}
         catch(error){const entry={title:'海盗日常扫荡',taskKey:'pirate',ok:false,error:error.message};summary.dailies.results.push(entry);stepLog('dailies')(entry);}
       }
-      if (isEnabled && groupEnabled('领奖')) {
-        const results = await observed(['tasks','dailyRewards','chests','gift','mail','afk'],()=>claimRewards(client, protocol, config, logReward, enabled, rememberDeadline, rewards, player, { settings, getSettings }));
+      if (isEnabled && (groupEnabled('领奖') || dailyAd('afkAd'))) {
+        const results = await observed(['tasks','dailyRewards','chests','gift','mail','afk'],()=>claimRewards(client, protocol, config, logReward,
+          key => key === 'afk' ? afkEnabled() : enabled(key), rememberDeadline, rewards, player, { settings, getSettings }));
         summary.tasks = { planned: results.length, results };
         try { await claimAfkAdNow(); } catch (error) { phaseFailure('tasks', '闯关挂机广告收益', error); }
       }
@@ -859,12 +902,14 @@ export async function runLoop(client, protocol, {
             logReward({...entry,taskKey:daily() && getSettings().dailyMode.adShop ? 'dailyMode.adShop' : 'adShop'}, '领奖');
           } }));
       }
-      if (isEnabled && enabled('trialSweep')) {
-        await sweepTrials(client, config, player?.level ?? 0, () => enabled('trialSweep'), entry => {
+      if (isEnabled && (enabled('trialSweep') || dailyAd('trialAdSweep'))) {
+        const legacyFree = enabled('trialSweep');
+        await sweepTrials(client, config, player?.level ?? 0, () => legacyFree ? enabled('trialSweep') :
+          dailyAd('trialAdSweep') && getSettings() === settings, entry => {
           summary.dailies.planned++;
           summary.dailies.results.push(entry);
           stepLog('dailies')({ ...entry, taskKey:'trialSweep', category: '试炼' });
-        }, rewards);
+        }, rewards, legacyFree ? null : settings.trials.raidIds);
       }
       if (isEnabled && enabled('guildWelfare')) {
         // 联盟福利仍按原设置独立检查。
@@ -877,10 +922,12 @@ export async function runLoop(client, protocol, {
           lastGuildWait = entry.reason;
         } catch (error) { phaseFailure('tasks', '联盟福利礼包', error); }
       } else if (!isEnabled?.('guildWelfare')) lastGuildWait = undefined;
-      if (isEnabled && (enabled('trialPaidSweep') || enabled('trialAdSweep'))) {
+      if (isEnabled && (enabled('trialPaidSweep') || adEnabled('trialAdSweep'))) {
         await runExtraTrialSweeps(client, protocol, config, player, { getSettings, ledger: usageLedger, channel: adChannel,
-          enabled: mode => enabled(mode === 'paid' ? 'trialPaidSweep' : 'trialAdSweep'), report(entry) {
-            summary.dailies.results.push(entry); if (!entry.skipped) summary.dailies.planned++; stepLog('dailies')({ ...entry, category: '试炼' });
+          daily: !enabled('trialAdSweep') && dailyAd('trialAdSweep'), scheduler: rewards,
+          enabled: mode => mode === 'paid' ? enabled('trialPaidSweep') : adEnabled('trialAdSweep'), report(entry) {
+            summary.dailies.results.push(entry); if (!entry.skipped) summary.dailies.planned++;
+            stepLog('dailies')({ ...entry, taskKey: adKey(entry.taskKey), category: '试炼' });
           } });
       }
       await checkFactoryDue({ checkpoint: true });
@@ -930,7 +977,14 @@ export async function runLoop(client, protocol, {
           } catch(error) {report({label,ok:false,error:error.message});}
         }
         if(enabled('festivalSign')||serviceEnabled('festivalFreeGift'))try{await observed(['festivalSign','festivalFreeGift'],()=>claimLinkageFree(client,config,{player,enabled:serviceActive,ledger:usageLedger,report:extraReport}));}catch(error){phaseFailure('tasks','酆都免费奖励',error);}
-        if(enabled('heroAdRecruit')||enabled('antiqueAdRecruit'))try{await observed(['heroAdRecruit','antiqueAdRecruit'],()=>recruitWithSkipAds(client,config,{...adChannel,player,getSettings,enabled,ledger:usageLedger,report:extraReport,scheduler:rewards}));}catch(error){phaseFailure('tasks','免广告招募',error);}
+        if (adEnabled('heroAdRecruit') || adEnabled('antiqueAdRecruit')) {
+          try {
+            await observed(['heroAdRecruit','antiqueAdRecruit'], () => recruitWithSkipAds(client, config, {
+              ...adChannel, player, getSettings, enabled: adEnabled, dailyOnly: key => !enabled(key), ledger: usageLedger,
+              report: entry => extraReport({ ...entry, taskKey: adKey(entry.taskKey) }), scheduler: rewards,
+            }));
+          } catch (error) { phaseFailure('tasks','免广告招募',error); }
+        }
       }
       await checkFactoryDue({ checkpoint: true });
       if (isEnabled && enabled('heroRecruitRewards')) {
@@ -986,7 +1040,7 @@ export async function runLoop(client, protocol, {
       // 新版调度服务与这些入口共享同一个账号队列；只有显式开启旧开关时才执行，避免重复请求。
       await checkFactoryDue({ checkpoint: true });
       if (isEnabled && legacyEnabled('guildOrders')) {
-        try { await serviceGuildOrders(client, protocol, config, { player, enabled: () => legacyActive('guildOrders'), scheduler: rewards, report: serviceReport('dailies', '联盟订单') }); }
+        try { await serviceGuildOrders(client, protocol, config, { player, ledger:usageLedger, enabled: () => legacyActive('guildOrders'), scheduler: rewards, report: serviceReport('dailies', '联盟订单') }); }
         catch (error) { phaseFailure('dailies', '联盟订单检查', error); }
       }
       if (isEnabled && legacyEnabled('guildAidHelp')) {
@@ -1116,10 +1170,10 @@ export async function runLoop(client, protocol, {
         const usesOrders = allowWorld('finishOrder') || allowWorld('denyOrder');
         const factoryReadVersion = factorySchedule.version();
         const survey = await surveyWorld(client, protocol, { config, player,
+          residentSettings: usesOrders ? settings : null,
           includeCargo: needsCargoDemand(settings) || (!!isEnabled && enabled('cargo') && (allowWorld('startProduce') || usesOrders)),
           includeWeekOrder: needsCargoDemand(settings) || usesOrders || allowWorld('startProduce') || allowWorld('weekFactory') || allowWorld('farm') || allowWorld('upgrade') });
-        if (settings && ((allowWorld('startProduce') && (settings.factory.demandFirst || settings.alliance?.enabled &&
-          (settings.alliance.recruit && settings.alliance.recruitProduction || settings.guildShip?.enabled && settings.guildShip.produceMissing))) || settings.factory.speedUpSources.length > 0)) {
+        if (settings && (allowWorld('startProduce') || allowWorld('farm') || settings.factory.speedUpSources.length > 0)) {
           const extra = await surveyBaseAutomation(client, protocol, config, player, settings, survey, { ledger: usageLedger, enabled: () => !stop.aborted && client.connected !== false });
           extraDemand = baseDemands(extra, config, settings);
         }
@@ -1141,7 +1195,7 @@ export async function runLoop(client, protocol, {
         const nextWait = new Map();
         if (isEnabled && allowWorld('finishOrder')) {
           for (const decision of plan.orderDecisions) {
-            if (!['reserved', 'unknown', 'refreshing'].includes(decision.status)) continue;
+            if (!['reserved', 'unknown', 'refreshing', 'military', 'missing', 'filtered'].includes(decision.status)) continue;
             const order = survey.orders.find(o => o.index === decision.index);
             const title = (order?.workerName || '未知居民') + '的订单 #' + decision.index;
             const message = title + ' · ' + decision.reason;
@@ -1255,10 +1309,13 @@ export async function runLoop(client, protocol, {
             if (latest !== getSettings()) return;
             const plan = planBaseAutomation(extra, config, latest, usage(), { diveCompleted });
             if (plan.trips) {
-              museumWaiting = plan.trips.waits.length > 0;
+              museumWaiting = plan.trips.supplying || plan.trips.waits.length > 0;
               museumAt = plan.trips.nextAt * 1000 - (client.serverClockOffsetMs || 0);
               const info = [...plan.trips.starts.map(t=>t.label),...plan.trips.notes].join('，');
-              rewards?.observe('dailyMode.museum',info || '等待下一次探宝状态同步');
+              const reason = info || plan.notesBySetting['museum.enabled']?.join('，') || '等待下一次探宝状态同步';
+              if (!plan.trips.starts.length && !plan.actions.some(a=>a.kind==='museumComplete'))
+                stepLog('world')({ taskKey:'dailyMode.museum',title:'博物馆探险',skipped:true,reason });
+              rewards?.observe('dailyMode.museum',reason);
               rewards?.expect('dailyMode.museum',Math.min(plan.trips.nextAt,rewards.now()+Math.ceil(getEveryMs()/1000)));
             }
             observeBaseAutomationPlan(rewards, plan, latest, getEveryMs());
@@ -1325,8 +1382,8 @@ export async function runLoop(client, protocol, {
         while (scheduler.active() && Date.now() < nextRound) {
           const activityAt = activityVersion !== roundActivityVersion ? 0
             : nextActivityBoundary(client, activityConfigured, roundStartedMs);
-          const afkAt = isEnabled && enabled('afk') ? (afkDeadline ?? Date.now() + 60_000) : Infinity;
-          const wakeAt = Math.min(nextRound, activityAt, museumAt, factorySchedule.nextAt(), siliconNext(), extendedNext(), homelandNext(), merchantNext(), stationNext(), doubleRewardNext(), militaryNext(), arenaNext(), leagueNext(), bossPresetNext(), dispatchSettingsPending ? 0 : Infinity,
+          const afkAt = isEnabled && afkEnabled() ? (afkDeadline ?? Date.now() + 60_000) : Infinity;
+          const wakeAt = Math.min(nextRound, activityAt, museumAt, factorySchedule.nextAt(), siliconNext(), extendedNext(), homelandNext(), merchantNext(), fieldsNext(), stationNext(), doubleRewardNext(), militaryNext(), arenaNext(), leagueNext(), bossPresetNext(), dispatchSettingsPending ? 0 : Infinity,
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             isEnabled && enabled('upgrade') ? upgradeAt : Infinity,
@@ -1355,7 +1412,7 @@ export async function runLoop(client, protocol, {
           await scheduler.runDue('worldOnlineDouble', doubleRewardNext, checkDoubleReward);
           await scheduler.runDue('extended', extendedNext, checkExtended);
           await scheduler.runDue('homeland', homelandNext, checkHomeland);
-          const dispatchNext = () => Math.min(siliconNext(), stationNext(), bossPresetNext(),
+          const dispatchNext = () => Math.min(siliconNext(), fieldsNext(), stationNext(), bossPresetNext(),
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             cityWarEnabled(getSettings()) ? cityWarAt : Infinity,
@@ -1366,11 +1423,11 @@ export async function runLoop(client, protocol, {
           });
           await scheduler.runDue('forge', () => forgeEnabled(getSettings()) ? forgeAt : Infinity, checkForge);
           await scheduler.runDue('antique', () => antiqueEnabled(getSettings()) ? antiqueAt : Infinity, checkAntique);
-          if (afkAt <= Date.now() && enabled('afk')) {
+          if (afkAt <= Date.now() && afkEnabled()) {
             afkDeadline = undefined;
-            await scheduler.runDue('afk', () => enabled('afk') ? afkAt : Infinity, async () => {
-              if (!enabled('afk')) return;
-              await claimRewards(client, protocol, config, logReward, key => key === 'afk' && enabled(key), rememberDeadline, rewards, player, { settings: getSettings() });
+            await scheduler.runDue('afk', () => afkEnabled() ? afkAt : Infinity, async () => {
+              if (!afkEnabled()) return;
+              await claimRewards(client, protocol, config, logReward, key => key === 'afk' && afkEnabled(), rememberDeadline, rewards, player, { settings: getSettings() });
               try { await claimAfkAdNow(); } catch (error) { phaseFailure('tasks', '闯关挂机广告收益', error); }
             });
             if (!afkDeadline || afkDeadline <= Date.now()) afkDeadline = Date.now() + 60_000;
@@ -1392,7 +1449,7 @@ export function formatLoopStep(entry) {
   const title = entry.step?.label || entry.title || entry.label;
   const action = [title, entry.note && entry.note !== title ? entry.note : null].filter(Boolean).join(' · ') || '检查任务';
   const message = category + ' · ' + action;
-  if (entry.status==='pending'||entry.status==='unknown') return message+'等待确认：'+(entry.reason||'保留记录，不重复提交');
+  if (entry.status==='pending'||entry.status==='unknown') return message+' · 等待确认：'+(entry.reason||'保留记录，不重复提交');
   if (entry.skipped) {
     const reason = entry.reason || entry.error;
     if(reason===title)return category+' · '+reason+'（等待）';

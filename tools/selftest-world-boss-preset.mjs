@@ -7,7 +7,7 @@ import { exactAutomationId } from '../src/automation-policy.mjs';
 import { bridgeFleetReservations } from '../src/fleet-availability.mjs';
 import { isFleetReserved } from '../src/fleet-reservations.mjs';
 import { createUsageLedger } from '../src/usage-ledger.mjs';
-import { bossEditorView, readBossLoadout } from '../src/world-boss-loadout.mjs';
+import { bossEditorView, readBossLoadout, refreshBossCores } from '../src/world-boss-loadout.mjs';
 import { bindBossPresetFleets, bossPresetStatus, bossPresetWindow, previewBossPreset, tickBossPreset } from '../src/world-boss-preset.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'boss-preset-'));
@@ -28,7 +28,7 @@ const config = { tables: Object.fromEntries(Object.entries({
     { id: '法强百分比', name: '技能强度', type: '百分比', enhanceAttr: 'attriGain_abilityPower_ratio' }],
   HeroBadgeUnlockCfg: [{ pos: 1, level: 1 }, { pos: 2, level: 70 }, { pos: 3, level: 90 }],
   SmallChipCfg: [{ id: '输出芯片', showName: '输出芯片', type: '攻击' }],
-  BigChipCfg: [{ id: '2级咸鱼核芯', showName: '咸鱼核芯', level: 2, type: '咸鱼核芯' }],
+  BigChipCfg: [{ id: '1级咸鱼核芯', level: 1, type: '咸鱼核芯' }, { id: '2级咸鱼核芯', showName: '咸鱼核芯', level: 2, type: '咸鱼核芯' }],
   ItemCfg: [{ id: '2级咸鱼核芯', show_name: '渔获核芯·传说1阶' }],
   ChipUnlockCfg: [{ pos: 1, unlockLv: 50 }, { pos: 5, unlockLv: 50 }],
 }).map(([key, data]) => [key, { data }])) };
@@ -159,6 +159,76 @@ try {
     console.log('通过：动态使用三队，保留巨轮任务，精确还原，故障=' + (failure ?? '无'));
   }
 
+  const upgraded = fixture();
+  const originalPreset = upgraded.settings.worldBoss.preset;
+  originalPreset.heroes[0].chips.push({ pos: 5, id: '1级咸鱼核芯' });
+  const upgradedPlan = await previewBossPreset(upgraded.client, config, player, upgraded.settings, upgraded.ledger);
+  assert.equal(upgradedPlan.preset.heroes[0].chips[1].id, '2级咸鱼核芯');
+  assert.equal(originalPreset.heroes[0].chips[1].id, '1级咸鱼核芯');
+  const context = await readBossLoadout(upgraded.client, config, player);
+  const item = context.items.find(item => item.core);
+  context.items.push({ ...item, id: '3级咸鱼核芯', level: 3 });
+  assert.equal(refreshBossCores(context, config, originalPreset).upgrades.length, 0);
+  context.items[context.items.length - 1].type = '另一系列';
+  assert.equal(refreshBossCores(context, config, originalPreset).upgrades.length, 1);
+  context.items.push({ ...item, id: '1级咸鱼核芯', level: 1 });
+  assert.equal(refreshBossCores(context, config, originalPreset).upgrades.length, 0);
+  await tickBossPreset(upgraded.client, {}, config, player, { getSettings: () => upgraded.settings,
+    ledger: upgraded.ledger, enabled: () => true, onCoreUpgrade(original, next) {
+      assert.equal(original, originalPreset);
+      upgraded.settings.worldBoss.preset = next;
+      return true;
+    } });
+  assert.deepEqual(upgraded.settings.worldBoss.preset, upgradedPlan.preset);
+  assert.deepEqual(upgraded.state.writes, []);
+  await until(upgraded, 'battle');
+  assert(upgraded.state.heroes[0].chips.some(c => c.pos === 5 && c.chipId === '2级咸鱼核芯'));
+  console.log('通过：同系列唯一升级更新预设后重新核查出战，原级可用、候选冲突或异系不替换');
+  const late = fixture();
+  Object.assign(late.settings.worldBoss,{presetStart:'07:00',presetEnd:'07:30'});
+  late.state.time=Date.parse('2026-12-11T02:00:00Z');
+  await until(late,'battle');
+  assert.equal(late.state.count,1);
+  assert.deepEqual(late.state.formations[2].heroPositions,[slot('主力')]);
+  console.log('通过：错过早间窗口，仍按保存的预设补打一次');
+  const postRead = fixture();
+  const read = postRead.client.request;
+  let lostRead = false;
+  postRead.client.request = async function(name, ...args) {
+    if (name === 'CounterInfoRequest' && postRead.state.count && !lostRead) {
+      lostRead = true;
+      throw Object.assign(Error('计数回执未发送'), { notSent: true, request: name });
+    }
+    return read(name, ...args);
+  };
+  await until(postRead, 'battle');
+  postRead.reload();
+  assert(Object.keys(postRead.ledger.keyRecords()).some(k => k.startsWith('world-boss:')));
+  Object.assign(postRead.state.fleets[2], { state: 1, targetGridIdx: 0 });
+  await until(postRead, 'done');
+  await postRead.tick();
+  assert(lostRead);
+  assert.equal(postRead.state.writes.filter(name => name === 'ChallengeWorldBossRequest').length, 1);
+  console.log('通过：派遣后回读未发出不会撤销首战票据，重启后继续核对且不重复出战');
+  const manual=fixture();manual.state.count=1;await manual.tick();
+  assert.equal(manual.status().phase,'done');assert.deepEqual(manual.state.writes,[]);
+  const standby=fixture();
+  Object.assign(standby.settings.worldBoss,{presetStart:'07:00',presetEnd:'07:30',fleetIds:['3远征船']});
+  standby.state.time=Date.parse('2026-12-11T11:10:00Z');standby.state.fleets[0].state=2;
+  await standby.tick();await standby.tick();standby.reload();await standby.tick();
+  assert.equal(standby.state.count,1);
+  assert.deepEqual(standby.state.writes,['ChallengeWorldBossRequest']);
+  const denied=fixture();
+  Object.assign(denied.settings.worldBoss,{presetStart:'07:00',presetEnd:'07:30',fleetIds:['2远征船']});
+  denied.state.time=standby.state.time;denied.state.fleets[0].state=2;
+  await denied.tick();assert.deepEqual(denied.state.writes,[]);
+  const noSelection=fixture();
+  Object.assign(noSelection.settings.worldBoss,{presetStart:'07:00',presetEnd:'07:30',fleetIds:[]});
+  noSelection.state.time=standby.state.time;noSelection.state.fleets[0].state=2;
+  await noSelection.tick();assert.deepEqual(noSelection.state.writes,[]);
+  const early=fixture();early.state.time=Date.parse('2026-12-11T00:20:00Z');await early.tick();
+  assert.deepEqual(early.state.writes,[]);
+  console.log('通过：备战开始前不抢跑，已有战绩不重复，晚间预设阻塞时用勾选舰队');
   const wait = fixture();
   wait.state.fleets[0].state = 2;
   await wait.tick();

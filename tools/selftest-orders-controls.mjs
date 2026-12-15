@@ -21,18 +21,28 @@ function fixture(existing){
  const stock = new Map([['木材', 100], ['塑料', 100]]);
  const state={orders:[{index:1,workerId:1,textId:0,isSpecial:false,refreshTime:0,requirements:[{id:'木材',num:3}]}],writes:[],delivered:[],mode:'ok',reads:0,beforeRead:null};
  client.request=async(name,body={},response=name.replace(/Request$/,'Response'))=>{
-  let reply;if(name==='OnWaterRequest'){state.reads++;await state.beforeRead?.();reply={building:[],workerOrder:state.orders};}
+  let reply;if(name==='OnWaterRequest'){state.reads++;await state.beforeRead?.();reply={building:[],workerOrder:state.orders,orderOfTheDay:state.progress};}
   else if(name==='AllItemRequest')reply={items:[...stock].map(([itemId,num])=>({itemId,num}))};else if(name==='AllResourceRequest')reply={list:[]};else if(name==='WeekInfoRequest')reply={activityTime:[]};else if(name==='MyResFieldsRequest')reply={info:{fields:[],maxNum:15}};else if(name==='MyFleetsRequest')reply={fleets:[]};
+  else if (name === 'CrossRankInfoRequest') {
+    if (!state.race) throw Error('未设置期次');
+    return state.race;
+  }
   else if (name === 'FinishWorkerOrderRequest') {
     const order = state.orders.find(order => order.index === body.index);
     for (const { id, num } of order.requirements) stock.set(id, stock.get(id) - num);
     state.delivered.push(body.index);
+    if (state.progress) state.progress.orderNum++;
     state.orders = state.orders.filter(order => order.index !== body.index);
     reply = { reward: { asset: [{ id: 'EXP', num: 5 }] } };
   } else throw Error('未允许请求 '+name);
   return protocol[response].decode(protocol[response].encode(reply).finish());
  };
  client.sendWatch = async (name, body) => {
+   if(name==='GetNextOrderOTDRewardRequest'){
+     assert.equal(state.progress.orderNum,6);
+     state.progress.rewardedNum=6;
+     return;
+   }
    assert.equal(name, 'DenyOrderRequest');
    protocol[name].decode(protocol[name].encode(body).finish());
    state.writes.push(body);
@@ -45,7 +55,7 @@ function fixture(existing){
  const file=existing||path.join(folder,++seq+'.json'),ledger=createUsageLedger('fixture',{file});watchResidentRefreshes(client,ledger,player);
  const read=()=>surveyWorld(client,protocol,{config,player,ordersOnly:true,includeWeekOrder:false});
  const refresh=key=>rerollResidentOrder(client,protocol,{index:1,orderKey:key,config,player,ledger,enabled:()=>true});
- return{client,player,state,ledger,file,read,refresh};
+ return{client,player,state,ledger,file,read,refresh,stock};
 }
 await test('当前订单手动换单，真实协议推送刷新时间后才确认',async()=>{const f=fixture(),s=await f.read(),r=await f.refresh(s.orders[0].orderKey);assert.equal(r.status,'confirmed');assert.equal(f.state.writes.length,1);assert((await f.read()).orders[0].refreshTime>0);await assert.rejects(f.refresh(s.orders[0].orderKey),/变化|刷新/);assert.equal(f.state.writes.length,1);});
 await test('预检期间订单变化、角色等级不足、暂停均不发送',async()=>{const a=fixture(),s=await a.read();a.state.beforeRead=()=>a.state.orders[0].textId=123;await assert.rejects(a.refresh(s.orders[0].orderKey),/刷新|变化/);assert.equal(a.state.writes.length,0);const b=fixture(),t=await b.read();b.player.level=11;await assert.rejects(b.refresh(t.orders[0].orderKey),/12级/);b.player.level=37;await assert.rejects(rerollResidentOrder(b.client,protocol,{index:1,orderKey:t.orders[0].orderKey,config,player:b.player,ledger:b.ledger,enabled:()=>false}),/取消/);assert.equal(b.state.writes.length,0);});
@@ -61,13 +71,81 @@ function negotiationSettings() {
 }
 
 async function residentRound(f, settings) {
+  const log=[];
   const { history } = await runLoop(f.client, protocol, {
+    onStep:entry=>log.push(entry),
     config, player: f.player, rounds: 1, allowMutate: true,
     isEnabled: key => key === 'finishOrder', getSettings: () => settings, usageLedger: f.ledger,
   });
+  f.log=log;
   return history[0].world.results;
 }
 
+await test('未启用实际军备追分时，末档后继续交付，仍应用个人上限', async () => {
+  const settings = negotiationSettings();
+  settings.resident.blockedMaterials = [];
+  settings.military.enabled = true;
+  settings.loop.dailies = false;
+  for (const [done, cap, expected] of [[0,0,1], [44,0,1], [45,0,1], [76,0,1], [45,45,0], [2,2,0], [null,0,0]]) {
+    const f = fixture();
+    settings.resident.dailyCap = cap;
+    f.player.worldOpenTime = Math.floor(Date.now()/1000) - 8640000;
+    if (done != null) f.state.progress = {orderNum:done,rewardedNum:0};
+    const results = await residentRound(f, settings);
+    assert.equal(f.state.delivered.length,expected,'已交 '+done+' 上限 '+cap);
+    if (expected) assert.equal(results.find(e=>e.step?.kind==='finishOrder')?.ok,true);
+
+  }
+});
+await test('军备按真实计分规则接管，非订单主题、分组中及已达标均放行第46单',async()=>{
+  const s=negotiationSettings();
+  s.military.enabled=true; s.resident.blockedMaterials=[];
+  for (const [subjectId,gotDailyRewardIdx,grouping,expected] of [[3,1,false,1],[1,0,false,0],[1,5,false,1],[1,0,true,1]]) {
+    const f=fixture();f.state.progress={orderNum:45,rewardedNum:45};
+    f.state.race={subjectId,gotDailyRewardIdx,grouping,roomLevel:1,rankList:[],settleTime:Math.floor(Date.now()/1000)+3600};
+    await residentRound(f,s);
+    assert.equal(f.state.delivered.length,expected,JSON.stringify(f.state.race));
+  }
+});
+await test('第六张居民订单在军备开启时完成，立即复查领取六单奖励',async()=>{
+  const f=fixture(),s=negotiationSettings();
+  s.resident.blockedMaterials=[];s.military.enabled=true;s.loop.dailies=false;s.loop.tasks=false;
+  f.state.progress={orderNum:5,rewardedNum:0};
+  f.player.worldOpenTime=Math.floor(Date.now()/1000)-8640000;
+  await runLoop(f.client,protocol,{config,player:f.player,rounds:1,allowMutate:true,
+    isEnabled:k=>['finishOrder','tasks'].includes(k),getSettings:()=>s,usageLedger:f.ledger});
+  assert.deepEqual(f.state.delivered,[1]);
+  assert.deepEqual(f.state.progress,{orderNum:6,rewardedNum:6});
+});
+await test('普通缺料单直接协商，结果未知不重试，换出可交单后继续', async () => {
+  const f = fixture(), s = negotiationSettings(); s.resident.blockedMaterials = [];
+  f.stock.set('木材',1);
+  f.state.mode = 'silent';
+  const first = await residentRound(f,s);
+  assert.equal(first.find(e=>e.step?.kind==='negotiateOrder')?.status,'pending');
+  await residentRound(f,s);
+  assert.deepEqual(f.state.writes,[{index:1}]);
+  f.state.orders[0].textId = 2;
+  f.stock.set('木材',3);
+  await residentRound(f,s);
+  assert.deepEqual(f.state.delivered,[1]);
+});
+await test('缺料在复核时已补齐、库存不可读或未满12级时不协商', async () => {
+  for (const mode of ['restocked','unknown','low']) {
+    const f=fixture(),settings=negotiationSettings();settings.resident.blockedMaterials=[];
+    f.stock.set('木材',0);
+    if (mode==='low') f.player.level=11;
+    const plan=planWorld(await f.read(),{config,settings});
+    if(mode!=='low') assert.equal(plan.actions[0]?.kind,'negotiateOrder');
+    if(mode==='restocked') f.stock.set('木材',5);
+    if(mode==='unknown') {
+      const read=f.client.request;
+      f.client.request=async (name,...args)=>name==='AllItemRequest'?{}:read(name,...args);
+    }
+    await runWorld(f.client,protocol,plan,{allowMutate:true,config,player:f.player,ledger:f.ledger,getSettings:()=>settings});
+    assert.deepEqual(f.state.writes,[]);
+  }
+});
 await test('禁耗材料单自动协商，等待期间交付其他订单，新需求继续协商或交付', async () => {
   const f = fixture(), settings = negotiationSettings();
   const original = structuredClone(f.state.orders[0]);
@@ -118,7 +196,7 @@ await test('协商失败结果待确认跨重连，设置在发送前改变则�
   assert.deepEqual(restarted.state.writes, []);
   assert.deepEqual(restarted.ledger.keyRecords(), {});
 });
-await test('原配置值及子项选择保留，超凡英雄迁往活动后其余挂机入口完整',()=>{const required=['loop.world','building.enabled','factory.enabled','farm.enabled','resident.enabled','gather.enabled','cargo.enabled','events.enabled','pet.enabled','museum.runEnabled','forge.enabled','gold.enabled','worldBoss.enabled','radar.runEnabled','treasure.enabled','cityWar.enabled','cityWar.exclusiveDuringWar','cityWar.rewardDouble','fleetStation.enabled','homeland.enabled','antique.enabled','schedule.pirate','progression.enabled','pirateHunt.enabled','heroes.enabled','dailies.enabled','dailyMode.enabled','military.enabled','loop.tasks','loop.dailies','alliance.enabled','guildShip.enabled','guildFort.enabled','silicon.enabled',...['guildOrders','equipmentCollect','equipmentCraft','petCollect','petBreed'].map(key=>'schedule.'+key)];assert.deepEqual(new Set(idleAutomationControls.map(c=>c.key)),new Set(required));const groups=renderedConfigGroups();for(const control of idleAutomationControls)assert(groups.some(group=>group.id===control.configTarget),'配置入口必须存在：'+control.configTarget);assert.deepEqual([...new Set(idleAutomationControls.map(c=>c.idleGroup))],['基地','日常与活动','英雄','世界']);const before=defaultSettings();before.resident.minExp=400;before.resident.reroll=true;before.factory.produce=false;const after=setAutomationControl(before,'factory.enabled',false);const expected=structuredClone(before);expected.factory.enabled=false;assert.deepEqual(after,expected);assert(!settingsUiRules().controlFields.includes('resident.reroll'));assert(!settingsUiRules().controlFields.includes('building.upgrade'));assert(automationControls.some(c=>c.key==='resident.reroll'));});
+await test('原配置值及子项选择保留，超凡英雄迁往活动后其余挂机入口完整',()=>{const required=['loop.world','building.enabled','factory.enabled','farm.enabled','resident.enabled','gather.enabled','cargo.enabled','events.enabled','pet.enabled','museum.runEnabled','forge.enabled','gold.enabled','worldBoss.enabled','radar.runEnabled','treasure.enabled','cityWar.enabled','cityWar.exclusiveDuringWar','cityWar.rewardDouble','fleetStation.enabled','worldFields.enabled','homeland.enabled','antique.enabled','schedule.pirate','progression.enabled','pirateHunt.enabled','heroes.enabled','dailies.enabled','dailyMode.enabled','military.enabled','loop.tasks','loop.dailies','alliance.enabled','guildShip.enabled','guildFort.enabled','silicon.enabled',...['guildOrders','equipmentCollect','equipmentCraft','petCollect','petBreed'].map(key=>'schedule.'+key)];assert.deepEqual(new Set(idleAutomationControls.map(c=>c.key)),new Set(required));const groups=renderedConfigGroups();for(const control of idleAutomationControls)assert(groups.some(group=>group.id===control.configTarget),'配置入口必须存在：'+control.configTarget);assert.deepEqual([...new Set(idleAutomationControls.map(c=>c.idleGroup))],['基地','日常与活动','英雄','世界']);const before=defaultSettings();before.resident.minExp=400;before.resident.reroll=true;before.factory.produce=false;const after=setAutomationControl(before,'factory.enabled',false);const expected=structuredClone(before);expected.factory.enabled=false;assert.deepEqual(after,expected);assert(!settingsUiRules().controlFields.includes('resident.reroll'));assert(!settingsUiRules().controlFields.includes('building.upgrade'));assert(automationControls.some(c=>c.key==='resident.reroll'));});
 await test('三类基础小时合计来自结构化数值，缺数据不伪造零',()=>{const info={fields:[{cityId:39,type:3},{cityId:18,type:2},{cityId:1,type:1}]},player={worldId:2002001001,scenarioId:1};const rows=resourceFieldRows(config,player,info,[{id:1001,level:8}]);assert.deepEqual(resourceFieldTotals(info,rows).map(r=>r.perHour),[660,540,780]);assert.equal(resourceFieldTotals(info,resourceFieldRows(config,player,info,null))[2].perHour,null);assert(resourceFieldTotals(null,[]).every(r=>r.perHour===null));assert(resourceFieldTotals({fields:[]},[]).every(r=>r.perHour===0));});
 await test('页面和倒计时脚本可解析，旧总控区域消失，细项没有丢失',()=>{assert(!PAGE.includes('id="idle-master-controls"'));assert(PAGE.includes('data-idle-group="3"'));assert(PAGE.includes('不达最低经验或金币时自动换单'));assert(PAGE.includes('data-order-refresh-at'));for(const block of PAGE.matchAll(/<script>([\s\S]*?)<\/script>/g))new Function(block[1]);});
 console.log('订单与模块分工专项 '+count+'/'+count+' 通过');

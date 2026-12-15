@@ -156,8 +156,8 @@ await test('海兽消费备料遵守世界循环、模块、动作和来源开�
     ['海兽模块关闭', settings => { settings.pet.enabled = false; }, []],
     ['进阶关闭', settings => { settings.pet.advance = false; }, ['petFeed']],
     ['投喂关闭', settings => { settings.pet.feed = false; }, ['petAdvance']],
-    ['进阶来源取消', settings => { settings.factory.demandPriority = ['petFeed']; }, ['petFeed']],
-    ['投喂来源取消', settings => { settings.factory.demandPriority = ['petAdvance']; }, ['petAdvance']],
+    ['进阶未排序仍备料', settings => { settings.factory.demandPriority = ['petFeed']; }, ['petAdvance','petFeed']],
+    ['投喂未排序仍备料', settings => { settings.factory.demandPriority = ['petAdvance']; }, ['petAdvance','petFeed']],
   ]) {
     const { raw, settings } = fixture();
     settings.factory.demandPriority = ['petAdvance', 'petFeed'];
@@ -186,7 +186,7 @@ await test('博物馆消费备料遵守世界循环、运行、探宝、升级�
     ['升级关闭', settings => { settings.museum.upgrade = false; }, ['面包']],
     ['动作全部关闭', settings => { settings.museum.enabled = false; settings.museum.upgrade = false; }, []],
     ['地图未选择', settings => { settings.museum.maps = ['2']; }, ['小麦']],
-    ['来源取消', settings => { settings.factory.demandPriority = ['resident']; }, []],
+    ['来源未排序', settings => { settings.factory.demandPriority = ['resident']; }, ['小麦','面包']],
   ]) {
     const { raw, settings } = fixture();
     settings.factory.demandPriority = ['museum'];
@@ -216,10 +216,12 @@ function buildingFixture() {
   return { raw, settings, buildingConfig, targets };
 }
 
-await test('建筑备料遵守来源、补料、主开关和普通生产开关', () => {
+await test('建筑缺口无须单独开启，遵守主开关和生产权限', () => {
+  const base = buildingFixture();
+  base.settings.factory.demandPriority = ['resident'];
+  base.settings.building.supply = false;
+  assert.equal(base.targets().length,2);
   for (const disable of [
-    settings => { settings.factory.demandPriority = ['resident']; },
-    settings => { settings.building.supply = false; },
     settings => { settings.building.enabled = false; },
     settings => { settings.loop.world = false; },
     settings => { settings.factory.enabled = false; },

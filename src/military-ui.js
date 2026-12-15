@@ -162,7 +162,16 @@ function militaryPolicy(saved, view, serial) {
     weekRows.push(select);
     week.append(militaryField('周' + '一二三四五六日'[row.day - 1] + ' · ' + row.name, select));
   }
-  form.append(week);
+  const farm = el('select');
+  farm.add(new Option('按常规军备预算', 'off'));
+  farm.add(new Option('最多 4800 个加速器，不用钻石', 'reward'));
+  farm.value = p.farmAccelerators ?? 'off';
+  const dailySpeed = militaryInput('number', p.dailyAcceleratorLimit ?? 0);
+  const dailyRuby = militaryInput('number', p.dailyDiamondLimit ?? 0);
+  form.append(week, militaryField('每天最多使用加速器（个）', dailySpeed),
+    militaryField('每天最多使用钻石（与其他任务共享全局上限）', dailyRuby),
+    militaryField('种田日专用策略', farm),
+    el('p', 'dim', '长期预算为 0 时仅用当期授权或种田日专用额度。同时设置时取较低上限。仅领末档会逐批补到第五档，达标后停止。'));
   const floor = el('details'),
     keep = militaryInput('number', r.keepAccelerators),
     ruby = militaryInput('number', r.diamondThreshold);
@@ -192,9 +201,10 @@ function militaryPolicy(saved, view, serial) {
       target.value = 'weekly';
     const budget =
       p.budgetSettle === view.settleTime && p.budgetSubject === view.subjectId && p.budgetDay === view.dayStamp;
-    accelerators = militaryInput('number', budget ? p.acceleratorLimit : 0);
-    diamonds = militaryInput('number', budget ? p.diamondLimit : 0);
+    accelerators = militaryInput('number', budget ? p.acceleratorLimit : null);
+    diamonds = militaryInput('number', budget ? p.diamondLimit : null);
     today.append(
+      el('p', 'dim', '本期预算全部留空时只用长期策略，填写 0 可本期停用对应资源。'),
       militaryField('今日目标', target),
       militaryField('本期最多使用加速器（个）', accelerators),
       militaryField('本期最多使用钻石', diamonds)
@@ -216,7 +226,9 @@ function militaryPolicy(saved, view, serial) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (serial !== militarySerial || militaryOwner !== current || !form.reportValidity()) return;
-    const military = { enabled: active.checked };
+    const military = { enabled: active.checked, farmAccelerators: farm.value,
+      dailyAcceleratorLimit: Number(dailySpeed.value), dailyDiamondLimit: Number(dailyRuby.value) };
+    const custom = target && (accelerators.value !== '' || diamonds.value !== '' || caps.some(([, i]) => i.value !== ''));
     weekRows.forEach((s, i) => (military['day' + (i + 1)] = s.value));
     if (target)
       Object.assign(military, {
@@ -224,11 +236,11 @@ function militaryPolicy(saved, view, serial) {
         overrideSubject: target.value === 'weekly' ? 0 : view.subjectId,
         overrideGoal: target.value === 'weekly' ? 'reward' : target.value,
         overrideDay: target.value === 'weekly' ? 0 : view.dayStamp,
-        budgetDay: view.dayStamp,
-        budgetSettle: view.settleTime,
-        budgetSubject: view.subjectId,
-        acceleratorLimit: Number(accelerators.value),
-        diamondLimit: Number(diamonds.value),
+        budgetDay: custom ? view.dayStamp : 0,
+        budgetSettle: custom ? view.settleTime : 0,
+        budgetSubject: custom ? view.subjectId : 0,
+        acceleratorLimit: accelerators.value === '' ? (view.farm ? 4800 : military.dailyAcceleratorLimit) : Number(accelerators.value),
+        diamondLimit: diamonds.value === '' ? military.dailyDiamondLimit : Number(diamonds.value),
         materialLimits: Object.fromEntries(
           caps.filter(([, i]) => i.value !== '').map(([id, i]) => [id, Number(i.value)])
         )

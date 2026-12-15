@@ -1,4 +1,5 @@
-import { militaryHold } from './military-reservations.mjs';
+import { militaryHold, withReviewedMilitaryStep } from './military-reservations.mjs';
+import { goalRemaining } from './daily-goals.mjs';
 import { displayMaterial } from './config.mjs';
 import { readOrderReservedStock, beginOrderMaterialSpend, cancelOrderMaterialSpend, confirmOrderMaterialOperation, refreshOrderMaterialSpends } from './order-reservations.mjs';
 import { toNumber } from './client.mjs';
@@ -131,17 +132,38 @@ export async function readGuildOrderView(client, protocol, config, { player, ena
   return { ...view, state: 'ready', canFinish: true };
 }
 
+// 只在军备接管普通募兵时使用，1012 是联盟城市募兵，和居民交单各自计数。
+export async function dailyRecruitGoal(client, protocol, enabled) {
+  if (!protocol?.DailyTaskInfoRequest || !protocol.DailyTaskInfoResponse) return null;
+  const daily = await request(client, protocol, 'DailyTaskInfoRequest', enabled);
+  const remaining = goalRemaining(daily, 1012);
+  const reset = daily?.dailyResetTime;
+  if (remaining == null || !Number.isSafeInteger(reset) || reset !== (dayOf(now(client)) + 1) * 86400 - 28800) return null;
+  const task = daily.dailyTask.find(row => row.id === 1012);
+  return { remaining, progress:task.progress, target:task.targetProgress, reset };
+}
+
 export async function serviceGuildOrders(client, protocol, config, { player, enabled = () => false, report = () => {}, scheduler, ledger, dailyLimit = 0 } = {}) {
   const finish = entry => { const result = { key, label, ...entry }; report(result); return result; };
   const skip = reason => finish({ skipped: true, reason });
   const delay = seconds => scheduler?.defer(key, scheduler.now() + seconds);
   if (!enabled()) return skip('已暂停');
-  if (militaryHold(client, 'FinishGuildOrderRequest')) return skip('联盟订单已交由军备周计划执行');
+  const military = militaryHold(client, 'FinishGuildOrderRequest');
   if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 0) return skip('联盟募兵每日上限无效');
   if (scheduler && !scheduler.due(key)) return skip('等待下次检查');
   if (busy.has(client)) return skip('正在核对联盟订单');
   busy.add(client);
   try {
+    let goal;
+    if (military) {
+      if (!ledger || Object.values(ledger.keyRecords()).some(record => !record.confirmed &&
+        record.details?.request === 'FinishGuildOrderRequest' && record.details.playerId === idText(player.playerId)))
+        return skip('军备募兵记录待确认，暂不提交');
+      goal = await dailyRecruitGoal(client, protocol, enabled);
+      if (!goal) return skip('每日募兵进度或日期未确认，保留军备额度');
+      if (!goal.remaining) return skip('每日募兵已完成，额外募兵交给军备');
+      dailyLimit = Math.min(dailyLimit || Infinity, goal.target);
+    }
     await refreshOrderMaterialSpends(client,player,{enabled});
     const initial = await readGuildOrderView(client, protocol, config, { player, enabled });
     if (ledger && initial.accountKey) {
@@ -173,6 +195,11 @@ export async function serviceGuildOrders(client, protocol, config, { player, ena
     if (!current.canFinish) { delay(180); return skip(current.reason); }
     if (initial.identity !== current.identity || initial.orderKey !== current.orderKey || initial.doneToday !== current.doneToday
       || initial.cityId !== current.cityId || initial.day !== current.day) return skip('订单、次数或联盟城市已变化，下一轮重新核对');
+    if (goal) {
+      const latest = await dailyRecruitGoal(client, protocol, enabled);
+      if (!latest?.remaining || latest.progress !== goal.progress || latest.reset !== goal.reset || latest.target !== goal.target)
+        return skip('每日募兵进度或日期已变化，下一轮复查');
+    }
     // The last membership query narrows the read-to-write window after stock IO.
     const guild = (await request(client, protocol, 'GuildInfoRequest', enabled))?.guild;
     if (!enabled() || identity(player) !== current.identity || idText(guild?.guildId) !== idText(player.guildId)) return skip('账号或联盟状态已变化');
@@ -194,7 +221,12 @@ export async function serviceGuildOrders(client, protocol, config, { player, ena
     pending.set(current.accountKey, pendingOrder);
     let reply;
     try {
-      reply = await client.request('FinishGuildOrderRequest', { cityId: current.cityId }, 'FinishGuildOrderResponse');
+      const step = {request:'FinishGuildOrderRequest',body:{cityId:current.cityId}};
+      const send = () => client.request(step.request, step.body, 'FinishGuildOrderResponse', 15000, {
+        beforeSend: () => enabled() && identity(player) === current.identity && dayOf(now(client)) === current.day &&
+          now(client) < current.nextRefreshTime && (!goal || now(client) < goal.reset),
+      });
+      reply = goal ? await withReviewedMilitaryStep(client, step, send) : await send();
     } catch (error) {
       // A concrete rejection or definitely unsent write can retry after fresh
       // reads. A timeout/disconnect with unknown delivery retains the guard.

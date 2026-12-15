@@ -526,6 +526,114 @@ try {
   ]);
   console.log('通过：排队后开启军备会在发送前拦截；免费广告、其他账号、手动单项与关闭后恢复均正确');
 
+  const weekly = fixture();
+  const growing = { level: 1, buildingId: '1农田', farm: { productId: '麦', ripeTime: weekly.now + 600 } };
+  weekly.buildings.splice(0, weekly.buildings.length, growing);
+  Object.assign(weekly.raw, { subjectId: 6, gotDailyRewardIdx: 0 });
+  Object.assign(weekly.settings.military, { overrideSubject: 6, overrideGoal: 'reward',
+    budgetDay: 1, budgetSettle: 123, budgetSubject: 7, acceleratorLimit: 5000, diamondLimit: 3000 });
+  weekly.mine.score = 89;
+  weekly.client.sendWatch = async (name, body) => {
+    assert.equal(name, 'FarmSpeedUpRequest');
+    assert.equal(body.param.type, 2);
+    const count = body.param.useNum;
+    weekly.bag.加速器 -= count;
+    growing.farm.ripeTime -= count * 60;
+    weekly.mine.score += count * 5;
+    weekly.writes.push(count);
+  };
+  const weeklyRead = weekly.client.request;
+  weekly.client.request = async (name, ...args) => {
+    const response = await weeklyRead(name, ...args);
+    if (name === 'GetDailyRewardRequest') weekly.raw.gotDailyRewardIdx = [100,500,1000,1500,2000].filter(n=>weekly.mine.score>=n).length;
+    return response;
+  };
+  const runWeekly = () => runMilitaryRace(weekly.client, { FarmSpeedUpRequest: {} }, config, weekly.ctx);
+  await runWeekly();
+  assert.deepEqual(weekly.writes, []);
+  Object.assign(weekly.settings.military,{ farmAccelerators:'reward', dailyAcceleratorLimit:5000, dailyDiamondLimit:2000 });
+  Object.assign(weekly.settings.resources,{allowDiamonds:true,diamondDailyLimit:2000});
+  weekly.settings.resources.keepAccelerators = 28;
+  await runWeekly();
+  assert.deepEqual(weekly.writes, []);
+  weekly.settings.resources.keepAccelerators = 0;
+  weekly.bag.加速器 = 5000;
+  for (let i=0;i<7 && weekly.raw.gotDailyRewardIdx<5;i++) {
+    await runWeekly();
+    if (growing.farm.ripeTime <= weekly.now) growing.farm.ripeTime = weekly.now + 60000;
+  }
+  await runWeekly();
+  assert.equal(weekly.bag.加速器, 5000 - Math.ceil((2000-89)/5));
+  assert.equal(weekly.raw.gotDailyRewardIdx, 5);
+  assert.equal(weekly.ctx.ledger.snapshot().counters.diamonds, undefined);
+  assert(weekly.writes.filter(n=>typeof n==='number').length >= 2);
+  console.log('通过：种田日过期预算不会复用，跨批次补齐五档，不花钻石，不突破保留量，领第五档后停止');
+
+  // 使用高房间门槛，全日只差 5 分。验证第 4800 个可以用，第 4801 个不能借用常规额度或钻石。
+  for (const used of [4799,4800]) {
+    const cap = fixture();
+    Object.assign(cap.raw, {subjectId:6,gotDailyRewardIdx:4});
+    Object.assign(cap.settings.military,{overrideSubject:6, overrideGoal:'reward',
+      dailyAcceleratorLimit:5000, dailyDiamondLimit:2000, farmAccelerators:'reward'});
+    Object.assign(cap.settings.resources,{allowDiamonds:true,diamondDailyLimit:2000});
+    cap.ctx.ledger.confirm(cap.ctx.ledger.reserve({militaryAccelerators:used}));
+    const high = structuredClone(config);
+    high.tables.CrossRankDailyRwdCfg.data.filter(r=>r.subjectId===6).forEach((r,i)=>r.needScore=[1500,6000,12000,18000,24000][i]);
+    cap.mine.score=23995;
+    const plot={level:1,buildingId:'1农田',farm:{productId:'麦',ripeTime:cap.now+60}};
+    cap.buildings.splice(0,cap.buildings.length,plot);
+    cap.client.sendWatch=async (name,body)=>{
+      assert.equal(name,'FarmSpeedUpRequest');
+      assert.deepEqual(body.param,{type:2,useNum:1});
+      cap.writes.push(name);
+      cap.mine.score+=5;
+      cap.bag.加速器--;
+      plot.farm.ripeTime-=60;
+    };
+    await runMilitaryRace(cap.client,{FarmSpeedUpRequest:{}},high,cap.ctx);
+    assert.deepEqual(cap.writes,used===4799?['FarmSpeedUpRequest','GetDailyRewardRequest']:[]);
+    assert.equal(cap.ctx.ledger.snapshot().counters.militaryAccelerators,4800);
+    assert.equal(cap.ctx.ledger.snapshot().counters.diamonds,undefined);
+  }
+  console.log('通过：种田专用上限严格为 4800 个，禁止借用常规额度或钻石');
+  // 其它军备日复用每日额度。只剩 2 个加速器和 8 颗全局可用钻石时，按实际余额补最后 30 分。
+  const daily = fixture();
+  Object.assign(daily.raw, { subjectId: 2, gotDailyRewardIdx: 4 });
+  Object.assign(daily.settings.military, { overrideSubject: 2, overrideGoal: 'reward',
+    farmAccelerators:'reward', dailyAcceleratorLimit:5000, dailyDiamondLimit:2000 });
+  Object.assign(daily.settings.resources,{allowDiamonds:true,diamondDailyLimit:2000});
+  const ledger = daily.ctx.ledger;
+  ledger.confirm(ledger.reserve({militaryAccelerators:4998,diamonds:1992}));
+  daily.mine.score = 1970;
+  const forging = { level: 1, buildingId: '1装备厂', equipMaking: { makeId: 123, finishTime: daily.now + 360 } };
+  daily.buildings.splice(0,daily.buildings.length,forging);
+  const baseRead = daily.client.request;
+  let rubies = 100;
+  daily.client.request = async (name,...args) => {
+    const reply = await baseRead(name,...args);
+    if(name==='AllResourceRequest')reply.list[1].amount = rubies;
+    return reply;
+  };
+  daily.client.sendWatch = async (name, body) => {
+    assert.equal(name,'SpeedMakeEquipRequest');
+    const item = body.speedUp.type === 2;
+    const minutes = item ? body.speedUp.useNum : Math.ceil((forging.equipMaking.finishTime - daily.now)/60);
+    const n = item ? minutes : minutes * 2;
+    if(item)daily.bag.加速器 -= n;
+    else rubies -= n;
+    daily.mine.score += n*3;
+    forging.equipMaking.finishTime -= minutes*60;
+    daily.writes.push([body.speedUp.type,n]);
+  };
+  const runDaily = () => runMilitaryRace(daily.client, {SpeedMakeEquipRequest:{}},config,daily.ctx);
+  await runDaily(); await runDaily(); await runDaily();
+  assert.deepEqual(daily.writes, [[2,2],[1,8],'GetDailyRewardRequest']);
+  assert.equal(ledger.snapshot().counters.militaryAccelerators,5000);
+  assert.equal(ledger.snapshot().counters.diamonds,2000);
+  assert.equal(ledger.snapshot().counters.militaryDiamonds,8);
+  assert.equal(daily.raw.gotDailyRewardIdx,5);
+  console.log('通过：非种田日跨批次复核加速器和全局钻石已用额度，补到第五档停止');
+
   const farm = fixture(),
     day = farm.settings.military.overrideDay;
   farm.raw.subjectId = 6;

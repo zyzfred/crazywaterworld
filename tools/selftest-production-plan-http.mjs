@@ -227,6 +227,10 @@ try {
       await updateSettings(f, settings => {
         settings.factory.demandPriority = ['resident', 'cargo', 'guildRecruit', 'heroRaid', 'merchant', 'refugee'];
       });
+      const negotiating = await f.api('world/production-plan');
+      assert(!negotiating.orders.some(o=>o.source==='resident'), '协商中的缺料订单不再进入排产');
+      assert(negotiating.notes.some(n=>n.includes('协商换单')));
+      await updateSettings(f, settings => { settings.resident.enabled=false; });
       const residentFirst = await f.api('world/production-plan');
       assert.equal(residentFirst.objective, 'priority-makespan');
       assert.equal(residentFirst.orders[0].source, 'resident');
@@ -253,14 +257,14 @@ try {
       assert.equal(f.state.logins, 1);
     } finally { await f.close(); }
   });
-  await test('真实HTTP建筑备料同时遵守来源选择与补料开关并保护已齐材料', async () => {
+  await test('真实HTTP建筑备料保留未排序任务已齐材料，停用建筑后移除', async () => {
     const f = await fixture();
     try {
       await f.api('connect', {});
       f.state.sends.length = 0;
       f.state.responses.OnWaterRequest.building.push({ buildingId: '1民居', level: 1 });
       await updateSettings(f, settings => { settings.factory.demandPriority = ['building', 'resident']; });
-      assert(!(await f.api('world/production-plan')).orders.some(order => order.source === 'building'));
+      assert((await f.api('world/production-plan')).orders.some(order => order.source === 'building'));
 
       await updateSettings(f, settings => { settings.building.supply = true; });
       const enabled = await f.api('world/production-plan');
@@ -274,6 +278,8 @@ try {
       assert.equal(enabled.upperBound, 0);
 
       await updateSettings(f, settings => { settings.factory.demandPriority = ['resident']; });
+      assert((await f.api('world/production-plan')).orders.some(order => order.source === 'building'));
+      await updateSettings(f, settings => { settings.building.enabled=false; });
       assert(!(await f.api('world/production-plan')).orders.some(order => order.source === 'building'));
       assert.deepEqual(f.state.sends, []);
       assert.equal(f.state.logins, 1);

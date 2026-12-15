@@ -48,13 +48,13 @@ try {
     assert.throws(() => validateSettings(s), error => !!error.fields?.['cityWar.fleetPreferences']);
   });
 
-  await check('中心驻扎在城战关闭时独立执行，选山景城附近等级最高的己城，忙碌舰队等待', async () => {
+  await check('中心驻扎在城战关闭时独立执行，本盟持有山景城时选择山景城，忙碌舰队等待', async () => {
     const f = centerFixture(), s = warForgeSettings(), ledger = usage();
     s.cityWar.enabled = false; s.forge.enabled = false; s.fleetStation.enabled = true;
     f.state.war.startTime -= 7200; f.state.war.endTime -= 7200;
     f.state.fleets[1].state = 3; f.state.fleets[2].state = 4;
     const state = await readFleetStations(f.client, f.protocol, f.config, f.player, { mapLoader: f.mapLoader });
-    assert.deepEqual(state.stations.map(row => [row.id, row.level]), [[101, 15], [102, 10]]);
+    assert.deepEqual(state.stations.map(row => [row.id, row.level]), [[101, 15]]);
     assert.deepEqual(planFleetStations(state, s, ledger, f.client).actions.map(row => [row.buildingId, row.cityId]), [[one, 101]]);
     f.client.sendWatch = async (name, body) => {
       f.client.writes.push({ name, body });
@@ -68,6 +68,35 @@ try {
     await runFleetStations(f.client, f.protocol, f.config, f.player, options);
     assert.deepEqual(f.client.writes, [{ name: 'MoveFleetsToCityRequest', body: { buildingId: [one], cityId: 101 } }]);
     assert.deepEqual(ledger.keyRecords(), {});
+  });
+
+  await check('中心驻扎只看距山景城的距离，跨圈找最近己城，同距待命，新的近城可以替换高级远城', async () => {
+    const f = centerFixture(), s = warForgeSettings(), ledger = usage();
+    s.fleetStation.enabled = true;
+    f.state.war.startTime -= 7200; f.state.war.endTime -= 7200;
+    f.state.cities.find(c => c.id === 101).guildIdx = 8;
+    f.state.cities.find(c => c.id === 103).guildIdx = 7;
+    f.config.tables['1_CityCfg'].data.push({ id: 104, name: '远处高级城', level: 14 });
+    f.map.cityInfo[104] = { gridIdx: 58 };
+    const city = { id: 104, guildIdx: 7 };
+    f.state.cities.push(city);
+    const plan = async () => planFleetStations(
+      await readFleetStations(f.client, f.protocol, f.config, f.player, { mapLoader: f.mapLoader }), s, ledger, f.client);
+    f.state.fleets[0].cityId = 104;
+    f.state.fleets[1].cityId = 103;
+    const first = await plan();
+    assert.equal(first.actions.find(a => a.buildingId === one).cityId, 102);
+    assert(!first.actions.some(a => a.buildingId === two));
+    f.state.cities.find(c => c.id === 102).battlePoints = fight(7, 8);
+    assert.equal((await plan()).actions.find(a => a.buildingId === one).cityId, 103);
+    f.state.cities.find(c => c.id === 103).guildIdx = 8;
+    f.state.fleets[0].cityId = 1;
+    assert.equal((await plan()).actions.find(a => a.buildingId === one).cityId, 104);
+    f.state.cities.find(c => c.id === 101).guildIdx = 7;
+    f.config.tables['1_CityCfg'].data.find(c => c.id === 101).level = 1;
+    assert.equal((await plan()).actions.find(a => a.buildingId === one).cityId, 101);
+    f.config.tables['1_CityCfg'].data.find(c => c.id === 101).name = '其他城市';
+    assert.match((await plan()).notes.join(''), /缺少山景城/);
   });
 
   await check('中心驻点可直接按城战出征，游戏原生委任关闭时无需等待已用次数', async () => {

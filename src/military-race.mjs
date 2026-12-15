@@ -26,14 +26,21 @@ const goalPolicy = (s) =>
     s.resident,
     s.factory.disabledTypes
   ]);
+const dailyCounter = id => id === '加速器' ? 'militaryAccelerators' : id === 'RUBY' ? 'militaryDiamonds' : null;
 const authorized = (p, state) =>
   p.budgetSettle === state.settleTime && p.budgetSubject === state.subjectId && p.budgetDay === state.dayStamp;
 
 function allowance(settings, state, id) {
   const p = settings.military,
     current = authorized(p, state);
-  if (id === '加速器') return current ? p.acceleratorLimit : 0;
-  if (id === 'RUBY') return current && settings.resources.allowDiamonds ? p.diamondLimit : 0;
+  // 当期授权可单独使用或收紧长期预算，过期后恢复长期预算。种田专用策略禁用钻石。
+  const limit = (daily, period) => current ? Math.min(daily || Infinity, period) : daily ?? 0;
+  if (id === '加速器') {
+    const daily = state.farm ? Math.min(4800, p.dailyAcceleratorLimit || 4800) : p.dailyAcceleratorLimit;
+    return limit(daily, p.acceleratorLimit);
+  }
+  if (id === 'RUBY') return !state.farm && settings.resources.allowDiamonds
+    ? limit(p.dailyDiamondLimit, p.diamondLimit) : 0;
   return current ? p.materialLimits[id] : undefined;
 }
 
@@ -129,7 +136,8 @@ async function survey(client, protocol, config, ctx, preview = false) {
       const dayLeft = id === 'RUBY' ? settings.resources.diamondDailyLimit - (data.usage.diamonds ?? 0) : Infinity;
       data.stock.set(
         id,
-        Math.max(0, Math.min(free, dayLeft, (limit ?? Infinity) - (data.usage[counter(state, id)] ?? 0)))
+        Math.max(0, Math.min(free, dayLeft, (limit ?? Infinity) -
+          Math.max(data.usage[counter(state, id)] ?? 0, data.usage[dailyCounter(id)] ?? 0)))
       );
     }
     data.buildings = await water(client);
@@ -151,6 +159,12 @@ async function survey(client, protocol, config, ctx, preview = false) {
     }
     if (uses('订单功勋') && exactAutomationId(player.guildId)) {
       data.guild = await readGuildOrderView(client, protocol, config, { player, enabled: ctx.enabled });
+      if (Object.values(data.records).some(r => r.details?.kind === 'allianceRecruit' &&
+        r.details.roleKey === data.guild.roleKey && (!r.confirmed ||
+          r.details.day === data.guild.day && r.details.doneToday >= data.guild.doneToday))) {
+        data.guild.canFinish = false;
+        data.guild.reason = '上一笔日常募兵待核对';
+      }
       if (data.guild.reason) data.notes.push(data.guild.reason);
     }
     if (uses('居民订单')) {
@@ -164,6 +178,7 @@ async function survey(client, protocol, config, ctx, preview = false) {
         config,
         settings,
         usage: { counters: data.usage },
+        forMilitary: true,
         enabled: (k) => k === 'finishOrder'
       });
       data.resident = {
@@ -189,6 +204,8 @@ async function survey(client, protocol, config, ctx, preview = false) {
         .filter((chain) => chain.length)
     : [];
   const plan = militaryPlan(state, chains, data.stock);
+  if (state.farm) data.notes.push('种田日最多 4800 个加速器，不用钻石。本次可用 ' + (data.stock.get('加速器') ?? 0) + ' 个。');
+  if (plan.chosen?.batch) data.notes.push('当前批次不能一次补齐五档，将按实际积分逐批补至末档。');
   if (ctx.enabled && !ctx.enabled()) throw Error('军备读取期间账号或设置已变化');
   return { raw, state, data, plan, pending, chains, estimateOnly };
 }
@@ -366,6 +383,8 @@ export async function runMilitaryRace(client, protocol, config, ctx) {
   const raw = await read(client, 'CrossRankInfo');
   const initial = militaryState(config, raw, ctx.player, clock(client), settings);
   if (!initial.open || initial.target === 'skip') return;
+  const summary = s => s.theme + ' · 本人 ' + (s.score ?? '待同步') + ' 分 · 首档 ' + (s.first ?? '待同步') +
+    ' 分 · 末档 ' + (s.final ?? '待同步') + ' 分 · 已领 ' + (s.got ?? '?') + '/5 档';
   const alive = () =>
     active() && dayOf(clock(client)) === dayOf(initial.checkedAt) && clock(client) < initial.settleTime;
   await militaryRewards(client, config, {
@@ -377,8 +396,10 @@ export async function runMilitaryRace(client, protocol, config, ctx) {
   if (
     !alive() ||
     (initial.claimed && (initial.target === 'reward' || (initial.rank && initial.rank <= Number(initial.target))))
-  )
+  ) {
+    if (alive()) ctx.report({ skipped: true, label: '军备追分', reason: summary(initial) + '，已达目标' });
     return;
+  }
   const { state, data, plan, pending } = await survey(client, protocol, config, { ...ctx, enabled: alive });
   if (!alive() || state.subjectId !== initial.subjectId || state.settleTime !== initial.settleTime) return;
   if (pending) {
@@ -397,7 +418,18 @@ export async function runMilitaryRace(client, protocol, config, ctx) {
       ctx.ledger.releaseCompletedKey(key);
   }
   const step = firstStep(plan.chosen);
-  if (!step || !alive()) return;
+  if (!alive()) return;
+  if (!step) {
+    const budget = state.rules.some(r => r.accessId.endsWith('加速'))
+      ? ' · 可用加速器 ' + (data.stock.get('加速器') ?? 0) + ' 个 · 可用钻石 ' + (data.stock.get('RUBY') ?? 0) : '';
+    ctx.report({ skipped: true, label: '军备追分', reason: summary(state) + budget +
+      (plan.chosen || state.nextScore <= state.score ? '，等待核对领奖' : '，当前库存、预算或队列无法达标') });
+    return;
+  }
+  if (step.costs.some(c => dailyCounter(c.id))) {
+    const cost = step.costs[0];
+    step.label += ' · ' + cost.id + ' ×' + cost.num + ' · 原积分 ' + state.score + ' · 预计增加 ' + step.points;
+  }
   const before = data.facts.get(step.key);
   if (!natural(before)) return;
   const record = {
@@ -429,6 +461,11 @@ export async function runMilitaryRace(client, protocol, config, ctx) {
     counters[name] = c.num;
     const limit = allowance(settings, state, c.id);
     if (limit != null) limits[name] = limit;
+    const daily = dailyCounter(c.id);
+    if (daily) {
+      counters[daily] = c.num;
+      limits[daily] = limit;
+    }
   }
   if (step.request === 'FillCargoShipRequest') counters.cargoLoads = 1;
   if (step.request === 'MakeEquipRequest') {
@@ -472,6 +509,7 @@ export async function runMilitaryRace(client, protocol, config, ctx) {
         config,
         settings,
         usage: { counters: data.usage },
+        forMilitary: true,
         enabled: (k) => k === 'finishOrder'
       });
       if (!fresh.actions.some((a) => a.orderKey === step.orderKey)) return;
@@ -499,6 +537,7 @@ export async function runMilitaryRace(client, protocol, config, ctx) {
       !live.ready ||
       live.subjectId !== state.subjectId ||
       live.settleTime !== state.settleTime ||
+      live.nextScore !== state.nextScore || live.first !== state.first || live.final !== state.final || live.farm !== state.farm ||
       live.score !== state.score ||
       live.got !== state.got ||
       JSON.stringify(live.thresholds) !== JSON.stringify(state.thresholds)

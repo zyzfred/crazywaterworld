@@ -206,7 +206,7 @@ export async function testMuseum() {
   const noCost = mock({ stages: [stage(1, { expedition: expedition({ cost: { asset: [] } }) })] });
   await noCost.run(); assert.equal(noCost.writes.length, 0);
   const changed = mock({ before(name, client) { if (name === 'AllHeroRequest') client.data.heroes.forEach(h => { h.star = 0; h.exclusive.star = 0; }); } });
-  await changed.run(); assert.equal(changed.writes.length, 0);
+  await changed.run(); assert.equal(count(changed, 'MuseumStartExplore'), 1, '缺少评分推荐英雄时，仍可按空闲人数出发');
   const occupiedLate = mock({ stages: [stage(1), stage(2)], before(name, client) {
     if (name === 'AllHeroRequest') client.data.stages[1].expedition = expedition({ heroIds: ['h1', 'h2'], startTime: clock, endTime: clock + 1000 });
   } });

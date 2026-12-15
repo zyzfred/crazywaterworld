@@ -32,7 +32,8 @@ export const DEFAULT_SETTINGS = {
   login: { autoReconnect: false, intervalSeconds: 900, jitterSeconds: 0, quietHours: true, quietStart: '02:00', quietEnd: '07:00', quietIntervalSeconds: 60, maxRetries: 5 },
   schedule: taskSettings(),
   dailyMode: { enabled: true, battle: true, pirate: true, radar: true, mutual: true, shop: true,
-    preferredPrice: 50, adShop: true, museum: true },
+    preferredPrice: 50, adShop: true, museum: true,
+    heroAdRecruit: true, antiqueAdRecruit: true, trialAdSweep: true, afkAd: true },
   eventActions: { compassThreshold: 10, compassDrawCount: 10 },
   activityAutomation: activityAutomationDefaults,
   weekOrder: { enabled: true, allowDiamonds: false },
@@ -66,6 +67,7 @@ export const DEFAULT_SETTINGS = {
   trials: { paid: false, ads: false, raidIds: ['1','2','3'], paidPerRaidLimit: 1, dailyDiamondBudget: 450, maxSingleCost: 50 },
   fleetDispatch: { priority: ['cityWar','pirateHunt','worldBoss','follow','treasure','radar','silicon'] },
   fleetStation: { enabled: false },
+  worldFields: { enabled: false, priority: ['工厂', '农田', '油桶'], petrolReserve: 0 },
   worldBoss: { enabled: false, fleetIds: [], minDurabilityPercent: 80, petrolReserve: 0, usePreset: false, presetStart: '21:00', presetEnd: '21:30', preset: null },
   radar: { runEnabled:true, enabled:false, fleetIds:[], types:['pirate','collect','refugee','spy','fixed'], allowMaterials:false, minDurabilityPercent:80, petrolReserve:1000, dailyPetrolLimit:10000, checkEverySeconds:30 },
   pirateSweep: { type: '1' },
@@ -99,6 +101,8 @@ const constraints = {
   'military.overrideSettle': int(4294967295), 'military.overrideSubject': int(),
   'military.overrideDay': int(), 'military.budgetDay': int(),
   'military.budgetSettle': int(4294967295), 'military.budgetSubject': int(),
+  'military.farmAccelerators': { kind: 'choice', values: ['off', 'reward'] },
+  'military.dailyAcceleratorLimit': int(), 'military.dailyDiamondLimit': int(),
   'military.acceleratorLimit': int(), 'military.diamondLimit': int(), 'military.materialLimits': { kind: 'materialLimits' },
   ...Object.fromEntries([0, 1, 2].flatMap(index => Object.entries(SILICON_FLEET_NUMBERS).map(([key, rule]) => ['silicon.fleets.' + index + '.' + key, rule]))),
   'login.intervalSeconds': int(86400, 1), 'login.jitterSeconds': int(86400),
@@ -116,6 +120,8 @@ const constraints = {
   'merchant.upgradeMinReturnPercent': int(10000, 100), 'merchant.upgradeMaxLevel': int(5, 1), 'merchant.upgradeDailyDiamondLimit': int(100000),
   'ads.waitSeconds':int(120,5),
   'fleetDispatch.priority': {...strings(7),values:['cityWar','pirateHunt','worldBoss','follow','treasure','radar','silicon']},
+  'worldFields.priority': { ...strings(3), values: DEFAULT_SETTINGS.worldFields.priority },
+  'worldFields.petrolReserve': int(),
   'worldBoss.presetStart': { kind: 'time' }, 'worldBoss.presetEnd': { kind: 'time' }, 'worldBoss.preset': { kind: 'bossPreset' },
   'worldBoss.fleetIds': strings(10), 'worldBoss.minDurabilityPercent': int(100), 'worldBoss.petrolReserve': int(),
   'events.otherOption': int(2,1), 'radar.fleetIds': strings(10), 'radar.types': {...strings(5),values:['pirate','collect','refugee','spy','fixed']},
@@ -231,6 +237,7 @@ export function nativeTaskValues(settings, current) {
 }
 
 export function hasExtraWork(settings) {
+  if (settings?.worldFields?.enabled || settings?.fleetStation?.enabled) return true;
   if (settings?.dailyMode?.enabled && settings.loop.dailies && settings.dailies.enabled) return true;
   if (settings?.military?.enabled && settings.loop?.dailies && settings.dailies?.enabled) return true;
   if (settings?.alliance?.enabled || settings?.heroRaid?.enabled || settings?.silicon?.enabled || settings?.homeland?.enabled) return true;
@@ -322,6 +329,7 @@ export function validateSettings(input, { partial = false, catalog = null } = {}
   if (output.antique.star && !output.antique.starQualities.length) errors['antique.starQualities'] = '请选择自动升星的藏品品质';
   if (output.antique.suit && !output.antique.suitQualities.length) errors['antique.suitQualities'] = '请选择自动升级的藏品套装品质';
   if (['cityWar','pirateHunt','treasure','radar'].some(k=>!output.fleetDispatch.priority.includes(k))) errors['fleetDispatch.priority']='请保留全部任务，只调整顺序';
+  if (output.worldFields.priority.length !== 3) errors['worldFields.priority'] = '请保留工厂、农田和油桶三项，只调整顺序';
   for(const key of ['worldBoss','follow','silicon'])if(!output.fleetDispatch.priority.includes(key))output.fleetDispatch.priority.push(key);
   if (output.silicon.windows.some(value => !/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(value))) errors['silicon.windows'] = '时段格式为 HH:mm-HH:mm，每行一个；支持跨午夜';
   if (output.pirateHunt.fleetIds.some(value=>! /^[1-9]\d*远征船$/.test(value))) errors['pirateHunt.fleetIds']='请选择有效的海盗首杀舰队';
@@ -465,7 +473,7 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
   }
   if (source === 'stored') return input;
 
-  const addedGroups = ['dailyMode', 'military', 'login', 'treasure', 'cityWar', 'fleetStation', 'forge', 'antique', 'trials', 'pirateHunt',
+  const addedGroups = ['dailyMode', 'military', 'login', 'treasure', 'cityWar', 'fleetStation', 'worldFields', 'forge', 'antique', 'trials', 'pirateHunt',
     'radar', 'worldBoss', 'pirateSweep', 'eventActions', 'activityAutomation', 'merchant', 'weekOrder', 'ads', 'arena', 'league', ...Object.keys(EXTENDED_DEFAULTS)];
   for (const group of addedGroups) {
     if (!Object.hasOwn(input, group)) input[group] = copy(DEFAULT_SETTINGS[group]);
@@ -474,6 +482,7 @@ export function migrateSettingsVersion(settings, version, { source = 'import' } 
     if (plain(input[group])) input[group] = { ...copy(DEFAULT_SETTINGS[group]), ...input[group] };
   }
   const addedFields = {
+    military: ['farmAccelerators', 'dailyAcceleratorLimit', 'dailyDiamondLimit'],
     treasure: ['onlyTenThousand', 'refreshWindowEnabled', 'refreshWindowStart', 'refreshWindowEnd', 'avoidPlayerIds', 'participationMode', 'repeatAttack', 'autoRepair',
       'maxRepairCost', 'dailyRepairPetrolLimit', 'personalProgressLimit', 'fallbackEnabled', 'fallbackAfter',
       'fallbackTargetRewards', 'fallbackQualities', 'fallbackMediumRewardPriority', 'fallbackSmallRewardPriority'],

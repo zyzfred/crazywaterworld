@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createUsageLedger } from '../src/automation-settings.mjs';
+import { withAutomaticTasks, assertMilitarySpendAllowed } from '../src/military-reservations.mjs';
 import { readGuildOrderView, serviceGuildOrders } from '../src/guild-orders.mjs';
 import { beginOrderMaterialSpend, cancelOrderMaterialSpend, pendingOrderMaterialSpends } from '../src/order-reservations.mjs';
 
@@ -10,7 +15,7 @@ const config = { tables: {
     { season: 2, playerLevel: 25, maxNum: -1 }] },
   GuildOrderCfg: { data: [{ itemId: 'WHEAT' }] },
 }, materialName: id => ({ WHEAT: '小麦', MERIT: '功勋' })[id] || id };
-const names = ['GuildInfo', 'GuildOrder', 'GuildCityInfo', 'CounterInfo', 'OnWater', 'AllItem', 'WeekInfo', 'WeekOrderInfo', 'CargoShips', 'FinishGuildOrder'];
+const names = ['DailyTaskInfo','GuildInfo', 'GuildOrder', 'GuildCityInfo', 'CounterInfo', 'OnWater', 'AllItem', 'WeekInfo', 'WeekOrderInfo', 'CargoShips', 'FinishGuildOrder'];
 const protocol = Object.fromEntries(names.flatMap(name => [[name + 'Request', true], [name + 'Response', true]]));
 const asset = n => ({ id: 'WHEAT', type: 0, num: n });
 let serial = 10;
@@ -31,6 +36,7 @@ function fixture() {
   const calls = [], reports = [];
   let hook = () => {};
   const client = { promptNames: { 95: 'NO_GUILD' }, async request(name, body, response) {
+    assertMilitarySpendAllowed(this,name,body);
     calls.push({ name, body });
     assert.equal(response, name.replace(/Request$/, 'Response'));
     await hook(name, body);
@@ -52,6 +58,29 @@ function fixture() {
 }
 
 export async function testGuildOrders() {
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'guild-order-daily-'));
+  try {
+    for (const mode of ['daily','complete','manual','cap','unknown','expired','pending','mismatch']) {
+      const f=fixture();
+      const ledger=createUsageLedger('guild'+mode,{file:path.join(folder,mode+'.json')});
+      const goal={id:1012,progress:mode==='complete'?2:0,targetProgress:2,rewardClaimed:false};
+      f.bodies.DailyTaskInfoRequest={dailyResetTime:mode==='expired'?stamp-1:(Math.floor((stamp+28800)/86400)+1)*86400-28800,
+        dailyTask:mode==='unknown'?[]:[goal]};
+      if(mode==='pending') ledger.reserve({guildRecruit:1},{},{},{uniqueKey:'arms-spend:1',
+        details:{kind:'militarySpend',request:'FinishGuildOrderRequest',playerId:String(f.player.playerId)}});
+      let count=mode==='cap'?1:mode==='mismatch'?2:0;
+      const update=()=>{f.bodies.CounterInfoRequest.counters=[{type:'DAILY_FINISH_GUILD_ORDER',num:count}];};
+      update();
+      f.hook(name=>{
+        if(name==='DailyTaskInfoRequest'&&mode==='manual'&&f.calls.filter(c=>c.name===name).length===2) goal.progress=2;
+        if(name==='FinishGuildOrderRequest'){goal.progress++;count++;update();}
+      });
+      for(let i=0;i<6;i++) await withAutomaticTasks(f.client,()=>({military:{enabled:true}}),
+        ()=>f.run({ledger,dailyLimit:mode==='cap'?1:0}));
+      assert.equal(f.writes().length,mode==='daily'?2:0,mode);
+      if(mode==='daily') assert.equal(ledger.confirmedCounters().guildRecruit,2);
+    }
+  } finally { fs.rmSync(folder,{recursive:true,force:true}); }
   const off = fixture();
   assert((await serviceGuildOrders(off.client, protocol, config, { player: off.player })).skipped);
   assert.equal(off.calls.length, 0, 'automatic order submission requires an explicit enabled function');

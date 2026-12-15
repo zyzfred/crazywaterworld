@@ -119,7 +119,7 @@ export async function readMutualAid(client, config, player, options) {
     if (received) ready.push(id);
     ownRequests.push({id,itemId:row.reqItemId,ready:received,endTime:row.endTime});
   }
-  return { ...actor, now, day:beijingDay(now*1000), candidates, ready, ownRequests, askIds:[...ids], stock,...counter,
+  return { ...actor, now, day:beijingDay(now*1000), candidates, requests, ready, ownRequests, askIds:[...ids], stock,...counter,
     reason:requests.length ? '符合范围的求助暂时缺少库存材料' : '当前没有符合盟友范围的有效求助' };
 }
 

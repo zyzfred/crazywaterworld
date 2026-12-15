@@ -1,3 +1,4 @@
+import { museumTeams, assignMuseumTeams } from './museum-planner.mjs';
 import { uidText } from './hero-equipment.mjs';
 import { toNumber } from './client.mjs';
 import { describeLogError } from './log-errors.mjs';
@@ -81,27 +82,20 @@ function pickTeam(config, stage, heroes, stages, session) {
   const matches = rows(config, 'MuseumExpeditionConditionCfg').filter(r => r.conditionId === stage.expedition?.conditionId);
   if (matches.length !== 1) throw new Error('缺少服务端指定的探险英雄条件');
   const condition = matches[0];
-  const count = num(condition.heroCount, '探险所需英雄数', 1);
-  const star = num(condition.heroStar, '探险英雄星级');
-  const quality = num(condition.heroQualityIndex, '探险英雄品质');
+  num(condition.heroCount, '探险所需英雄数', 1);
+  num(condition.heroStar, '探险英雄星级');
+  num(condition.heroQualityIndex, '探险英雄品质');
   if (typeof condition.careerLimit !== 'string' || typeof condition.factionLimit !== 'string') throw new Error('探险阵营或职业条件不完整');
-  const occupied = new Set(stages.filter(s => !idle(s)).flatMap(s => s.expedition.heroIds));
-  for (const pending of session.starts.values()) pending.heroIds.forEach(id => occupied.add(id));
+  const busy = [...session.starts.values()].flatMap(start => start.heroIds);
   const ids = new Set();
-  const candidates = [];
-  for (const hero of heroes) {
+  const roster = heroes.map(hero => {
     if (typeof hero?.heroId !== 'string' || !hero.heroId || ids.has(hero.heroId)) throw new Error('英雄名单含重复或缺失编号');
     ids.add(hero.heroId);
-    if (occupied.has(hero.heroId)) continue;
-    const configs = rows(config, 'HeroCfg').filter(row => row.id === hero.heroId);
-    if (configs.length !== 1) continue;
-    const cfg = configs[0];
-    if (num(hero.star, '英雄星级') + num(hero.exclusive?.star ?? 0, '专武星级') < star
-      || num(cfg.qualityIndex, '英雄品质') < quality || (condition.careerLimit && cfg.career !== condition.careerLimit)
-      || (condition.factionLimit && cfg.faction !== condition.factionLimit)) continue;
-    candidates.push({ id: hero.heroId, power: num(hero.power, '英雄战力') });
-  }
-  return candidates.sort((a, b) => b.power - a.power || a.id.localeCompare(b.id)).slice(0, count).map(h => h.id);
+    return { heroId:hero.heroId, star:num(hero.star, '英雄星级') + num(hero.exclusive?.star ?? 0, '专武星级'),
+      power:num(hero.power, '英雄战力') };
+  });
+  const team = museumTeams(stages, roster, config, busy).get(stage.stageId);
+  return team ? assignMuseumTeams([team])?.get(team) ?? [] : [];
 }
 
 function reconcile(session, stages) {
@@ -280,7 +274,7 @@ export async function serviceMuseum(client, protocol, config, {
         const freshHeroes = list((await get('AllHero', {}, 'museumExplore'))?.heroes, '英雄名单');
         const chosen = pickTeam(config, current, freshHeroes, stages, session);
         const condition = rows(config, 'MuseumExpeditionConditionCfg').find(r => r.conditionId === current.expedition?.conditionId);
-        if (chosen.length !== condition.heroCount) { skip('museumExplore', '符合职业、阵营、品质和星级要求的空闲英雄不足'); continue; }
+        if (chosen.length !== condition.heroCount) { skip('museumExplore', '空闲英雄不足或三人队缺少非推荐英雄'); continue; }
         const finalStages = await info('museumExplore');
         const finalStage = finalStages.find(s => s.stageId === current.stageId);
         if (!finalStage || JSON.stringify(finalStage) !== JSON.stringify(current) || finalStages.filter(s => !idle(s)).length >= max

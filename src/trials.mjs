@@ -77,9 +77,10 @@ export async function challengeTrial(client, config, level, raidId, expectedStag
   return raid.title + '第 ' + next.stageLevel + ' 关' + (after.passedStage >= next.stageId ? '已通关' : '未通关');
 }
 
-export async function sweepTrials(client, config, level, enabled, log, scheduler) {
+export async function sweepTrials(client, config, level, enabled, log, scheduler, raidIds = null) {
   const prices = config?.tables.TrialRaidBuySweepCfg?.data ?? [];
   for (const raid of config?.tables.TrialRaidCfg?.data ?? []) {
+    if (raidIds && !raidIds.includes(String(raid.raidId))) continue;
     const key = 'trialSweep:' + raid.raidId;
     if (scheduler && !scheduler.due(key)) continue;
     const stages = config.tables.TrialRaidStageCfg.data.filter(row => row.raidId === raid.raidId);
@@ -89,7 +90,8 @@ export async function sweepTrials(client, config, level, enabled, log, scheduler
       let state = freeSweepState(await readRaid(client, raid.raidId), stages, level, prices);
       while (enabled() && state.left > 0 && (!scheduler || scheduler.now() < midnight)) {
         const next = state.used + 1;
-        await client.sendWatch('TrialRaidBuySweepRequest', { raidId: raid.raidId, useAdvCard: false });
+        await client.sendWatch('TrialRaidBuySweepRequest', { raidId: raid.raidId, useAdvCard: false },
+          { beforeSend: () => enabled() && (!scheduler || scheduler.now() < midnight) });
         state = freeSweepState(await readRaid(client, raid.raidId), stages, level, prices);
         if (state.used < next) throw new Error('服务端未确认扫荡次数，本轮停止');
         log({ title: raid.title + '已免费扫荡', ok: true });

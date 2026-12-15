@@ -39,7 +39,7 @@ function askMaterialAllowed(itemId, config, player, settings) {
 
 export function allianceRecruitDemand(view, settings, usage = {}) {
   const p = settings?.alliance;
-  if (!p?.enabled || !p.recruit || !p.recruitProduction || !view || !valid(view.doneToday) || !valid(view.day) || !view.cityId) return [];
+  if (!p?.enabled || !p.recruit || !view || !valid(view.doneToday) || !valid(view.day) || !view.cityId) return [];
   if (p.recruitDailyLimit > 0 && Math.max(view.doneToday, usage.counters?.guildRecruit ?? 0) >= p.recruitDailyLimit) return [];
   if (view.maxNum !== -1 && (!valid(view.maxNum) || view.doneToday >= view.maxNum)) return [];
   if (!view.requirements?.length || !(view.nextRefreshTime > view.checkedAt)) return [];
@@ -49,7 +49,7 @@ export function allianceRecruitDemand(view, settings, usage = {}) {
 
 export async function readAllianceRecruitDemand(client, protocol, config, player, settings, { enabled = () => true, ledger } = {}) {
   const p = settings?.alliance;
-  if (!p?.enabled || !p.recruit || !p.recruitProduction || !enabled()) return [];
+  if (!p?.enabled || !p.recruit || !enabled()) return [];
   let view;
   try { view = await readGuildOrderView(client, protocol, config, { player, enabled }); }
   catch (error) { if (error.code === 'ORDER_MATERIAL_SPEND_PENDING') return []; throw error; }
@@ -57,6 +57,21 @@ export async function readAllianceRecruitDemand(client, protocol, config, player
   if (ledger && Object.values(ledger.keyRecords()).some(record => record.details?.kind === 'allianceRecruit' && (record.details.accountKey === view.accountKey || record.details.roleKey === roleKey) &&
     (!record.confirmed || record.details.day === view.day && record.details.doneToday >= view.doneToday))) return [];
   return allianceRecruitDemand({ ...view, checkedAt: nowOf(client) }, settings, ledger?.snapshot());
+}
+
+function aidAllowed(row, settings, player, state, ledger) {
+  const p = settings.alliance;
+  return allianceMaterialAllowed(row.itemId, settings, player) &&
+    (!p.memberKeywords?.length || p.memberKeywords.some(word => row.name.toLocaleLowerCase().includes(word.toLocaleLowerCase()))) &&
+    !ledger?.hasKey('guildAidGift:' + state.worldId + ':' + state.playerId + ':' + row.id);
+}
+
+export async function readAidDemand(client, config, player, settings, ledger) {
+  const p = settings.alliance;
+  if (!p?.enabled || !p.mutual || !p.autoHelp || (ledger?.snapshot().counters.guildAidGifts ?? 0) >= p.helpDailyLimit) return [];
+  const state = await readMutualAid(client, config, player, { target: 1, mode: 'all', memberIds: [], askEnabled: false });
+  const next = state.requests.find(row => row.endTime > nowOf(client) && aidAllowed(row, settings, player, state, ledger));
+  return next ? [{source:'guildAid', requirements:[{id:next.itemId, num:p.stockReserve + 1}]}] : [];
 }
 
 async function aidState(client, protocol, config, player, enabled) {
@@ -189,9 +204,8 @@ export async function runMutual(client, protocol, config, player, { getSettings,
   // modes, including late-night top-up, retain material and nickname filters.
   state = await aidState(client, protocol, config, player, current);
   p = getSettings().alliance;
-  const chosen = state.candidates.find(row => allianceMaterialAllowed(row.itemId, getSettings(), player) &&
-    (!p.memberKeywords?.length || p.memberKeywords.some(word => row.name.toLocaleLowerCase().includes(word.toLocaleLowerCase()))) &&
-    (state.available.get(row.itemId) ?? 0) - p.stockReserve >= 1 && !ledger.hasKey('guildAidGift:' + state.worldId + ':' + state.playerId + ':' + row.id));
+  const chosen = state.candidates.find(row => aidAllowed(row, getSettings(), player, state, ledger) &&
+    (state.available.get(row.itemId) ?? 0) - p.stockReserve >= 1);
   if (!chosen) return report({ key: 'allianceHelp', label: '联盟自动帮助', skipped: true, reason: '没有符合材料、昵称、库存保留和订单预留的求助' });
   if (!current() || !p.autoHelp || chosen.endTime <= nowOf(client)) return;
   const key = 'guildAidGift:' + state.worldId + ':' + state.playerId + ':' + chosen.id;

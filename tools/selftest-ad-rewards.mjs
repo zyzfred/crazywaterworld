@@ -256,9 +256,10 @@ await test('挂机收益：超过窗口不发送，有权益时无需等待', as
   assert.deepEqual(f.state.writes, []);
   assert.match(c.log[0].reason, /60 秒/);
   const g = server(), d = context(g, { keys: ['afkAd'], privileged: true, opted: false });
+  // 直接断言未读取等待配置，避免把磁盘写入耗时误判成广告等待。
+  Object.defineProperty(d.settings.ads, 'waitSeconds', { get() { assert.fail('免广告权益不能进入等待流程'); } });
   await claimAfkAd(g.client, config, d.ctx);
   assert.deepEqual(g.names(), ['WatchAdvRequest', 'DrawAfkRewardRequest']);
-  assert(g.state.writes[1].at - g.state.writes[0].at < WAIT_MS);
 });
 
 await test('工厂加速：选真实队列中剩余最长项，排除未开工、将完工和禁用工厂', async () => {
@@ -351,7 +352,8 @@ await test('结果未知：保留记录不重发，次数增加后解除；前�
   assert.match(c.log.at(-1).reason, /待核对/);
   f.state.adv.set(1, 1);
   await claimAfkAd(f.client, config, c.ctx);
-  assert.equal(c.log.at(-1).reason, '今日广告次数已用完');
+  assert.equal(c.log.at(-1).reason, '今日广告次数已用完 1/1');
+  assert.equal(c.ledger.snapshot().uncertain, 0, '最后一次次数到账也应结清未知记录');
   const g = server(), d = context(g, { keys: ['afkAd'] });
   const yesterday = Math.floor((nowS() + 28800) / 86400) - 1;
   d.ledger.reserve({}, {}, {}, { uniqueKey: 'ad-effect:' + yesterday + ':1:0', details: { kind: 'adEffect', effectId: 1, day: yesterday, used: 0 } });

@@ -1,11 +1,11 @@
 // 试炼钻石/广告扫荡：发送前复查费用与权益，无权益时申请后等待。
 import { exactAutomationId } from './automation-policy.mjs';
-import { adWaitMs, takeAdSlot, prepareAd, coolAd, isAdNotFinished, AD_PACED_REASON, AD_NOT_FINISHED_REASON, AD_PAUSED_REASON } from './ad-shop.mjs';
+import { adAccess, takeAdSlot, prepareAd, coolAd, isAdNotFinished, AD_PACED_REASON, AD_NOT_FINISHED_REASON, AD_PAUSED_REASON } from './ad-shop.mjs';
 const rows = (config, key) => config?.tables?.[key]?.data ?? [];
 const valid = n => Number.isSafeInteger(n) && n >= 0;
 const nowOf = client => Math.floor((Date.now() + (client.serverClockOffsetMs || 0)) / 1000);
 const dayOf = now => Math.floor((now + 28800) / 86400);
-const effectIds = { 1: 4, 2: 3, 3: 5 };
+export const trialAdEffects = { 1: 4, 2: 3, 3: 5 };
 const active = new WeakSet();
 function quantity(value) {
   if (valid(value)) return value;
@@ -13,23 +13,6 @@ function quantity(value) {
   if (typeof value === 'string' && /^\d+$/.test(value)) n = BigInt(value);
   else if (Number.isInteger(value?.low) && Number.isInteger(value?.high)) n = (BigInt(value.high) << 32n) + BigInt(value.low >>> 0);
   return n >= 0n && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
-}
-function versionOkay(actual, minimum) {
-  if (!minimum) return true;
-  if (![actual, minimum].every(v => typeof v === 'string' && /^\d+(\.\d+)*$/.test(v))) return false;
-  const a = actual.split('.').map(Number), b = minimum.split('.').map(Number);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-  return true;
-}
-function adChannelReason(config, player, channel) {
-  const supported = { '1400': '14021170', '1422': '14021167' }, id = String(channel?.clientInfo?.channelId ?? '');
-  const app = supported[id];
-  if (!app || String(channel.clientInfo.appId) !== app || channel.language !== 'zh_CN' ||
-    (player.channelId && String(player.channelId) !== id) || (player.appId && String(player.appId) !== app)) return '未确认当前客户端支持国内免广告扫荡';
-  const cfg = rows(config, 'AdvChannelCfg').find(r => String(r.key) === id);
-  if (cfg?.isOpen !== true || !versionOkay(channel.clientInfo.originVersion, cfg.minAppVersion)) return '当前渠道或版本未开放广告功能';
-  const level = rows(config, 'ModuleOpenCfg').find(r => r.moduleId === '广告')?.playerLevel;
-  return Number.isInteger(level) && player.level >= level ? '' : '未满足广告功能开放等级';
 }
 function keyOf(state, mode) { return `trialSweep:${state.worldId}:${state.playerId}:${state.day}:${state.raidId}:${mode}:${mode === 'paid' ? state.buyUsed : state.adUsed}`; }
 function pendingFor(state, records) {
@@ -90,17 +73,15 @@ export async function readTrialSweeps(client, protocol, config, player, settings
       else state.paid.allowed = true;
     } catch (error) { state.paid.reason = error.message; }
     try {
-      const channelReason = adChannelReason(config, player, channel);
-      if (channelReason) throw new Error(channelReason);
-      let skip = vip?.effects?.some(([key,value]) => key === '免广告' && Number(value) > 0);
-      if (!skip) { const charge = await client.request('FirstChargeRequest', {}, 'FirstChargeResponse'); if (!Array.isArray(charge.firstCharge?.record)) throw new Error('免广告权益未确认'); skip = charge.firstCharge.record.length > 0; }
-      state.adWaitMs = skip ? 0 : adWaitMs(settings);
+      const access = await adAccess(client, config.tables, { ...channel, player, settings, dailyReward: true });
+      if (access.reason) throw new Error(access.reason);
+      state.adWaitMs = access.waitMs;
       const water = await client.request('OnWaterRequest', {}, 'OnWaterResponse');
-      const id = effectIds[raidId], entries = water.adv?.filter(r => r.id === id);
+      const id = trialAdEffects[raidId], entries = water.adv?.filter(r => r.id === id);
       const limit = rows(config, 'AdvEffectCfg').find(r => r.id === id)?.dailyLimit;
       if (!entries || entries.length !== 1 || !valid(entries[0].gotTimes) || !valid(limit)) throw new Error('该副本广告扫荡剩余次数未确认');
       state.adUsed = entries[0].gotTimes; state.adLimit = limit; state.adLeft = Math.max(0, limit - state.adUsed); state.effectId = id;
-      if (!state.adLeft) state.ad.reason = '今日该副本广告扫荡次数已用完'; else state.ad.allowed = true;
+      if (!state.adLeft) state.ad.reason = '今日该副本广告扫荡次数已用完 ' + state.adUsed + '/' + state.adLimit; else state.ad.allowed = true;
     } catch (error) { state.ad.reason = error.message; }
     if (pendingFor(state, records)) state.paid.reason = state.ad.reason = '前次试炼扫荡结果待确认，暂停该副本的新增扫荡';
     for (const mode of ['paid','ad']) {
@@ -111,11 +92,11 @@ export async function readTrialSweeps(client, protocol, config, player, settings
   return state;
 }
 
-export async function executeTrialSweep(client, protocol, config, player, raidId, mode, { getSettings, ledger, channel = {}, enabled = () => true, expected = null, manual = false } = {}) {
+export async function executeTrialSweep(client, protocol, config, player, raidId, mode, { getSettings, ledger, channel = {}, enabled = () => true, expected = null, manual = false, daily = false } = {}) {
   if (!['paid','ad'].includes(mode)) throw new Error('请选择钻石或免广告扫荡');
   if (!ledger?.reserve || !getSettings) throw new Error('缺少扫荡预算与确认记录');
   if (active.has(client)) return { skipped: true, reason: '试炼扫荡正在处理' };
-  const permitted = () => enabled() && client.connected && (manual || getSettings()?.trials?.[mode === 'paid' ? 'paid' : 'ads']);
+  const permitted = () => enabled() && client.connected && (manual || (mode === 'ad' && daily && getSettings()?.dailyMode?.trialAdSweep) || getSettings()?.trials?.[mode === 'paid' ? 'paid' : 'ads']);
   if (!permitted()) return { skipped: true, reason: '对应扫荡未开启或账号已暂停' };
   active.add(client);
   const title = (rows(config,'TrialRaidCfg').find(r=>r.raidId===raidId)?.title ?? '试炼') + (mode === 'paid' ? '钻石扫荡' : '免广告扫荡');
@@ -129,13 +110,14 @@ export async function executeTrialSweep(client, protocol, config, player, raidId
         ((d.mode === 'paid' && state.buyUsed >= d.nextCount) || (d.mode === 'ad' && state.adUsed != null && state.adUsed >= d.nextCount))) { ledger.resolveKey(key, true); reconciled = true; }
     }
     if (reconciled) state = await read();
-    if (!state[mode].allowed) return { title, skipped: true, reason: state[mode].reason };
+    if (!state[mode].allowed) return { title, skipped: true, reason: state[mode].reason, exhausted: mode === 'ad' && state.adLeft === 0 };
     const quote = { passedStage: state.passedStage, buyUsed: state.buyUsed, adUsed: state.adUsed, cost: state[mode].cost, day: state.day };
     if (expected && Object.keys(quote).some(k => expected[k] !== quote[k])) throw new Error('试炼进度、费用或次数已变化，请刷新后再扫荡');
     const settings = getSettings(), fresh = await read();
     if (!permitted() || settings !== getSettings() || !fresh[mode].allowed || fresh.worldId !== state.worldId || fresh.playerId !== state.playerId ||
       fresh.passedStage !== state.passedStage || fresh.day !== state.day || fresh.buyUsed !== state.buyUsed || fresh.adUsed !== state.adUsed || fresh[mode].cost !== state[mode].cost) return { title, skipped: true, reason: '发送前扫荡条件已变化，未执行' };
     const paid = mode === 'paid', cost = fresh[mode].cost, counter = 'trialPaid' + raidId;
+    if (!paid && daily && fresh.adWaitMs) return { title, skipped:true, reason:'未确认免广告权益，请在游戏内完成广告' };
     const access = { waitMs: paid ? 0 : fresh.adWaitMs ?? 0 }, adTarget = 'effect:' + fresh.effectId;
     if (!paid && !takeAdSlot(client, access, { manual, target: adTarget })) return { title, skipped:true, reason:AD_PACED_REASON };
     const ticket = ledger.reserve(paid ? { diamonds: cost, trialDiamonds: cost, [counter]: 1 } : {}, paid ? { diamonds: settings.resources.diamondDailyLimit, trialDiamonds: settings.trials.dailyDiamondBudget, [counter]: settings.trials.paidPerRaidLimit } : {}, {},
@@ -151,30 +133,42 @@ export async function executeTrialSweep(client, protocol, config, player, raidId
           return { title, skipped:true, reason:AD_PAUSED_REASON };
         }
       }
-      await client.sendWatch('TrialRaidBuySweepRequest', { raidId, useAdvCard:!paid }, { window:access.waitMs ? 1500 : 600 });
+      const beforeSend = () => permitted() && settings === getSettings() && dayOf(nowOf(client)) === fresh.day &&
+        fresh.worldId === exactAutomationId(player.worldId) && fresh.playerId === exactAutomationId(player.playerId);
+      await client.sendWatch('TrialRaidBuySweepRequest', { raidId, useAdvCard:!paid }, { window:access.waitMs ? 1500 : 600, beforeSend });
       const after = await read();
       const confirmed = after.day === fresh.day && after.worldId === fresh.worldId && after.playerId === fresh.playerId && (paid ? after.buyUsed === fresh.buyUsed+1 : after.adUsed === fresh.adUsed+1);
-      if (confirmed) { ledger.confirm(ticket); return { title, ok:true, cost, note:'服务端已确认扫荡次数增加' }; }
+      if (confirmed) { ledger.confirm(ticket); return { title, ok:true, cost, status:'confirmed', exhausted: !paid && after.adLeft === 0,
+        note:paid ? '服务端已确认扫荡次数增加' : '今日广告 ' + after.adUsed + '/' + after.adLimit }; }
       return { title, ok:false, pending:true, error:'扫荡已发送，次数变化尚未确认；保留额度和记录，不重复提交' };
     } catch (error) {
       if (isAdNotFinished(error)) {
         ledger.cancel(ticket); coolAd(client, adTarget);
         return { title, skipped:true, reason:AD_NOT_FINISHED_REASON };
       }
-      const rejected = error.prompt && ['WatchAdvRequest','TrialRaidBuySweepRequest'].includes(error.request);
+      const rejected = (error.prompt || error.notSent) && ['WatchAdvRequest','TrialRaidBuySweepRequest'].includes(error.request);
       if (rejected) ledger.cancel(ticket);
       return { title, ok:false, pending:!rejected, error:error.message };
     }
   } finally { active.delete(client); }
 }
 
-export async function runExtraTrialSweeps(client, protocol, config, player, { getSettings, ledger, channel, enabled, report } = {}) {
+export async function runExtraTrialSweeps(client, protocol, config, player, { getSettings, ledger, channel, enabled, report, daily = false, scheduler } = {}) {
   for (const mode of ['ad','paid']) {
     if (!enabled(mode)) continue;
     for (const id of getSettings().trials.raidIds) {
       if (!enabled(mode)) break;
-      try { report(await executeTrialSweep(client, protocol, config, player, Number(id), mode, { getSettings, ledger, channel, enabled:()=>enabled(mode) })); }
-      catch (error) { report({ title:'试炼'+(mode==='paid'?'钻石':'免广告')+'扫荡', ok:false, error:error.message }); }
+      const taskKey = mode === 'paid' ? 'trialPaidSweep' : 'trialAdSweep';
+      const slot = taskKey + ':' + id;
+      if (mode === 'ad' && scheduler && !scheduler.due(slot)) continue;
+      try {
+        const entry = await executeTrialSweep(client, protocol, config, player, Number(id), mode, {
+          getSettings, ledger, channel, daily: mode === 'ad' && daily, enabled: () => enabled(mode),
+        });
+        report({ ...entry, taskKey, status: entry.pending ? 'pending' : entry.status });
+        if (scheduler && entry.exhausted) scheduler.defer(slot, scheduler.nextDay());
+      }
+      catch (error) { report({ taskKey, title:'试炼'+(mode==='paid'?'钻石':'免广告')+'扫荡', ok:false, error:error.message }); }
     }
   }
 }

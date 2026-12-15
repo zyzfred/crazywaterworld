@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-config-cache-'));
+const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cw-config-cache-'));
 const home = path.join(directory, 'home');
 const cache = path.join(home, 'AppData/Roaming/Tencent/xwechat/radium/users/test/applet/local/wx2ea52a972ea18e5e/usr/gamecaches/config_cn');
 const local = path.join(directory, 'work/cdn/config_cn_pack.json');

@@ -28,7 +28,7 @@ import {readPirateSweeps} from './pirate-sweeps.mjs';
 import {readWorldTarget} from './world-target.mjs';
 import {readWorldBoss} from './world-boss.mjs';
 import { bossEditorView, readBossLoadout } from './world-boss-loadout.mjs';
-import { bindBossPresetFleets, bossPresetPending, formationWearProtected, bossPresetStatus, bossPresetWindow, previewBossPreset } from './world-boss-preset.mjs';
+import { bindBossPresetFleets, bossPresetPending, formationWearProtected, bossPresetStatus, bossDispatchWindow, previewBossPreset } from './world-boss-preset.mjs';
 import { readArenaRushView } from './arena-rush.mjs';
 import { leagueBalances, leagueBattleReason, leagueId, leagueNow, leagueOpenReason, leagueTicketPrice, leagueVersion,
   previewLeagueFight, readLeagueEditor, readLeagueInfo, readLeagueReports, readLeagueRivals } from './league-state.mjs';
@@ -73,6 +73,7 @@ import { iconThumb } from './art-thumbs.mjs';
 import { listWorlds, enterWorld, describeRole } from './worlds.mjs';
 import { collectState, summarize, formatState, ENTRY_QUERIES } from './game.mjs';
 import { claimRewards } from './claim-rewards.mjs';
+import { dailyAdProgress } from './ad-rewards.mjs';
 import { fishView, newbieView } from './collections.mjs';
 import { normalize } from './worlds.mjs';
 import { pirateTracker, pirateHuntOptions, startPirateHunt } from './pirates.mjs';
@@ -97,6 +98,7 @@ import { budgetPreview, exactAutomationId, createActionGuard, nativePreferenceEn
 import { readTreasureLoot, planTreasureLoot, treasureAutomationEnabled } from './treasure-loot.mjs';
 import { readCityWar, planCityWar, cityWarEnabled, cityWarReservedFleets, refreshCityWarReservations } from './city-war.mjs';
 import { readFleetStations, planFleetStations } from './fleet-station.mjs';
+import { readWorldFields, planWorldFields } from './world-fields.mjs';
 import { readWorldOnlineReward, worldOnlineRewardKey } from './world-online-rewards.mjs';
 import { readEquipmentForge, planEquipmentForge, releaseStaleEquipmentForge, forgeEnabled } from './equipment-forge.mjs';
 import { reconcileManualForge } from './manual-forge-sync.mjs';
@@ -160,7 +162,7 @@ const pageAsset = {
   etag: '"' + createHash('sha1').update(pageRaw).digest('hex').slice(0, 16) + '"',
 };
 
-export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recoveryDelayMs, resourceUpdates = false, resourceUpdater = null, protocol: protocolOverride,
+export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwake, recoveryDelayMs, resourceUpdates = false, resourceUpdater = null, protocol: protocolOverride,
   captureController = { startCapture, stopCapture, captureState, inspectCaptureRecovery, recoverCapture } } = {}) {
   // 保留测试/嵌入调用方注入延迟的能力；正常运行时由当前账号的登录设置决定。
   const injectedRecoveryDelay = typeof recoveryDelayMs === 'function' ? recoveryDelayMs : null;
@@ -1323,7 +1325,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
   async function world(session, account, allowAccelerators = false) {
     const instance = await ensureConnected(session, account);
     const config = loadConfigSafe();
-    const survey = await surveyWorld(instance, protocol, { config, player: session.player, includeCargo: session.loop.tasks.cargo || needsCargoDemand(session.preferences) });
+    const survey = await surveyWorld(instance, protocol, { config, player: session.player, residentSettings:session.preferences, includeCargo: session.loop.tasks.cargo || needsCargoDemand(session.preferences) });
     const settings = session.preferences;
     const usage = usageFor(session).snapshot();
     const extra = settings ? await surveyBaseAutomation(instance, protocol, config, session.player, settings, survey, { ledger: usageFor(session), enabled: () => session.client === instance && instance.connected !== false }) : null;
@@ -1783,7 +1785,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         if (!config) throw new Error('缺少游戏配置表，暂时不能预览');
         const settings = withSmartMuseum(validateSettings(payload.settings ?? settingsView(session).settings, { catalog: settingsCatalog(config) }));
         const category = payload.category ?? 'base';
-        if (!['base', 'world', 'heroes', 'daily', 'runtime', 'cityWar', 'forge', 'antique', 'activity', 'radar', 'pirateHunt', 'fleetDispatch','fleetStation','worldBoss','pirateSweep','alliance','guildShip','guildFort','silicon','heroRaid'].includes(category)) throw new Error('不支持的预览分类');
+        if (!['base', 'world', 'heroes', 'daily', 'runtime', 'cityWar', 'forge', 'antique', 'activity', 'radar', 'pirateHunt', 'fleetDispatch','fleetStation','worldFields','worldBoss','pirateSweep','alliance','guildShip','guildFort','silicon','heroRaid'].includes(category)) throw new Error('不支持的预览分类');
 
         if (category === 'runtime') {
           json({ checkedAt: new Date().toISOString(), usage: usageFor(session).snapshot(), actions: [], counts: {}, viewOnly: true, scopeLabel: '运行安排（仅查看，不执行）',
@@ -1823,10 +1825,12 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
               const ledger = usageFor(session);
               const result = await previewBossPreset(client, config, session.player, settings, ledger, { cityReservedFleetIds: previewCityReserved });
               const now = Date.now() + (client.serverClockOffsetMs || 0);
-              const window = bossPresetWindow(now, settings.worldBoss);
+              const window = bossDispatchWindow(now, settings.worldBoss);
               const notes = [result.reason || '已找到可承载完整 Boss 阵容的舰队', ...result.summary];
               if (!settings.worldBoss.enabled) notes.push('世界 Boss 自动首战未开启');
-              if (!window.active) notes.push('当前不在北京时间备战时段');
+              if (!window.active) notes.push('尚未到今天的北京时间备战时段');
+              if (window.catchUp) notes.push('已过首选时段，今日未出战时优先使用专用阵容补打');
+              if (window.standby) notes.push('专用阵容受阻时复核已勾选的合格舰队');
               const actions = !result.reason && settings.worldBoss.enabled && window.active
                 ? [{ kind: 'worldBoss', label: result.fleet + '应用专用阵容并挑战', costs: [{ id: '汽油', num: result.state.cost }] }] : [];
               return { ...output({ actions, notes }, { fleets: result.state.fleets.length }, '世界 Boss 专用阵容'),
@@ -1866,6 +1870,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             return { ...output(plan, { antiques: state.antiques.length, suits: state.suits.length }, '藏品养成'),
               antique: { count: state.antiques.length, suits: state.suits.length, masterLv: state.masterLv, gold: state.gold } };
           }
+          if (category === 'worldFields') {
+            const state = await readWorldFields(client, protocol, config, session.player);
+            const plan = planWorldFields(state, settings, usageFor(session), client);
+            return output(plan, { fields: state.owned.length, max: state.max }, '世界资源 · 下一步');
+          }
           if (category === 'fleetStation') {
             const snapshot = await readFleetStations(client, protocol, config, session.player);
             const plan = planFleetStations(snapshot, settings, usageFor(session), client);
@@ -1873,8 +1882,8 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           }
           if (category === 'cityWar') {
             const state = await readCityWar(client, protocol, config, session.player, settings.cityWar);
-            const ledger = usageFor(session), pending = ledger.pendingCounters();
-            const plan = planCityWar(state, settings, { usage, keys: ledger.keyRecords(), pendingPetrol: (pending.cityWarPetrol ?? 0) + (pending.treasurePetrol ?? 0) + (pending.piratePetrol ?? 0) + (pending.radarPetrol ?? 0) + (pending.worldBossPetrol ?? 0) + (pending.siliconPetrol ?? 0) });
+            const ledger = usageFor(session);
+            const plan = planCityWar(state, settings, { usage, keys: ledger.keyRecords(), pendingPetrol: pendingPetrol(ledger) });
             const online = await readWorldOnlineReward(client, config, session.player);
             const isLeader = Number.isInteger(state.myGuildTitle) && state.myGuildTitle === protocol.GuildMemberTitle?.PRESIDENT;
             if (settings.cityWar.rewardDouble && !isLeader) {
@@ -1958,6 +1967,15 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
                 }
                 actions.push({kind:'dailyMode',label});
               }
+              if (protocol?.OnWaterRequest && config.tables?.AdvEffectCfg) {
+                const { account } = scoped_(parsed);
+                try {
+                  const labels = await dailyAdProgress(client, config, session.player, settings, {
+                    clientInfo: account.login?.eworldClientInfo, language: account.login?.language,
+                  });
+                  for (const label of labels) actions.push({ kind:'dailyMode', label });
+                } catch (error) { trialNotes.push('每日广告进度未确认 · ' + error.message); }
+              }
             }
             for (const entry of daily.tasks) for (const action of entry.actions ?? []) {
               if (dailyEnabled(settings) && entry.task.id === 1007) continue;
@@ -1990,7 +2008,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             return output({ ...checked, notes: [...tasks.notes, ...trialNotes, ...daily.tasks.filter(entry => entry.reason && !(dailyEnabled(settings) && goalView(settings,daily.daily).some(g=>g.id===entry.task.id && g.run))).map(entry => entry.task.title + '：' + entry.reason), ...checked.notes,
               '此处预览日常任务与领奖。限时活动、挑战的开放状态可在对应页面查看。'] }, { dailyTasks: daily.tasks.length }, '日常与任务奖励');
           }
-          const survey = await surveyWorld(client, protocol, { config, player: session.player, includeCargo: settings.cargo.enabled || settings.factory.demandPriority.includes('cargo') });
+          const survey = await surveyWorld(client, protocol, { config, player: session.player, residentSettings:settings, includeCargo: settings.cargo.enabled || settings.factory.demandPriority.includes('cargo') });
           const extra = await surveyBaseAutomation(client, protocol, config, session.player, settings, survey, { ledger: usageFor(session), enabled: () => session.client === client && client.connected !== false });
           const flags = nativeTaskValues(settings, session.loop.tasks);
           const worldPlan = planWorld(survey, { config, settings, usage, extraDemand: baseDemands(extra, config, settings),
@@ -2899,7 +2917,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
             const config = loadConfigSafe();
             const timing = watchProductionTimings(client, loadConfigSafe);
             const snapshot = await readProductionSnapshot(client, protocol, config, player, withSmartMuseum(view.settings),
-              { enabled, museumDeadlines:usageFor(session).keyRecords()[museumWaitKey(player)]?.details?.deadlines, observedDurations: timing.snapshot() });
+              { enabled, ledger:usageFor(session), museumDeadlines:usageFor(session).keyRecords()[museumWaitKey(player)]?.details?.deadlines, observedDurations: timing.snapshot() });
             if (!enabled()) throw new Error('账号或排产设置已变化，请重新计算');
             if (loadConfigSafe() !== config) throw new Error('游戏配置已更新，请重新计算');
             snapshot.timing.observedDurations = timing.snapshot();
@@ -3240,7 +3258,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         const instance = await ensureConnected(session, account);
         const config = loadConfigSafe();
         const protectCargo = session.loop.tasks.cargo || needsCargoDemand(session.preferences);
-        const survey = await surveyWorld(instance, protocol, { config, player: session.player, includeCargo: protectCargo });
+        const survey = await surveyWorld(instance, protocol, { config, player: session.player, residentSettings:session.preferences, includeCargo: protectCargo });
         const settings = session.preferences;
         const ledger = usageFor(session);
         const usage = ledger.snapshot();
@@ -3458,6 +3476,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
     trace(session, 'automation-run', { startedAt: RUN_VERSION, settingsRevision: session.preferencesRevision,
       rounds, everySeconds, tasks: loop.tasks, reconnect: reconnectPolicy(session), settings: settingsView(session).settings });
     let credentialFailed = false, recoveryAttempts = 0;
+    const releaseAwake = holdAwake?.((level, text) => emit(session, level, text));
     loop.job = (async () => {
       try {
         while (!signal.aborted && (rounds === 0 || loop.completed < rounds)) {
@@ -3486,9 +3505,9 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
         if (loop.recovery) emit(session, 'info', '游戏连接已恢复，继续挂机；未确认操作仍按原记录核对');
         loop.recovery = null;
         const completedBefore = loop.completed;
-        const { appId, channelId, originVersion } = currentAccount.login?.eworldClientInfo ?? {};
+        const { appId, channelId, originVersion, clientVersion } = currentAccount.login?.eworldClientInfo ?? {};
         await runLoop(client, protocol, { config: loadConfigSafe(), refreshConfig: loadConfigSafe, player: session.player,
-          adChannel: { clientInfo: { appId, channelId, originVersion }, language: currentAccount.login?.language },
+          adChannel: { clientInfo: { appId, channelId, originVersion, clientVersion }, language: currentAccount.login?.language },
           rounds: rounds === 0 ? 0 : rounds - completedBefore, everyMs: loop.everyMs, allowMutate: true, stop: attemptController.signal,
           schedule: work => enqueue(session, work),
           isEnabled: key => loop.tasks[key] === true,
@@ -3502,6 +3521,14 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           isPirateBusy: () => session.pirateAdvance.view().running,
           challengeRun: loop.challengeRun,
           getSettings: () => session.preferences ?? current.settings,
+          onBossCoreUpgrade: (original, preset) => {
+            const saved = loadAutomationSettings(session.id);
+            if (session.client !== client || attemptController.signal.aborted || saved.revision !== session.preferencesRevision
+              || JSON.stringify(saved.settings.worldBoss.preset) !== JSON.stringify(original)) return false;
+            saved.settings.worldBoss.preset = preset;
+            adoptPreferences(session, saveAutomationSettings(session.id, saved.settings, { revision: saved.revision }));
+            return true;
+          },
           onFishBookComplete: () => {
             const saved=loadAutomationSettings(session.id);
             if(!saved.settings.gather.fishBook || session.client!==client)return;
@@ -3586,6 +3613,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, recover
           emit(session, 'error', `自动挂机中止：${error.message}`);
         }
       } finally {
+        releaseAwake?.();
         loop.running = false;
         loop.controller = null;
         loop.attemptController = null;

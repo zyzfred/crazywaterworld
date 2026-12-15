@@ -4,6 +4,7 @@ import readline from 'node:readline';
 import { parseArgs } from 'node:util';
 import { GameClient } from './client.mjs';
 import { loadProtocol } from './proto.mjs';
+import { createSleepGuard } from './platform/keep-awake.mjs';
 import { createConsole, openBrowser } from './server.mjs';
 import { loadStore, saveStore, pickAccount, removeAccount, setActive, describeAccount, revealAccount, upsertAccount, ACCOUNTS_PATH, LEGACY_CREDENTIALS_PATH } from './accounts.mjs';
 import { listWorlds, listGroup, enterWorld, describeRole } from './worlds.mjs';
@@ -617,6 +618,7 @@ async function loopCli({ allowMutate, rounds, everySeconds, allowSpeedUp, allowR
   };
   const resources = createResourceUpdater({ onEvent: ({ message }) => console.log(message) });
   process.on('SIGINT', onSigint);
+  const releaseAwake = createSleepGuard()((_level, text) => console.log(text));
   try {
     await resources.start();
     if (stop.aborted) return;
@@ -641,6 +643,7 @@ async function loopCli({ allowMutate, rounds, everySeconds, allowSpeedUp, allowR
       onStep: entry => console.log('  ' + formatLoopStep(entry)),
     });
   } finally {
+    releaseAwake();
     await resources.stop();
     process.off('SIGINT', onSigint);
     client.stop();
@@ -1015,7 +1018,7 @@ async function main() {
   const output = consoleOutput = createConsoleOutput();
   const restoreOutput = () => output.restore();
   process.once('exit', restoreOutput);
-  const console_ = createConsole({ port, onLog: entry => output.log(entry), resourceUpdates: true });
+  const console_ = createConsole({ port, holdAwake: createSleepGuard(), onLog: entry => output.log(entry), resourceUpdates: true });
   const url = await console_.listen();
   output.start(url);
   let shuttingDown = false;

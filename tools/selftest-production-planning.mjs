@@ -247,14 +247,17 @@ test('高优先建筑需求及上游材料继承顺序，其他设备保持并�
   assert(wheat.some(job => job.startAt === bread.startAt), '余下作物与建筑所需的面包在独立设施并行');
 });
 
-test('建筑备料关闭时不加入目标，开启后保护已经齐套的建筑材料', () => {
+test('建筑优先关闭也为开启的建筑备料，保护已经齐套的材料', () => {
   const { snapshot, settings } = fixture();
   settings.factory.demandPriority = ['building', 'resident'];
   snapshot.inventory = [{ id: '小麦', num: 1 }, { id: '小麦种子', num: 1 }];
   snapshot.orders[0].requirements[0].num = 1;
   snapshot.orders.push({ id: 'building:1', source: 'building', kind: 'consumption',
     requirements: [{ id: '小麦', num: 1 }], metadata: { buildingId: '1民居', level: 2, ready: true } });
+  assert.equal(buildProductionModel(snapshot, config, settings).input.orders.length, 2);
+  settings.building.enabled=false;
   assert.equal(buildProductionModel(snapshot, config, settings).input.orders.length, 1);
+  settings.building.enabled=true;
   settings.building.supply = true;
   const model = buildProductionModel(snapshot, config, settings);
   assert.equal(model.input.orders[0].consumeOnCompletion, false);

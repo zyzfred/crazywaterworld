@@ -44,7 +44,7 @@ export function worldPreferenceEnabled(settings, kind) {
     case 'collectProduct': return b.enabled && b.collect;
     case 'finishUpgrade': return b.enabled && b.finish;
     case 'build': return b.enabled && b.build;
-    case 'buildSupply': return b.enabled && b.supply && (b.build || b.upgrade) && f.enabled && f.produce;
+    case 'buildSupply': return b.enabled && (b.build || b.upgrade) && f.enabled && (f.produce || f.cooperateNative);
     case 'upgrade': case 'weekFactory': return b.enabled && b.upgrade;
     case 'finishOrder': case 'negotiateOrder': return r.enabled;
     case 'denyOrder': return r.enabled && r.reroll;
@@ -56,9 +56,36 @@ export function worldPreferenceEnabled(settings, kind) {
   }
 }
 
+// 已启用任务的补料不能因未加入排序而消失。旧独立备料开关仅提高对应来源顺序。
+export function productionPriority(s, expediteMuseum = false) {
+  if (!s?.factory) return [];
+  const { factory:f, alliance:a, museum:m, pet:p, radar:r } = s;
+  const active = [
+    s.cargo?.enabled && 'cargo',
+    s.weekOrder?.enabled && 'merchant',
+    s.resident?.enabled && 'resident',
+    m?.runEnabled !== false && (m?.enabled || m?.upgrade) && 'museum',
+    (a?.enabled ? a.recruit : s.schedule?.guildOrders) && 'guildRecruit',
+    a?.enabled && s.guildShip?.enabled && 'guildShip',
+    a?.enabled && a.mutual && a.autoHelp && 'guildAid',
+    a?.enabled && s.guildFort?.enabled && 'guildFort',
+    s.heroRaid?.enabled && s.heroRaid.orders && 'heroRaid',
+    s.building?.enabled && (s.building.build || s.building.upgrade) && 'building',
+    p?.enabled && p.advance && 'petAdvance',
+    p?.enabled && p.feed && 'petFeed',
+    r?.runEnabled !== false && r?.allowMaterials && (r.enabled || s.dailyMode?.enabled && s.dailyMode.radar) && 'refugee',
+  ].filter(Boolean);
+  const first = [expediteMuseum && 'museum', a?.recruitProduction && 'guildRecruit',
+    s.guildShip?.produceMissing && 'guildShip', s.building?.supply && 'building'].filter(id => active.includes(id));
+  const sorted = f.demandFirst ? f.demandPriority ?? [] : [];
+  return [...new Set([...first, ...sorted.filter(id => id !== 'factory'), ...active,
+    ...(sorted.includes('factory') ? ['factory'] : [])])];
+}
+
 export function needsCargoDemand(settings) {
-  return !!settings && settings.loop.world && settings.factory.enabled && settings.factory.demandPriority.includes('cargo')
-    && (((settings.factory.produce || settings.factory.cooperateNative) && settings.factory.demandFirst) || settings.factory.speedUpSources.includes('cargo'));
+  return !!settings && settings.loop.world && settings.factory.enabled &&
+    (settings.factory.speedUpSources.includes('cargo') || (settings.factory.produce || settings.factory.cooperateNative)
+      && productionPriority(settings).includes('cargo'));
 }
 
 export function nativePreferenceEnabled(settings, key) {
@@ -140,6 +167,12 @@ export function residentFilter(order, survey, settings, usage = {}) {
   const count = Math.max(Number(survey.orderOfTheDay?.orderNum ?? 0), Number(usage.counters?.residentOrders ?? 0));
   if (r.dailyCap > 0 && count >= r.dailyCap) return { reason: `今日满足次数 ${count}，已达上限 ${r.dailyCap}` };
   if (usesBlockedResidentMaterials(order.requirements, settings)) return { reason: '包含不准消耗的材料', refresh: 'negotiateOrder' };
+  // 仅凭已核实的实物缺口换单。被别的任务预留、当轮能收齐、未解锁时均不误弃。
+  if (survey.player?.level >= 12 && order.orderKey && !survey.orderCheckError && typeof survey.have === 'function') {
+    const missing = order.requirements.filter(item => survey.have(item.id) + (survey.dueHarvest?.get(item.id) ?? 0) < item.num);
+    if (missing.length) return { reason: '缺料，等待新单 · ' + missing.map(item =>
+      item.id + ' 缺 ' + (item.num - survey.have(item.id) - (survey.dueHarvest?.get(item.id) ?? 0))).join('、'), refresh: 'negotiateOrder' };
+  }
   const reroll = reason => ({ reason, refresh: 'denyOrder' });
   if (r.skipCrops && order.requirements.some(item => survey.cropIds?.has(item.id))) return reroll('已设置跳过农作物订单');
   const available = survey.available ?? (id => survey.have(id) - resourceReserve(settings, id));

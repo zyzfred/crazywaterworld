@@ -1,7 +1,17 @@
 import { fleetRecordReason, dispatchReservationReason } from './fleet-availability.mjs';
 import { resourceReserve } from './automation-policy.mjs';
 
-export const pendingPetrol = ledger => ['radarPetrol','piratePetrol','treasurePetrol','cityWarPetrol','worldBossPetrol','siliconPetrol'].reduce((n,k)=>n+(ledger.pendingCounters()[k]??0),0);
+const fuelCounters = ['radarPetrol','piratePetrol','treasurePetrol','cityWarPetrol','worldBossPetrol','siliconPetrol','worldFieldPetrol'];
+export function pendingPetrol(ledger) {
+ const pending = ledger.pendingCounters?.() ?? {};
+ let reserved = 0;
+ for (const key of fuelCounters) {
+  const amount = pending[key] ?? 0;
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('待确认汽油记录异常');
+  reserved += amount;
+ }
+ return reserved;
+}
 export function planRadarPreview(snapshot, settings, ledger, client, {cityReservedFleetIds=null,maxDispatch=Infinity}={}) {
  const p=settings.radar, notes=[],actions=[];
  const disabled=p.runEnabled===false?'联盟情报总开关已关闭':!p.enabled?'联盟情报自动处理未开启':'';

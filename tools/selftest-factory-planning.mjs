@@ -29,6 +29,27 @@ function fixture() {
 }
 const products = plan => plan.actions.filter(step => step.request === 'StartFactoryProduceRequest').map(step => step.body.productId);
 
+test('开启任务的缺口不因未排序、只备库存或水位为零而消失，按在产量递归补料', () => {
+  const f=fixture();
+  f.settings.factory.keepStock=0; f.settings.factory.demandPriority=[];
+  f.settings.museum.enabled=true;
+  f.config.tables.BuildingProduceCfg.data[1].costItem=[['短时品',2]];
+  f.factory.factory.factoryQ=[{productId:'长时品'}];
+  f.factory.factory.finishedProducts=[{id:'短时品',num:1}];
+  const plan=()=>planWorld(f.survey,{config:f.config,settings:f.settings,enabled:k=>k==='startProduce',
+    extraDemand:[{source:'museum',requirements:[{id:'长时品',num:4}]}]});
+  assert.deepEqual(products(plan()),['短时品','短时品','短时品','长时品']);
+  f.settings.factory.enabled=false;
+  assert.deepEqual(products(plan()),[]);
+});
+test('已开启的建筑即使同时缺外部资源，也要补产可制造的部分',()=>{
+  const f=fixture();f.settings.factory.keepStock=0;f.settings.factory.demandPriority=[];
+  f.config.tables.BuildingUpgradeCfg=table([{buildingType:'民居',level:2,playerLevel:1,curPeople:1,consume:[['长时品',2],['图纸',1]]}]);
+  f.survey.buildings.push({buildingId:'1民居',type:'民居',level:1,product:[]});
+  assert.deepEqual(products(f.plan()),['长时品','长时品']);
+  f.settings.building.upgrade=false;
+  assert.deepEqual(products(f.plan()),[]);
+});
 test('备货先排短时品，达到水位后再排长时品，一轮填满六个空槽', () => {
   const f = fixture();
   assert.deepEqual(products(f.plan()), ['短时品', '短时品', '短时品', '短时品', '长时品', '长时品']);
@@ -83,6 +104,8 @@ test('建筑升级按缺口安排多件，已有库存、在产与待收不重�
   f.factory.factory.finishedProducts = [{ id: '长时品', num: 1 }];
   assert.deepEqual(products(f.plan()), ['长时品', '长时品']);
   f.settings.building.supply = false;
+  assert.deepEqual(products(f.plan()), ['长时品', '长时品']);
+  f.settings.building.enabled = false;
   assert.deepEqual(products(f.plan()), []);
 });
 test('原生自动生产保持原目标，仅明确开启协同才允许切换', () => {

@@ -13,6 +13,9 @@ export const militaryDefaults = {
   budgetSettle: 0,
   budgetSubject: 0,
   budgetDay: 0,
+  farmAccelerators: 'off',
+  dailyAcceleratorLimit: 0,
+  dailyDiamondLimit: 0,
   acceleratorLimit: 0,
   diamondLimit: 0,
   materialLimits: {}
@@ -63,6 +66,10 @@ export function militaryState(config, state, player, now, settings) {
   const validTiers =
     tiers.length === 5 &&
     tiers.every((r, i) => positive(r.needScore) && (!i || r.needScore > tiers[i - 1].needScore));
+  // 仅对实时种田计分主题生效，不沿用任何过期的当期资源授权。
+  const farm = subject?.name === '种田发育' && subject.accessArr?.some(([id]) => id === '种田加速')
+    && policy.farmAccelerators === 'reward';
+  const progressive = target === 'reward' && (farm || policy.dailyAcceleratorLimit > 0 || policy.dailyDiamondLimit > 0);
   const open =
     !state.grouping &&
     positive(state.settleTime) &&
@@ -79,6 +86,9 @@ export function militaryState(config, state, player, now, settings) {
     checkedAt: now,
     score: natural(mine?.score) ? mine.score : null,
     rank: positive(mine?.rank) ? mine.rank : null,
+    farm, progressive,
+    nextScore: validTiers && natural(state.gotDailyRewardIdx) ? tiers[state.gotDailyRewardIdx]?.needScore : null,
+    first: validTiers ? tiers[0].needScore : null,
     final: validTiers ? final : null,
     claimed: validTiers && state.gotDailyRewardIdx === tiers.length,
     got: state.gotDailyRewardIdx,

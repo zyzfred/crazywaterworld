@@ -176,9 +176,8 @@ export async function runFactoryProductionBatch(client, protocol, steps, {
       const id = step.body.productId;
       projected.set(id, (projected.get(id) ?? 0) + 1);
       if ((stock.get(id) ?? 0) + projected.get(id) > cap) throw new AutomationSkip('库存、在产和待收合计将超过上限，等待重新排产');
-      const preferences = current(), independent = preferences?.alliance?.enabled && (preferences.alliance.recruit && preferences.alliance.recruitProduction
-        || preferences.guildShip?.enabled && preferences.guildShip.produceMissing);
-      const stockOnly = step.demandDriven === false || step.demandDriven == null && preferences?.factory?.demandFirst === false && !independent;
+      const preferences = current();
+      const stockOnly = step.demandDriven === false || step.demandDriven == null && preferences?.factory?.demandFirst === false;
       if (stockOnly && preferences && (stock.get(id) ?? 0) + projected.get(id) > preferences.factory.keepStock) throw new AutomationSkip('最新库存已达到备货水位，等待重新排产');
     }
     let stopped = '';

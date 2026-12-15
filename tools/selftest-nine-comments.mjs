@@ -179,6 +179,29 @@ try {
     await f.runDouble();
     assert.equal(state.actions.at(-1).name, 'SendChatRequest');
   });
+  await check('剩余时间需留给后续档位，及时普通领取，副盟主仍优先加倍',async()=>{
+    const f=doubleRewardFixture(), now=Math.floor(Date.now()/1000), checks=[];
+    f.state.endTime=now+290;
+    await f.runDouble({scheduler:{defer:(key,at)=>checks.push(at)}});
+    assert.equal(f.state.actions[0].name,'SendChatRequest');
+    assert(checks[0] <= now+20 && checks[0]>now,'首档须留出后两档180秒和至少90秒缓冲');
+    f.client.serverClockOffsetMs=22000;
+    const claim=await f.runDouble();
+    assert(claim.ok);assert.match(claim.title,/普通领取/);
+    assert.deepEqual(f.state.actions.map(a=>a.name),['SendChatRequest','GotWorldOnlineRwdRequest']);
+    assert(!Object.keys(f.ledger.keyRecords()).some(key=>key.startsWith('worldOnlineDouble:')));
+    const g=doubleRewardFixture();g.state.role=4;g.state.endTime=now+40;
+    assert.match((await g.runDouble()).title,/双倍奖励/);
+  });
+  await check('最后一档普通兜底回执丢失，重启不重发，计数增长后完成核对',async()=>{
+    const f=doubleRewardFixture(),now=Math.floor(Date.now()/1000);
+    Object.assign(f.state,{startTime:now-1800,endTime:now+45,num:2,updateTime:now-130,fail:'unknown'});
+    assert.equal((await f.runDouble()).status,'pending');
+    f.ledger=createUsageLedger('online-qa',{file:f.file});
+    await f.runDouble(); f.state.num=3;f.state.updateTime=now;await f.runDouble();
+    assert.deepEqual(f.state.actions.map(a=>a.name),['GotWorldOnlineRwdRequest']);
+    assert(Object.values(f.ledger.keyRecords()).every(r=>r.confirmed));
+  });
   await check('R3 满员时只自降 R2，原已任副盟主则直接领取且保留职位', async () => {
     const f = doubleRewardFixture();
     await f.runDouble(); f.state.role = 4; f.state.rankThree = 20;
@@ -330,7 +353,8 @@ try {
     await run();
     assert.equal(role, 5);
     assert.equal(allowedAfterPromotion, false);
-    assert.deepEqual(writes, ['SendChatRequest']);
+    // 职级变化立即唤醒本轮后续检查点，按盟主普通领取，后续轮次不得重领。
+    assert.deepEqual(writes, ['SendChatRequest', 'GotWorldOnlineRwdRequest']);
     settings.schedule.worldOnlineRewards = false;
     await run();
     settings.schedule.worldOnlineRewards = true;

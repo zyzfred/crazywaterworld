@@ -9,7 +9,8 @@ add('loop.tasks', '主线、支线与成就总开关', '总控制');
 add('dailies.enabled', '每日任务与奖励总开关', '总控制', { help: '控制日常行动和每日任务、活跃宝箱、免费赠礼。钻石点金独立受点金和钻石开关限制。' });
 add('heroes.enabled', '英雄自动养成', '总控制', { fields: ['heroes.enabled','loop.heroes'], help: '控制英雄随挂机自动养成；养成动作、目标和资源保留在游戏配置中设置。' });
 add('dailyMode.enabled', '每日任务模式', '日常行动', { gates: ['loop.dailies','dailies.enabled'], help: '按游戏今日进度补足任务，已开启持续玩法的项目不会重复执行。每日折扣购买可独立花钻，请在配置中查看。' });
-for (const [key,label] of Object.entries({battle:'探险战斗',pirate:'免费扫海盗',radar:'联盟情报',mutual:'联盟互助与求助',shop:'折扣购买（独立花钻）',adShop:'广告商店领奖',museum:'博物馆智能续派'})) {
+for (const [key,label] of Object.entries({battle:'探险战斗',pirate:'免费扫海盗',radar:'联盟情报',mutual:'联盟互助与求助',shop:'折扣购买（独立花钻）',adShop:'广告商店领奖',museum:'博物馆智能续派',
+  heroAdRecruit:'英雄广告招募',antiqueAdRecruit:'藏品广告招募',trialAdSweep:'试炼免费及广告扫荡',afkAd:'闯关挂机广告收益'})) {
   const gates = ['loop.dailies','dailies.enabled','dailyMode.enabled'];
   if (key === 'battle') gates.push('progression.enabled');
   if (key === 'radar') gates.push('radar.runEnabled');
@@ -18,7 +19,7 @@ for (const [key,label] of Object.entries({battle:'探险战斗',pirate:'免费�
 }
 add('resources.allowDiamonds', '允许自动消耗钻石', '总控制', { help: '控制普通自动消费。每日折扣购买另有独立授权，即使关闭本项也可按预算买一件。' });
 for (const [key,label] of [
- ['building.enabled','建筑总开关'],['building.collect','收取建筑产出'],['building.build','自动建造'],['building.upgrade','自动升级建筑'],['building.finish','自动完工'],['building.supply','缺料时为建筑备料'],['building.speedUp','建筑自动加速'],
+ ['building.enabled','建筑总开关'],['building.collect','收取建筑产出'],['building.build','自动建造'],['building.upgrade','自动升级建筑'],['building.finish','自动完工'],['building.supply','优先补建筑材料'],['building.speedUp','建筑自动加速'],
  ['factory.enabled','工厂总开关'],['factory.gain','领取工厂产品'],['factory.produce','工厂自动生产'],['factory.cooperateNative','按需调整原生自动生产'],['factory.speedUp','工厂自动加速'],
  ['farm.enabled','农田总开关'],['resident.enabled','自动交居民订单'],['resident.reroll','刷新不符合条件的订单'],['resident.rewards','领取居民订单进度奖励'],['cargo.enabled','贸易港自动交货与收货'],['events.enabled','处理已支持的随机事件'],
  ['pet.enabled','海兽培育总开关'],['museum.runEnabled','博物馆探宝总开关'],['museum.enabled','自动探宝'],['museum.upgrade','升级博物馆技能与展区'],['gold.enabled','每日钻石点金'],['forge.enabled','装备自动锻造'],
@@ -41,6 +42,7 @@ add('cityWar.enabled','城战自动接续','世界与挑战');
 add('cityWar.exclusiveDuringWar','盟战期间独占调度','世界与挑战',{gates:['cityWar.enabled'],help:'开战后暂停其他舰队派遣，撤回可撤的采矿船。各队从系统返回的己城直接接战。'});
 add('cityWar.rewardDouble','城战奖励加倍','世界与挑战');
 add('fleetStation.enabled','舰队中心驻扎','世界与挑战');
+add('worldFields.enabled','世界资源','世界与挑战',{help:'按配置的资源优先级占地，出征消耗汽油。城战结束先替换失城地块，21:00 后可换优，本部保留。'});
 add('progression.enabled','推关与试炼总开关','世界与挑战',{help:'按统一配置自动挑战主线（闯关）和所选试炼。每轮继续推进，达到失败停止次数后本次挂机不再挑战该关；暂停后重新开始挂机可重试。扫荡仍按独立开关执行。'});
 add('progression.mainline','主线 / 闯关自动挑战','世界与挑战',{gates:['progression.enabled']});
 add('progression.trials','试炼自动推关','世界与挑战',{gates:['progression.enabled']});
@@ -80,6 +82,7 @@ const idleModules = {
  'worldBoss.enabled':['世界','worldBoss','世界Boss首战'], 'radar.runEnabled':['世界','radar','联盟情报'],
  'treasure.enabled':['世界','treasure','万吨巨轮'], 'cityWar.enabled':['世界','cityWar','城战接续'],
  'fleetStation.enabled':['世界','fleet-station','舰队中心驻扎'],
+ 'worldFields.enabled':['世界','world-fields','世界资源'],
  'cityWar.exclusiveDuringWar':['世界','cityWar','盟战期间独占调度'],
  'cityWar.rewardDouble':['世界','cityWar','城战奖励加倍'],
  'schedule.pirate':['世界','pirate-sweep','海盗日常扫荡'],

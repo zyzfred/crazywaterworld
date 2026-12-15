@@ -83,6 +83,18 @@ export async function readGuildForts(client,protocol,config,{player,getSettings=
   return view;
 }
 
+// 只准备下一种允许捐赠的材料。库存保留与订单消耗分别计算，避免重复扣预留。
+export function guildFortDemands(view, settings, ledger) {
+  if (!settings.alliance?.enabled || !settings.guildFort?.enabled || view?.state !== 'ready') return [];
+  if (Object.values(ledger?.keyRecords() ?? {}).some(r => !r.confirmed && matching(r.details, view))) return [];
+  const next = view.candidates[0];
+  if (!next) return [];
+  const { dailyLimit, reserve } = preferences(settings);
+  const used = Math.max(view.dailyDonateNum, ledger?.snapshot().counters.guildFortDonations ?? 0);
+  const need = dailyLimit ? Math.min(next.need, dailyLimit - used) : next.need;
+  return need > 0 ? [{source:'guildFort', requirements:[{id:next.id, num:need + reserve}]}] : [];
+}
+
 function matching(details,view){return details?.kind==='guildFortDonate'&&details.worldId===view.worldId&&details.playerId===view.playerId;}
 function evidence(view,details){
   if(!details.acknowledged||view.guildId!==details.guildId)return false;

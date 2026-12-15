@@ -36,13 +36,14 @@ export async function readFleetStations(client, protocol, config, player, { mapL
       const distance = cityDistance(map, anchor.id, city.id), gridIdx = map?.cityInfo?.[city.id]?.gridIdx;
       return distance != null && Number.isSafeInteger(gridIdx) && gridIdx >= 0 ? [{ city, distance, gridIdx }] : [];
     });
-    const radius = Math.min(...positions.filter(row => row.distance > 0).map(row => row.distance));
     const openSieges = new Set(snapshot.inWar ? war.declarations.map(row => row.cityId) : []);
     const owned = positions.filter(({ city }) => citiesById.get(city.id)?.guildIdx === guildIdx);
     snapshot.ownedGrids = Object.fromEntries(owned.map(({ city, gridIdx }) => [city.id, gridIdx]));
-    snapshot.stations = owned.filter(({ city, distance }) => Number.isSafeInteger(city.level) && city.level > 0 &&
-      distance <= radius + 0.001 && !openSieges.has(city.id) && !citiesById.get(city.id).battlePoints?.some(point => point.leftFighter && point.rightFighter))
-      .sort((a, b) => b.city.level - a.city.level || a.distance - b.distance || a.city.id - b.city.id).slice(0, 3)
+    const safe = owned.filter(({ city }) => !openSieges.has(city.id) &&
+      !citiesById.get(city.id).battlePoints?.some(point => point.leftFighter && point.rightFighter));
+    const nearest = Math.min(...safe.map(row => row.distance));
+    snapshot.stations = safe.filter(row => row.distance === nearest)
+      .sort((a, b) => a.city.id - b.city.id)
       .map(({ city, gridIdx, distance }) => ({ id: city.id, name: city.name, level: city.level, gridIdx, distance }));
     snapshot.fleets = own.fleets;
     snapshot.buildings = water.building;
@@ -56,9 +57,10 @@ export function planFleetStations(snapshot, settings, ledger, client) {
   if (!fleetStationEnabled(settings)) notes.push('舰队中心驻扎已关闭');
   if (snapshot.inWar) notes.push('城战期间由系统就近返城，暂停中心驻扎');
   if (notes.length) return { actions, notes };
-  if (!snapshot.stations.length) return { actions, notes: ['山景城附近等待可驻扎的本盟城市'] };
-  const counts = new Map(snapshot.stations.map(station => [station.id, snapshot.fleets.filter(fleet =>
-    fleet.state === 2 ? fleet.targetCityId === station.id : fleetAtHome(fleet) && fleet.cityId === station.id).length]));
+  if (!snapshot.stations.length) return { actions, notes: ['等待可驻扎的本盟城市'] };
+  // 同距时留在原城，只有新派遣才需要用城市编号稳定打破平局。
+  const station = snapshot.stations[0];
+  notes.push('距山景城最近的本盟驻点 ' + snapshot.stations.map(s => s.name).join('、') + '，距离 ' + Math.round(station.distance));
   const records = ledger.keyRecords();
   for (const fleet of snapshot.fleets) {
     const id = fleet.buildingId, number = /^([1-9]\d*)远征船$/.exec(id)?.[1];
@@ -67,12 +69,10 @@ export function planFleetStations(snapshot, settings, ledger, client) {
       !fleetAtHome(fleet) || (fleet.owner && exactAutomationId(fleet.owner.playerId) !== snapshot.playerId) ||
       (fleet.cityId > 0 && !Object.hasOwn(snapshot.ownedGrids, fleet.cityId)) ||
       fleetRecordReason(records, id, snapshot.worldId) || dispatchReservationReason(client, settings, 'fleetStation', id)) continue;
-    const station = [...snapshot.stations].sort((a, b) => b.level - a.level || counts.get(a.id) - counts.get(b.id) || a.distance - b.distance || a.id - b.id)[0];
-    if (snapshot.stations.some(row => row.id === fleet.cityId && row.level === station.level)) continue;
+    if (snapshot.stations.some(row => row.id === fleet.cityId)) continue;
     const uniqueKey = `fleetStation:${snapshot.worldId}:${number}`;
     actions.push({ kind: 'fleetStation', buildingId: id, cityId: station.id, gridIdx: station.gridIdx, uniqueKey,
-      origin: fleet.cityId, originGrid: fleet.curGridIdx, label: `${id}驻扎 ${station.name}（${station.level} 级）`, costs: [] });
-    counts.set(station.id, counts.get(station.id) + 1);
+      origin: fleet.cityId, originGrid: fleet.curGridIdx, label: `${id}驻扎 ${station.name}（距山景城 ${Math.round(station.distance)}）`, costs: [] });
   }
   return { actions, notes };
 }
@@ -101,7 +101,7 @@ export async function runFleetStations(client, protocol, config, player, { getSe
       details: { kind: step.kind, buildingId: step.buildingId, cityId: step.cityId, gridIdx: step.gridIdx } });
     if (!sameSession()) { ledger.cancel(ticket); break; }
     try {
-      await client.sendWatch('MoveFleetsToCityRequest', { buildingId: [step.buildingId], cityId: step.cityId }, { window: 600 });
+      await client.sendWatch('MoveFleetsToCityRequest', { buildingId: [step.buildingId], cityId: step.cityId }, { window: 600, beforeSend: sameSession });
       const baseline = ledger.keyRecords();
       const after = await client.request('MyFleetsRequest', {}, 'MyFleetsResponse', 8000);
       if (sameSession()) settleFleetSnapshot(ledger, { worldId: state.worldId, fleets: after.fleets, baseline, kinds: ['fleetStation'] });

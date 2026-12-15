@@ -109,6 +109,35 @@ export function bossEditorView(context, config) {
   return { heroes, sources, presets: context.presets, items: context.items, capacity: context.capacity, board: context.board };
 }
 
+// 核芯按等级换 ID。先给原方案留足已有核芯，再处理缺口，不借用未选英雄身上的升级候选。
+export function refreshBossCores(context, config, original) {
+  const preset = normalizeBossPreset(original);
+  const rowsById = new Map(rows(config, 'BigChipCfg').map(row => [row.id, row]));
+  const cores = context.items.filter(item => item.kind === 'chip' && item.core);
+  const available = new Map(), missing = [], upgrades = [];
+  for (const item of cores) available.set(item.id, (available.get(item.id) ?? 0) + (item.owner ? 1 : item.count));
+  const take = id => available.set(id, available.get(id) - 1);
+  const choices = preset.heroes.map(hero => ({ hero, slot: hero.chips.find(item => item.pos === 5),
+    worn: cores.find(item => item.owner === hero.heroId && item.pos === 5) })).filter(row => row.slot);
+  choices.sort((a, b) => Number(b.worn?.id === b.slot.id) - Number(a.worn?.id === a.slot.id));
+  for (const choice of choices) {
+    if (available.get(choice.slot.id) > 0) take(choice.slot.id);
+    else missing.push(choice);
+  }
+  for (const { hero, slot, worn } of missing) {
+    const old = rowsById.get(slot.id);
+    if (!old?.type || !Number.isSafeInteger(old.level)) continue;
+    const candidates = cores.filter(item => item.type === old.type && Number.isSafeInteger(item.level)
+      && item.level > old.level && available.get(item.id) > 0 && (!item.owner || item === worn));
+    const next = candidates.includes(worn) ? worn : candidates.length === 1 ? candidates[0] : null;
+    if (!next) continue;
+    take(next.id);
+    upgrades.push((context.heroNames[hero.heroId] || hero.heroId) + ' · ' + slot.id + ' → ' + next.id);
+    slot.id = next.id;
+  }
+  return { preset, upgrades };
+}
+
 export function validateBossPresetAgainstRoster(context, config, preset) {
   if (!preset) throw Error('请先保存 Boss 专用阵容');
   const known = context.presets.find(form => form.id === preset.presetId);
@@ -120,6 +149,7 @@ export function validateBossPresetAgainstRoster(context, config, preset) {
     heroOutfit(context, choice.heroId, choice.x, choice.y);
     for (const [field, kind] of [['equipment', 'equipment'], ['badges', 'badge'], ['chips', 'chip']]) for (const item of choice[field]) {
       const found = context.items.find(found => found.kind === kind && (item.uid ? found.uid === item.uid : found.id === item.id));
+      if (!found && kind === 'chip' && item.pos === 5) throw Error(name + '的预设核芯 ' + item.id + ' 未匹配到唯一的同系列升级核芯');
       if (!found) throw Error(name + '的' + (item.uid ?? item.id) + '已不在库存');
       if (kind === 'equipment' && found.type !== item.type) throw Error(name + '的装备槽位不匹配');
       if (kind === 'badge' && (!rows(config, 'HeroBadgeUnlockCfg').some(row => row.pos === item.pos && hero.level >= row.level)

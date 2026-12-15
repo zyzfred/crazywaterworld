@@ -26,19 +26,22 @@ function versionAtLeast(version, minimum) {
   return true;
 }
 
-export function channelUnavailable(tables, player, clientInfo, language, { shop = false } = {}) {
+export function channelUnavailable(tables, player, clientInfo, language, { shop = false, dailyReward = false } = {}) {
   const channel = String(clientInfo?.channelId ?? '');
-  const app = shop && channel === phoneChannel ? '14021102' : apps.get(channel);
+  const phone = (shop || dailyReward) && channel === phoneChannel;
+  const app = phone ? '14021102' : apps.get(channel);
   if (!app || String(clientInfo?.appId) !== app || language !== 'zh_CN'
     || (player?.channelId && String(player.channelId) !== channel)
     || (player?.appId && String(player.appId) !== app)) return '暂未确认此客户端支持国内免广告领奖';
   const settings = tables?.AdvChannelCfg?.data?.find(r => String(r.key) === channel);
-  if (settings?.isOpen !== true) return '当前渠道未开放广告商店';
-  if (!versionAtLeast(clientInfo.originVersion, settings.minAppVersion)) {
-    return '广告商店要求客户端版本 ≥ ' + settings.minAppVersion + '，当前安装包版本 ' + (clientInfo.originVersion || '未知');
+  if (settings?.isOpen !== true) return '当前渠道未开放广告功能';
+  // 手机登录同时携带游戏客户端版本和原始安装包版本。旧凭据只有后者。
+  const version = phone ? clientInfo.clientVersion || clientInfo.originVersion : clientInfo.originVersion;
+  if (!versionAtLeast(version, settings.minAppVersion)) {
+    return '广告要求客户端版本 ≥ ' + settings.minAppVersion + '，当前版本 ' + (version || '未知');
   }
   const level = tables?.ModuleOpenCfg?.data?.find(r => r.moduleId === '广告')?.playerLevel;
-  if (!Number.isSafeInteger(level) || !Number.isSafeInteger(player?.level)) return '未能确认广告商店开放等级';
+  if (!Number.isSafeInteger(level) || !Number.isSafeInteger(player?.level)) return '未能确认广告开放等级';
   if (player.level < level) return '角色达到 ' + level + ' 级开放';
   return null;
 }
@@ -58,10 +61,12 @@ export function adWaitMs(settings) {
   return seconds * 1000;
 }
 
-export async function adAccess(client, tables, { player, clientInfo, language, settings, shop = false }) {
-  const reason = channelUnavailable(tables, player, clientInfo, language, { shop });
+export async function adAccess(client, tables, { player, clientInfo, language, settings, shop = false, dailyReward = false, privilegeOnly = false }) {
+  const reason = channelUnavailable(tables, player, clientInfo, language, { shop, dailyReward });
   if (reason) return { reason };
   if (await hasSkipPrivilege(client, tables, player)) return { waitMs: 0 };
+  if (privilegeOnly || (dailyReward && String(clientInfo.channelId) === phoneChannel))
+    return { reason: '未确认免广告权益，请在游戏内完成广告' };
   return { waitMs: adWaitMs(settings) };
 }
 
@@ -95,7 +100,7 @@ export async function prepareAd(client, access, { type, id }, allowed) {
   emitDiagnostic(client, 'ad-path', { module: 'ads', category: 'daily', request: 'WatchAdvRequest', type, id,
     adMode: access.waitMs > 0 ? 'waiting' : 'privileged', waitMs: access.waitMs,
     message: access.waitMs > 0 ? '广告领奖 · 无权益等待领取' : '广告领奖 · 有权益立即领取' });
-  await client.request('WatchAdvRequest', { type, id }, 'OkResponse');
+  await client.request('WatchAdvRequest', { type, id }, 'OkResponse', 15000, { beforeSend: allowed });
   const deadline = Date.now() + access.waitMs;
   while (Date.now() < deadline) {
     if (client.connected === false || !allowed()) return false;

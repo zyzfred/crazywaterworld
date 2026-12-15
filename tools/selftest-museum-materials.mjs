@@ -8,7 +8,7 @@ const previousDataDirectory = process.env.CW_DATA_DIR;
 process.env.CW_DATA_DIR = directory;
 
 const { serviceCargo } = await import('../src/cargo.mjs');
-const { runBaseAutomation } = await import('../src/base-automation.mjs');
+const { runBaseAutomation, surveyBaseAutomation, planBaseAutomation } = await import('../src/base-automation.mjs');
 const { serviceMuseum } = await import('../src/museum.mjs');
 const { createActionGuard } = await import('../src/automation-policy.mjs');
 const { createUsageLedger, defaultSettings } = await import('../src/automation-settings.mjs');
@@ -127,6 +127,58 @@ async function unknownDispatch() {
 }
 
 try {
+  await test('首选补料超时，非推荐英雄也能在红碎片备选图实际派出8小时并确认扣料', async () => {
+    const f=fixture(), cfg=structuredClone(config.tables);
+    const { saveMuseumClock }=await import('../src/museum-planner.mjs');
+    Object.assign(f.settings.museum,{smart:true,maps:['1']});
+    cfg.MuseumExpeditionConditionCfg.data[0].heroStar=40;
+    cfg.MuseumExpeditionStageCfg.data.push({stageId:7,areaLevelReq:[]});
+    cfg.MuseumExpeditionTeamCfg.data[0].teamCount=1;
+    cfg.MuseumExploreTimeFactorCfg.data.push({factor:3,playerLevel:1});
+    cfg.ItemCfg={data:[{id:'藏品红2碎片',type:'藏品碎片',quality:'RED'}]};
+    cfg.MuseumStageStarCfg={data:[{star:4,exploreValue:5000}]};
+    cfg.MuseumExpeditionRewardCfg={data:[{stageId:7,star:4,randomRewards:[['藏品红2碎片',1]],randomRewardWeights:[1]}]};
+    cfg.BuildingProduceCfg={data:[{itemId:'纸',buildType:'纸厂',unlockLevel:1,costItem:[]}]};
+    const game={...config,tables:cfg};
+    f.stages[0].expedition.cost.asset=[asset('纸',1)];
+    f.stages.push({...idleStage(7),progress:5000});
+    f.stock.set('木板',15); // 港口留 5，可用 10
+    const world={serverNow:time,stock:f.stock,have:id=>f.stock.get(id)??0,buildings:[],
+      factories:[{type:'纸厂',level:1,factory:{}}],stockCap:50};
+    const plan=async()=>planBaseAutomation(await surveyBaseAutomation(f,protocol,game,f.player,f.settings,world,
+      {ledger:f.ledger}),game,f.settings);
+    const first=await plan();
+    assert.equal(first.trips.waits[0]?.deadline,time+900);
+    saveMuseumClock(f.ledger,f.player,first.trips);
+    world.serverNow+=900;
+    const fallback=await plan();
+    assert.equal(fallback.trips.starts[0]?.body.stageId,7);
+    assert.equal(fallback.trips.starts[0]?.body.factor,2);
+    const results=await runBaseAutomation(f,protocol,game,fallback,{player:f.player,getSettings:()=>f.settings,ledger:f.ledger});
+    assert.equal(results[0].ok,true,results[0].error);
+    assert.deepEqual(f.writes.map(w=>w.body),[{stageId:7,heroIds:['h1'],factor:2}]);
+    assert.equal(f.stock.get('木板'),5);
+    assert.equal(f.pending().length,0);
+    assert.deepEqual(f.settings.museum.maps,['1']);
+    assert.equal((await plan()).trips.starts.length,0);
+  });
+  await test('派遣前复核三人队，最后一名变为推荐英雄时放弃旧计划', async () => {
+    const f=fixture();
+    const game={...config,tables:structuredClone(config.tables)};
+    const condition=game.tables.MuseumExpeditionConditionCfg.data[0];
+    Object.assign(condition,{heroCount:3,heroStar:10});
+    game.tables.HeroCfg.data=['a','b','c'].map(id=>({id,qualityIndex:1}));
+    const read=f.request.bind(f);
+    f.request=async(name,...args)=>name==='AllHeroRequest'
+      ? {heroes:['a','b','c'].map(heroId=>({heroId,star:20}))} : read(name,...args);
+    const step={kind:'museumStart',scope:'base',setting:'museum.enabled',request:'MuseumStartExploreRequest',
+      response:'MuseumStartExploreResponse',body:{stageId:1,heroIds:['a','b','c'],factor:1},
+      costs:[{id:'木板',num:5}],verify:{progress:0,conditionId:7},label:'派遣三人队'};
+    const result=await runBaseAutomation(f,protocol,game,{actions:[step]},
+      {player:f.player,getSettings:()=>f.settings,ledger:f.ledger});
+    assert.equal(f.writes.length,0);
+    assert.match(result[0].error,/推荐/);
+  });
   for (const stock of [18, 20, 25]) await test('补产后木板 ' + stock + '，贸易港恢复装货', async () => {
     const f = fixture(); f.afterStart = () => f.stock.set('木板', stock);
     const result = await f.museum();

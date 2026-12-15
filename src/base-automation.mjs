@@ -1,10 +1,10 @@
-import { museumWaitKey, planMuseumTrips, saveMuseumClock } from './museum-planner.mjs';
+import { museumTeams, assignMuseumTeams, museumWaitKey, planMuseumTrips, saveMuseumClock } from './museum-planner.mjs';
 import { militaryHold } from './military-reservations.mjs';
 import { cleanupAfterClaim } from './claim-cleanup.mjs';
 import { collectAntiqueFloaters } from './antique-floaters.mjs';
 import { normalize } from './worlds.mjs';
 import { displayMaterial } from './config.mjs';
-import { budgetPreview, createActionGuard, resourceReserve, exactAutomationId, automationWireId, nativePreferenceEnabled, AutomationSkip } from './automation-policy.mjs';
+import { productionPriority, budgetPreview, createActionGuard, resourceReserve, exactAutomationId, automationWireId, nativePreferenceEnabled, AutomationSkip } from './automation-policy.mjs';
 import { serviceBoats } from './boats.mjs';
 import { serviceCargo } from './cargo.mjs';
 import { collectFloaters } from './collections.mjs';
@@ -12,7 +12,8 @@ import { fishOnce } from './fishing.mjs';
 import { upgradeFishingOnce } from './fishing-upgrade.mjs';
 import { readOrderReservedStock } from './order-reservations.mjs';
 import { petSpendSnapshot, confirmPetSpend } from './spend-evidence.mjs';
-import { readAllianceRecruitDemand } from './alliance-automation.mjs';
+import { guildFortMaterials, guildFortDemands, readGuildForts } from './guild-forts.mjs';
+import { readAidDemand, readAllianceRecruitDemand } from './alliance-automation.mjs';
 import { readGuildShips, guildShipDemands } from './guild-ships.mjs';
 import { watchHeroRaidPushes, heroRaidDemands } from './hero-raid-automation.mjs';
 
@@ -75,7 +76,7 @@ export async function surveyBaseAutomation(client, protocol, config, player, set
   const note = (setting, text) => addBaseNote(notes, notesBySetting, setting, text);
   const state = watchBasePushes(client);
   if (state.invalidChoice) note('events.enabled', '部分随机事件的标识无法精确确认，已跳过');
-  const needs = new Set(settings?.factory.demandFirst || settings?.factory.speedUpSources.length ? settings.factory.demandPriority : []);
+  const needs = new Set([...productionPriority(settings), ...settings.factory.speedUpSources]);
   const get = async (request, setting, response = request.replace(/Request$/, 'Response')) => {
     if (!protocol[request] || !protocol[response]) { note(setting, `${request} 的状态接口不可用`); return null; }
     try { return normalizeBaseReply(request, await client.request(request, {}, response, 8000)); }
@@ -92,17 +93,18 @@ export async function surveyBaseAutomation(client, protocol, config, player, set
     needs.has('refugee') ? get('RadarInfoRequest', 'factory') : null,
   ]);
   let guildRecruitDemand = [];
-  if (member && settings.alliance?.enabled && settings.alliance.recruit && settings.alliance.recruitProduction) {
+  if (member && settings.alliance?.enabled && settings.alliance.recruit) {
     try { guildRecruitDemand = await readAllianceRecruitDemand(client, protocol, config, player, settings, { ledger, enabled }); }
     catch (error) { notes.push('联盟募兵补产：' + error.message); }
   }
   let guildShipDemand = [];
-  // 红船补料有独立开关，不依赖工厂“优先需求”或需求来源排序；仍由工厂总开关决定是否生产。
-  if (member && settings.alliance?.enabled && settings.guildShip?.enabled && settings.guildShip.produceMissing) {
+  // 复用实际选舱条件，只为当前可选空舱准备材料。
+  if (member && settings.alliance?.enabled && settings.guildShip?.enabled) {
     try { guildShipDemand = guildShipDemands(await readGuildShips(client, protocol, config, { player, getSettings: () => settings, enabled }), settings, ledger); }
     catch (error) { notes.push('联盟商船补产：' + error.message); }
   }
-  const snapshot = { now: waterSurvey.serverNow ?? waterSurvey.now, player, world: waterSurvey, museum, heroes: heroes?.heroes ?? [], pets: pets?.pets ?? [], gold,
+  const donations = await donationDemands(client, protocol, config, player, settings, {ledger, enabled, notes});
+  const snapshot = { donations, now: waterSurvey.serverNow ?? waterSurvey.now, player, world: waterSurvey, museum, heroes: heroes?.heroes ?? [], pets: pets?.pets ?? [], gold,
     guildOrder, guildRecruitDemand, guildShip, guildShipDemand, heroRaidDemand: heroRaidDemands(client, config, player, settings, { ledger }),
     radar, choices: [...state.choices.values()], raids: [...state.raids.values()], choiceObserved: state.choiceObserved, notes, notesBySetting };
   if (settings.museum.smart && museum?.exploreStages?.length && snapshot.heroes.length) {
@@ -120,6 +122,23 @@ export async function surveyBaseAutomation(client, protocol, config, player, set
     for (const line of snapshot.trips.notes) note('museum.enabled',line);
   }
   return snapshot;
+}
+
+export async function donationDemands(client, protocol, config, player, settings, {ledger, enabled, notes}) {
+  const demands = [];
+  if (!exactAutomationId(player?.guildId) || !settings.alliance?.enabled || !settings.loop?.world ||
+      !settings.factory?.enabled || !(settings.factory.produce || settings.factory.cooperateNative)) return demands;
+  if (enabled() && settings.guildFort?.enabled && guildFortMaterials(settings).length) {
+    try {
+      const view = await readGuildForts(client, protocol, config, {player, getSettings:()=>settings, enabled, inventory:false});
+      demands.push(...guildFortDemands(view, settings, ledger));
+    } catch (e) { notes.push('工事补产：' + e.message); }
+  }
+  if (enabled() && settings.alliance.mutual && settings.alliance.autoHelp) {
+    try { demands.push(...await readAidDemand(client, config, player, settings, ledger)); }
+    catch (e) { notes.push('联盟互助补产：' + e.message); }
+  }
+  return demands;
 }
 
 function museumFactor(stage, snapshot, config, settings) {
@@ -143,7 +162,7 @@ export function baseDemands(snapshot, config, settings) {
   const add = (source, requirements) => { const items = quantities(requirements); if (validCosts(items)) demands.push({ source, requirements: items }); };
   if (settings.museum.smart) {
     const trips = snapshot.trips ?? planMuseumTrips(snapshot,config,settings);
-    for (const requirements of trips.demands) demands.push({source:'museum', requirements, museumSupply:trips.waits.length>0,
+    for (const requirements of trips.demands) demands.push({source:'museum', requirements, museumSupply:trips.supplying || trips.waits.length>0,
       reserved: requirements.map(r=>({id:r.id,num:snapshot.museumReserved?.get(r.id)??0}))});
   } else for (const stage of snapshot.museum?.exploreStages ?? []) {
     if (settings.museum.runEnabled === false || !settings.museum.enabled || stage.expedition?.endTime > 0 || !stageAvailable(stage, snapshot, config, settings)) continue;
@@ -154,7 +173,7 @@ export function baseDemands(snapshot, config, settings) {
     const next = rows(config, 'MuseumAreaCfg').find(r => r.areaId === ex.exhibitionId && r.level === ex.level + 1);
     if (next && next.playerLevelReq <= (snapshot.player?.level ?? 0)) add('museum', next.costArr);
   }
-  if (settings.alliance?.enabled) demands.push(...(snapshot.guildRecruitDemand ?? []));
+  if (settings.alliance?.enabled) demands.push(...(snapshot.guildRecruitDemand ?? []), ...(snapshot.donations ?? []));
   else add('guildRecruit', snapshot.guildOrder?.order?.requirements);
   if (settings.guildShip?.enabled) demands.push(...(snapshot.guildShipDemand ?? []));
   else {
@@ -164,11 +183,15 @@ export function baseDemands(snapshot, config, settings) {
       for (const cabin of ship.cabin ?? []) if (self && String(cabin.player?.playerId ?? '') === self) add('guildShip', cabin.order);
     }
   }
-  for (const event of snapshot.radar?.radarInfo?.events ?? []) if (!(event.startTime > 0)) add('refugee', event.refugee?.requirements);
+  const radar = snapshot.radar?.radarInfo;
+  for (const event of [...(radar?.events ?? []), radar?.fixedEvent]) {
+    if (event?.state === 1 && !(event.startTime > 0) && settings.radar?.types?.includes(event === radar.fixedEvent ? 'fixed' : 'refugee'))
+      add('refugee', event.refugee?.requirements);
+  }
   if (settings.heroRaid?.enabled && settings.heroRaid.orders) demands.push(...(snapshot.heroRaidDemand ?? []));
   for (const b of snapshot.world.buildings) {
-    add('petAdvance', b.petServe?.upgradeRequirements);
-    if (petRooms([b], config).length) for (const job of b.petBreed.breedQ ?? []) if (job.finishTime > snapshot.now) add('petFeed', job.feedRequirements);
+    if (settings.pet?.enabled && settings.pet.advance) add('petAdvance', b.petServe?.upgradeRequirements);
+    if (settings.pet?.enabled && settings.pet.feed && petRooms([b], config).length) for (const job of b.petBreed.breedQ ?? []) if (job.finishTime > snapshot.now) add('petFeed', job.feedRequirements);
   }
   if (settings.factory.keepStock > 0) {
     const recipes = rows(config, 'BuildingProduceCfg').filter(r => snapshot.world.factories.some(b => b.type === r.buildType && b.level >= r.unlockLevel && !settings.factory.disabledTypes.includes(b.type)));
@@ -303,13 +326,13 @@ export function planBaseAutomation(snapshot, config, settings, usage = {}, { div
           if (!freeTeams) break;
           if (!validCosts(costs)) { note('museum.enabled', `地图 ${stage.stageId}：服务器尚未下发派遣材料，本轮不派遣`); continue; }
           const requirements = costs.map(item => ({ ...item, num: item.num * factor }));
-          const condition = rows(config, 'MuseumExpeditionConditionCfg').find(r => r.conditionId === stage.expedition?.conditionId);
-          const count = condition?.heroCount ?? 3;
-          const heroes = snapshot.heroes.filter(hero => !busy.has(hero.heroId)).sort((a, b) => Number(b.power ?? 0) - Number(a.power ?? 0)).slice(0, count);
-          if (!(count > 0) || heroes.length !== count) { note('museum.enabled', `地图 ${stage.stageId}：没有足够的空闲英雄`); continue; }
+          const team = museumTeams(data.exploreStages, snapshot.heroes, config, busy).get(stage.stageId);
+          const heroes = team && assignMuseumTeams([team])?.get(team);
+          if (!heroes) { note('museum.enabled', `地图 ${stage.stageId}：无法组成推荐英雄不超过两人的队伍`); continue; }
           if (add({ kind: 'museumStart', setting: 'museum.enabled', request: 'MuseumStartExploreRequest', response: 'MuseumStartExploreResponse',
-            body: { stageId: stage.stageId, heroIds: heroes.map(hero => hero.heroId), factor }, costs: requirements, label: `派遣地图 ${stage.stageId}，${factor} 倍探宝` })) {
-            freeTeams--; for (const hero of heroes) busy.add(hero.heroId);
+            body: { stageId: stage.stageId, heroIds: heroes, factor }, costs: requirements,
+            verify:{progress:stage.progress,conditionId:stage.expedition.conditionId}, label: `派遣地图 ${stage.stageId}，${factor} 倍探宝` })) {
+            freeTeams--; for (const id of heroes) busy.add(id);
           }
         }
       }
@@ -453,6 +476,15 @@ export async function runBaseAutomation(client, protocol, config, plan, { player
       }
       if (step.kind === 'museumStart' && player) {
         const reserved = await readOrderReservedStock(client, protocol, config, { player, enabled: () => enabled() && current === getSettings(), itemIds: (step.costs ?? []).map(row => row.id) });
+        if (step.body.heroIds?.length >= 3) {
+          const { heroes } = normalize(await client.request('AllHeroRequest', {}, 'AllHeroResponse', 8000));
+          const stage = { stageId:step.body.stageId, expedition:{conditionId:step.verify?.conditionId} };
+          const team = museumTeams([stage], heroes ?? [], config).get(stage.stageId);
+          const ids = step.body.heroIds;
+          if (!team || team.count !== ids.length || !ids.every(id => team.preferred.has(id) || team.ordinary.includes(id)) ||
+            ids.filter(id => team.preferred.has(id)).length > 2)
+            throw new AutomationSkip('探险推荐英雄或可用队员已变化，重新分队');
+        }
         const costs = new Map();
         for (const cost of step.costs ?? []) {
           if (typeof cost.id !== 'string' || !Number.isSafeInteger(cost.num) || cost.num <= 0) throw new AutomationSkip('博物馆派遣消耗未确认');

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { createSleepGuard } from '../src/platform/keep-awake.mjs';
 import { createLoopScheduler } from '../src/loop-scheduler.mjs';
 
 let passed = 0;
@@ -8,6 +9,35 @@ async function test(name, work) {
   passed++;
   console.log('通过：' + name);
 }
+await test('macOS 共用系统防休眠，保留息屏，最后一个挂机停止时释放', () => {
+  const children = [];
+  function spawn(command, args) {
+    assert.equal(command, '/usr/bin/caffeinate');
+    assert.deepEqual(args, ['-i', '-s', '-w', String(process.pid)]);
+    const child = new EventEmitter();
+    child.kill = () => { child.stopped = true; child.emit('exit'); };
+    children.push(child);
+    return child;
+  }
+  const hold = createSleepGuard({ platform: 'darwin', spawn });
+  const first = hold(), second = hold();
+  first(); first();
+  assert.equal(children.length, 1);
+  assert(!children[0].stopped);
+  second();
+  assert(children[0].stopped);
+  const last = hold();
+  assert.equal(children.length, 2);
+  last();
+  createSleepGuard({ platform: 'linux', spawn })()();
+  assert.equal(children.length, 2);
+  const notices = [];
+  const release = hold((...args) => notices.push(args));
+  children[2].emit('error', Error('unavailable'));
+  assert.equal(notices.at(-1)[0], 'warn');
+  release();
+});
+
 function fixture() {
   const client = new EventEmitter();
   client.connected = true;

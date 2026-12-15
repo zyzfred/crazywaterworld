@@ -514,10 +514,10 @@ node tools/selftest-describe.mjs    # 字段布局还原自检
 占田用 `ChallengeResFieldRequest{resFieldGridIdx, fleetBuildingIds}`、放弃用
 `GiveUpResFieldRequest{resFieldGridIdx}`，两者都无 Response。
 
-**实测本账号不可自动占田**：`MyFleetsResponse.fleets` 是空数组，占田的前置条件
-（有闲置且 `durability>0` 的舰队）不满足；账号 `guildId=0` 也没有联盟。
-因此 `field` 模式只做只读报告（`src/world.mjs` 的 `formatFieldReport` 会如实打印
-「没有舰队，占田的前置条件不满足」），占田 / 弃田必须手动指名 `gridIdx` 并显式 `--yes`。
+命令行 `field` 默认只读，手动占地或弃地仍需指定 `gridIdx` 和 `--yes`。控制台的「世界资源」使用
+`src/world-fields.mjs` 调度，按场景表 `guildIndex` 锁定本部、实时城池归属核对目标，优先级内按资源等级降序。
+未入盟、没有空闲且已编队的远征船、地图或消耗不明时保留原地块。确认失城的旧地块在非战时优先替换，普通满仓换优必须在北京时间 21:00 且城战结束后，
+一次只处理一块。从本人田单确认旧地释放、新地占领，未知结果跨轮保留。
 
 ### 12.5 循环与门控
 
@@ -530,7 +530,7 @@ node tools/selftest-describe.mjs    # 字段布局还原自检
 `DenyOrder`（拒单消耗订单名额）与加速各有独立开关（`--reroll` / `--speed-up`），默认关闭；
 加速只花「加速器」道具，**不花钻石**；`--rounds 0` 表示一直跑到 Ctrl-C / 网页停止按钮。
 
-微信 v76 居民订单窗口的协商按钮在角色 12 级显示，发送 `DenyOrderRequest { index }`。控制台自动居民需求遇到「不准消耗」材料时沿用这个请求。由 `SCWorkerOrder` 推送或 `OnWaterResponse.workerOrder` 回读确认该槽位变化，`refreshTime` 为服务端提供的刷新时刻。即使倒计时已到，只要槽位仍标记为刷新中，就继续等服务器替换需求。自动协商只等自然刷新。
+微信 v76 居民订单窗口的协商按钮在角色 12 级显示，发送 `DenyOrderRequest { index }`。控制台遇到实际缺料或「不准消耗」材料时沿用这个请求。预留冲突、库存未知和本轮可收齐的订单先等待。由 `SCWorkerOrder` 推送或 `OnWaterResponse.workerOrder` 回读确认该槽位变化，`refreshTime` 为服务端提供的刷新时刻。即使倒计时已到，只要槽位仍标记为刷新中，就继续等服务器替换需求。自动协商只等自然刷新。
 
 ### 12.6 本轮实测结果
 
@@ -711,7 +711,7 @@ node tools/selftest-describe.mjs    # 字段布局还原自检
 
 - 广告次数读 `OnWaterResponse.adv[]`，日上限读 `AdvEffectCfg`。商店 effectId 9 没有配置行，按 `AdvShopInfoResponse.product[].max`；礼包按配置 `limitCount` 与活动状态。
 - 广告礼包配置为 `price<0`：`LinkageLSRLimitPackCfg#1001` 与 `SnowBallGiftCfg#1001`。两者 packId 相同，靠 type 区分。罗盘状态在子活动 10 的 `dailySelectGift.boughtTimes`，只随登录快照同步，所以被服务器拒绝（非“未完成”）时当天不再申请；走江状态由 `SnowballDetailRequest.giftBuy` 回读。
-- 挂机广告按钮只在 `服务器时间 - afkStartTime - 1 <= 60` 时显示。第三方记录中超出窗口也领取成功，且金币数与“已挂机时长 + 2 小时”吻合，但工具仍按客户端窗口执行，避免额外偏离客户端行为。
+- 挂机广告按钮只在 `服务器时间 - afkStartTime - 1 <= 60` 时显示。若普通挂机满额时间已跨日且有免广告资格、当日仍有次数，每日模式会先领已积累的普通收益，核对开始时间后再在该窗口内加领。
 - `DispFactoryJob.idx` 是 optional，0 号队列可能不在线路上出现，读取时按 0 处理。`finishTime` 为 0 表示未开工，客户端不提供加速。
 - 展柜到期由客户端补发 `MuseumFinishCaseUpgradeRequest{exhibitionId,caseIndex}`；工具没有其他展柜升级入口，由广告加速开关一并处理。
 - 实现位于 `ad-shop.mjs` 的 `adAccess`、`takeAdSlot`、`prepareAd` 与 `ad-rewards.mjs`。
