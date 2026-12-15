@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 海面总经营 | `world.mjs`, `factory-production.mjs`, `factory-schedule.mjs`, `order-reservations.mjs`, `gold-reservations.mjs` | 收成品、建筑竣工、空位首建、余料升级、居民订单（12级起实际缺料或禁耗时协商，本轮可收齐则先等收货）、工厂按空位批量串行下单（最多 6 格）、协作调整原生自动生产（≥60s 间隔）、完工时钟接续 |
 | 需求联合排产 | `production-planning.mjs`, `production-optimizer.mjs`, `production-snapshot.mjs`, `production-timing.mjs`, `production-planning-ui.js` | **只读**分层排程优化器：汇总订单/建筑/联盟募兵/红船/博物馆/海兽需求，按「需求优先级」逐级最小化齐套时间，上游继承优先级，输出实测/估算工期上下界与最优性证明 |
-| 农田与贸易港 | `farm-planting.mjs`, `cargo.mjs` | 农田自动选种与自定义作物互斥、收割独立；播种先核对地块与完整库存；贸易港按每日装货批次上限发货（收货不占额度） |
+| 农田与贸易港 | `farm-planting.mjs`, `cargo.mjs` | 农田自动选种与自定义作物互斥，播种先核对地块与完整库存。贸易港按日限制装货批次，收货不占额度。与居民订单共用 `reviewOrderRace` 确认金币计分和当前军备目标。仅放行已复核的请求，按船号拦截军备未决操作，回读状态 1 确认出发。回归见 `tools/selftest-military-race.mjs` |
 | 采集、船只与钓鱼 | `boats.mjs`, `fishing.mjs`, `fishing-upgrade.mjs`, `collections.mjs`, `antique-floaters.mjs`, `resource-fields.mjs` | 统一挂于「采集」总开关；潜水/拾荒/钓鱼需对应玩法 ≥2 级；潜水钥匙每轮最多开 1 把；漂浮物/藏品箱打捞；钓具金币预留独立 |
 | 接管状态同步 | `manual-production-sync.mjs`, `manual-forge-sync.mjs` | 暂停托管恢复或顶号重连时自动同步工厂/农田/装备厂/库存，归档旧锁但不清除未知消费预算 |
 

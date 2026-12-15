@@ -17,7 +17,7 @@ import { claimAdShop } from '../src/ad-shop.mjs';
 import { discountDecision, runDailyDiscount } from '../src/discount-daily.mjs';
 import { goalView, goalRemaining, withSmartMuseum } from '../src/daily-goals.mjs';
 import { remainingRadar } from '../src/daily-mode.mjs';
-import { createActionGuard } from '../src/automation-policy.mjs';
+import { createActionGuard, discountPurchaseKey } from '../src/automation-policy.mjs';
 import { rewardSchedule } from '../src/reward-schedule.mjs';
 import { planMuseumTrips, saveMuseumClock, museumWaitKey } from '../src/museum-planner.mjs';
 import { baseDemands, planBaseAutomation } from '../src/base-automation.mjs';
@@ -244,6 +244,71 @@ try {
       /已购买|待确认/,
     );
     assert.equal(f.usage.snapshot().uncertain, 1);
+  });
+  await test('旧日未决保留原账，服务端确认新周期后只买一次', async () => {
+    const f = fixture('new-day', [28]);
+    const midnight = Date.parse(f.usage.snapshot().day + 'T00:00:00+08:00');
+    const old = createUsageLedger('new-day', { file, now: () => midnight - 3600_000 });
+    const key = discountPurchaseKey(player, old);
+    old.reserve({ diamonds: 28 }, {}, {}, {
+      uniqueKey: key, details: { kind: 'discountPurchase', id: 1, price: 28 },
+    });
+    const record = old.keyRecords()[key];
+    f.task.dailyResetTime = midnight / 1000 + 2 * 86400;
+    await f.run();
+    assert.deepEqual(f.writes, [], '未来周期与本地账本不一致');
+    f.task.dailyResetTime -= 86400;
+    await f.run();
+    await f.run();
+    assert.deepEqual(f.writes, [28]);
+    assert.deepEqual(f.usage.keyRecords()[key], record);
+    assert.equal(f.usage.snapshot().uncertain, 1);
+    assert.equal(f.usage.confirmedCounters().diamonds, 28);
+  });
+  await test('商品列表已刷新时按购买回执和同周期任务核实，进度延迟不补发', async () => {
+    for (const delay of [false, true]) {
+      const f = fixture('receipt-' + delay, [28]);
+      const read = f.client.request;
+      f.client.request = async (name, body, response, timeout, options) => {
+        if (name !== 'DiscountShopBuyRequest') return read(name);
+        assert.equal(response, 'DiscountShopBuyResponse');
+        assert(options.beforeSend());
+        f.writes.push(body.id);
+        f.shop.shopItem = [item(7, 25)];
+        f.shop.refreshTime++;
+        if (!delay) f.task.dailyTask[0].progress = 1;
+        return { shopItem: item(body.id, 28, true) };
+      };
+      const run = () => runDailyDiscount(f.client, { ...protocol, DiscountShopBuyResponse: {} }, config, player, f.options);
+      await run();
+      assert.equal(f.usage.snapshot().uncertain, delay ? 1 : 0);
+      f.task.dailyTask[0].progress = 1;
+      await run();
+      assert.deepEqual(f.writes, [1]);
+      assert.equal(f.usage.confirmedCounters().diamonds, 28);
+    }
+  });
+  await test('购买后同格立即补货，只认原商品实际到账和同周期进度', async () => {
+    for (const match of [true, false]) {
+      const f = fixture('refill-' + match, [25]);
+      const reward = (id) => ({ asset: [{ type: 0, id, num: { low: 1, high: 0, unsigned: false } }] });
+      Object.assign(f.shop.shopItem[1], { discount: 0.1, reward: reward('玉米') });
+      const read = f.client.request;
+      f.client.request = async (name, body) => {
+        if (name !== 'DiscountShopBuyRequest') return read(name);
+        f.writes.push(body.id);
+        f.task.dailyTask[0].progress = 1;
+        const next = { ...item(1, 145), discount: 0.7, reward: reward('辣椒') };
+        f.shop.shopItem[1] = next;
+        return { shopItem: next, reward: reward(match ? '玉米' : '辣椒') };
+      };
+      const run = () => runDailyDiscount(f.client, { ...protocol, DiscountShopBuyResponse: {} }, config, player, f.options);
+      await run();
+      await run();
+      assert.deepEqual(f.writes, [1]);
+      assert.equal(f.usage.snapshot().counters.diamonds, 2);
+      assert.equal(f.usage.snapshot().uncertain, match ? 0 : 1);
+    }
   });
   await test('仅开每日模式的挂机循环，原折扣关闭仍执行，次轮不重购', async () => {
     const f = fixture('loop', [36]);

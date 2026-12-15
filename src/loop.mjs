@@ -1288,9 +1288,9 @@ export async function runLoop(client, protocol, {
         }
         if (isEnabled && enabled('cargo') && player?.level >= (config?.tables?.CargoUnlockCfg?.data[0]?.playerLevel ?? 9)) {
           try {
-            await serviceCargo(client, config, { enabled: () => enabled('cargo'), getSettings, ledger: usageLedger,
+            await serviceCargo(client, config, { player, enabled: () => enabled('cargo'), getSettings, ledger: usageLedger,
               beforeAction: guard.before, afterAction: guard.after, cancelAction: guard.cancel, log(title, details) {
-              const entry = { title, ok: !details?.skipped, ...details };
+              const entry = { title, taskKey: 'cargo', ok: !details?.skipped, ...details };
               summary.world.planned++;
               summary.world.results.push(entry);
               stepLog('world')(entry);

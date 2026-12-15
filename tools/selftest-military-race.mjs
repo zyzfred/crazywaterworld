@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { GameClient } from '../src/client.mjs';
+import { serviceCargo } from '../src/cargo.mjs';
+import { createActionGuard } from '../src/automation-policy.mjs';
 import {
   assertMilitarySpendAllowed,
   militaryHold,
@@ -686,6 +688,71 @@ try {
   const freshDay = militaryState(config, farm.raw, farm.player, farm.now + 86400, farm.settings);
   assert.equal(freshDay.target, 'reward');
   console.log('通过：真实执行路径先用加速器，再花授权钻石，达到全局保留线与目标即停，本期目标跨日失效');
+  for (const scenario of ['海兽培养', '追分中', '已达标', '跳过', '分组中', '读取失败', '关闭', '换日', '军备未决', '缺料']) {
+    const { client, settings, raw, player, ctx, writes, bag } = fixture();
+    settings.cargo.enabled = true;
+    raw.subjectId = ['追分中', '已达标', '跳过', '分组中'].includes(scenario) ? 1 : 3;
+    raw.grouping = scenario === '分组中';
+    raw.gotDailyRewardIdx = scenario === '已达标' ? 5 : 0;
+    settings.military.overrideSubject = raw.subjectId;
+    settings.military.overrideGoal = scenario === '跳过' ? 'skip' : 'reward';
+    if (scenario === '军备未决') ctx.ledger.reserve({ cargoLoads: 1 }, {}, {}, {
+      uniqueKey: 'arms-spend:sample', details: { owner: player.worldId + '/' + player.playerId,
+        kind: 'militarySpend', request: 'FillCargoShipRequest', key: 'cargo:1:0' }
+    });
+    bag.煎锅 = scenario === '缺料' ? 3 : 4;
+    const gold = [{ id: 'GOLD', num: 3404 }];
+    const ship = { index: 1, status: 0, orderItem: [
+      { asset: { id: '煎锅', num: 4 }, filled: false, reward: { asset: gold } }
+    ] };
+    const arrived = { index: 2, status: 2, reward: gold };
+    const sailing = { index: 3, status: 1, arriveTime: raw.settleTime + 3600 };
+    const read = client.request, logs = [];
+    client.request = async (name, body, response, timeout, opts) => {
+      if (name === 'CrossRankInfoRequest' && scenario === '读取失败') throw Error('榜单不可用');
+      if (name === 'WeekInfoRequest') return { activityTime: [] };
+      if (name === 'CargoShipsRequest') return structuredClone({ ship: [ship, arrived, sailing] });
+      if (['FillCargoShipRequest', 'DrawShipRewardRequest'].includes(name)) {
+        assertMilitarySpendAllowed(client, name, body);
+        assert(opts.beforeSend());
+        writes.push(name);
+        if (name === 'FillCargoShipRequest') {
+          assert.deepEqual(body, { shipIndex: 1, cargoIndex: [1] });
+          bag.煎锅 -= 4;
+          ship.orderItem[0].filled = true;
+          ship.status = 1;
+        } else arrived.status = 0;
+        return { reward: { asset: gold } };
+      }
+      return read(name);
+    };
+    const guard = createActionGuard(client, ctx.settings, ctx.ledger, { player });
+    await withAutomaticTasks(client, ctx.settings, () => serviceCargo(client, { ...config, materialName: id => id }, {
+      enabled: () => true, getSettings: ctx.settings, ledger: ctx.ledger, player,
+      beforeAction: async (action) => {
+        const ticket = await guard.before(action);
+        if (scenario === '关闭') settings.cargo.enabled = false;
+        if (scenario === '换日') client.serverClockOffsetMs = 86400_000;
+        return ticket;
+      },
+      afterAction: guard.after, cancelAction: guard.cancel,
+      log: (label, entry) => logs.push(entry?.reason || label)
+    }));
+    if (['海兽培养', '已达标', '跳过', '分组中'].includes(scenario)) {
+      assert.deepEqual(writes, ['FillCargoShipRequest', 'DrawShipRewardRequest'], scenario);
+      assert.equal(ctx.ledger.confirmedCounters().cargoLoads, 1);
+      assert.match(logs.join(' '), /出发/);
+      assert.match(logs.join(' '), /运输中.*北京时间/);
+    } else if (['军备未决', '缺料'].includes(scenario)) {
+      assert.deepEqual(writes, ['DrawShipRewardRequest'], scenario);
+      assert.match(logs.join(' '), scenario === '缺料' ? /煎锅/ : /待确认/);
+    } else {
+      assert.deepEqual(writes, [], scenario);
+      assert.equal(ctx.ledger.snapshot().counters.cargoLoads ?? 0, 0);
+      if (scenario === '读取失败' || scenario === '追分中') assert.match(logs.join(' '), /军备/);
+    }
+  }
+  console.log('通过：贸易港仅在当期军备需贸易积分时让出金币动作，缺料和未决分船处理，换日及关闭撤销预留');
   const loop = fixture();
   Object.assign(loop.settings.loop, { world: false, heroes: false, tasks: false });
   loop.settings.league.autoClimb = false;

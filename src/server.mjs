@@ -133,7 +133,7 @@ const TRACE_MAX_BYTES = (() => {
   return Number.isSafeInteger(value) && value > 0 ? value : 5 * 1024 * 1024;
 })();
 // 基地回包包含全部建筑、库存和海兽；截到 400 字会丢掉核销生产/种植/进阶所需的证据。
-const FULL_TRACE_MESSAGE = /Fleet|Pirate|TreasureLoot|CampaignReport|DailyTaskInfo|Fishing|GainBig|^(?:OnWater|AllItem|AllResource|AllPet)Response$|^SC(?:Factory|Farm|Pet)/;
+const FULL_TRACE_MESSAGE = /Fleet|Pirate|TreasureLoot|CampaignReport|DailyTaskInfo|Fishing|GainBig|^(?:OnWater|AllItem|AllResource|AllPet|CargoShips|DiscountShopBuy)Response$|^SC(?:Factory|Farm|Pet)/;
 
 const STATE_TEXT = {
   IDLE: '未连接',
@@ -2014,7 +2014,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
           const worldPlan = planWorld(survey, { config, settings, usage, extraDemand: baseDemands(extra, config, settings),
             enabled: kind => flags[worldTaskKey(kind)] === true, allowSpeedUp: flags.speedUp, allowReroll: settings.resident.reroll, minOrderExp: settings.resident.minExp });
           const extraPlan = planBaseAutomation(extra, config, settings, usage);
-          const nativePlan = await previewNativeAutomation(client, config, session.player, settings, flags, survey, usage);
+          const nativePlan = await previewNativeAutomation(client, config, session.player, settings, flags, survey, usage, usageFor(session));
           const plan = budgetPreview([...worldPlan.actions, ...extraPlan.actions, ...nativePlan.actions], survey.stock, settings, usage);
           return { checkedAt: new Date().toISOString(), usage, scopeLabel: '基地与点金',
             actions: plan.actions.map(step => ({ label: step.label, kind: step.kind, setting:step.setting, costs: (step.costs ?? []).map(item => ({ name: displayMaterial(config, item.id), num: item.num })) })),

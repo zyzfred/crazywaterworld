@@ -200,10 +200,10 @@ export function baseDemands(snapshot, config, settings) {
   return demands;
 }
 
-export async function previewNativeAutomation(client, config, player, settings, flags, world, usage) {
+export async function previewNativeAutomation(client, config, player, settings, flags, world, usage, ledger = { snapshot: () => usage }) {
   const actions = [], notes = [];
   const enabled = key => flags[key] === true && nativePreferenceEnabled(settings, key);
-  const reads = new Set(['FishEncyclopediaRequest','OnWaterRequest', 'AllItemRequest', 'AllResourceRequest', 'GameEffectRequest', 'CargoShipsRequest', 'WeekInfoRequest', 'WeekOrderInfoRequest']);
+  const reads = new Set(['FishEncyclopediaRequest','OnWaterRequest', 'AllItemRequest', 'AllResourceRequest', 'GameEffectRequest', 'CargoShipsRequest', 'CrossRankInfoRequest', 'WeekInfoRequest', 'WeekOrderInfoRequest']);
   // 除 dryRun 分支外再限定请求白名单，预览路径始终不能发送游戏写入。
   const readonly = new Proxy(client, { get(target, key) {
     if (key === 'request') return (name, ...args) => {
@@ -226,8 +226,8 @@ export async function previewNativeAutomation(client, config, player, settings, 
   if (enabled('antiqueFloaters')) await group('藏品宝箱',()=>collectAntiqueFloaters(readonly,config,{enabled:()=>enabled('antiqueFloaters'),report:record,dryRun:true}));
   if (enabled('floaters')) await group('漂浮物', () => collectFloaters(readonly, config, world.floaters, enabled, record, { settings, dryRun: true }));
   if (enabled('cargo') && player?.level >= (rows(config, 'CargoUnlockCfg')[0]?.playerLevel ?? 9)) await group('贸易港', () => serviceCargo(readonly, config, {
-    enabled: () => enabled('cargo'), getSettings: () => settings, ledger: { snapshot: () => usage }, dryRun: true,
-    log(label, details) { if (details?.action) actions.push(details.action); else if (details?.skipped) notes.push(label); },
+    player, enabled: () => enabled('cargo'), getSettings: () => settings, ledger, dryRun: true,
+    log(label, details) { if (details?.action) actions.push(details.action); else if (details?.skipped) notes.push(label + ' · ' + details.reason); },
   }));
   if (settings.gather.keyOpen && actions.some(action => action.kind === 'autoDive') && world.have('保险箱钥匙') >= 1) {
     actions.push({ kind: 'diveKey', label: '潜水成功后使用 1 把现有保险箱钥匙', costs: [{ id: '保险箱钥匙', num: 1 }] });

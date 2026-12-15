@@ -9,6 +9,22 @@ const now = (c) => Math.floor((Date.now() + (c.serverClockOffsetMs || 0)) / 1000
 const sameBatch = (a, b) => a.refreshCount === b.refreshCount && a.refreshTime === b.refreshTime;
 const request = 'DiscountShopBuyRequest';
 
+// A successful purchase can replace the slot immediately. The top-level
+// reward is what was delivered, shopItem.reward may describe the next offer.
+function rewardItems(reward) {
+  const assets = normalize(reward?.asset);
+  if (!Array.isArray(assets) || !assets.length ||
+      assets.some((a) => !a?.id || !valid(a.num) || !a.num)) return null;
+  return assets.map((a) => JSON.stringify([a.type ?? 0, a.id, a.num])).sort().join('\n');
+}
+
+export function matchesDiscountReceipt(offer, reply) {
+  if (!offer?.id || reply?.shopItem?.id !== offer.id) return false;
+  const expected = rewardItems(offer.reward);
+  if (expected && reply.reward?.asset?.length) return expected === rewardItems(reply.reward);
+  return reply.shopItem.isBuy === true;
+}
+
 export function lowestItem(shop) {
   const items = shop?.shopItem;
   if (!Array.isArray(items) || new Set(items.map((i) => i.id)).size !== items.length) return null;
@@ -67,31 +83,33 @@ export async function runDailyDiscount(client, protocol, config, player, { getSe
   const records = ledger.keyRecords();
   const pending = records[key];
   if (pending?.confirmed) return;
-  if (
-    Object.entries(records).some(
-      ([k, r]) =>
-        k !== key &&
-        k.startsWith(key.split(':').slice(0, 3).join(':') + ':') &&
-        r.details?.kind === 'discountPurchase' &&
-        !r.confirmed &&
-        !r.expired,
-    )
-  )
-    return note('上个游戏日的折扣购买结果待核对，保留记录', true);
   if (!pending && goalRemaining(daily, 1007) === 0) return;
   if (pending) {
-    const info = await read(client, 'DiscountShop');
-    if (
-      live() &&
-      goalRemaining(daily, 1007) === 0 &&
-      info.shopItem?.some((i) => i.id === pending.details?.id && i.isBuy)
-    ) {
-      ledger.resolveKey(key, true);
-      return note('上次折扣购买已核实');
+    const d = pending.details;
+    if (live() && goalRemaining(daily, 1007) === 0 && (!d?.reset || d.reset === reset)) {
+      const bought = d?.receipt === true || (await read(client, 'DiscountShop')).shopItem?.some(
+        (i) => i.id === d?.id && i.isBuy === true,
+      );
+      if (bought && live()) {
+        ledger.resolveKey(key, true);
+        return report({ ok: true, label: '已核实折扣商品 ' + d.id + ' · ' + d.price + ' 钻 · 今日 1/1' });
+      }
     }
     return note('上次折扣购买待确认，未重复购买', true);
   }
   if (!live() || !(goalRemaining(daily, 1007) > 0)) return note('折扣任务已完成或进度待确认');
+  // A different task period is a new purchase, never a retry or settlement of the old ticket.
+  const day = ledger.snapshot().day;
+  const prefix = key.split(':').slice(0, 3).join(':') + ':';
+  for (const [k, record] of Object.entries(records)) {
+    if (!k.startsWith(prefix) || record.details?.kind !== 'discountPurchase' || record.confirmed || record.expired)
+      continue;
+    const prior = /^(\d{4}-\d\d-\d\d):1007$/.exec(k.slice(prefix.length))?.[1];
+    const midnight = Date.parse(day + 'T00:00:00+08:00') / 1000;
+    if (!prior || prior >= day || reset !== midnight + 86400 || goalRemaining(daily, 1007) !== 1 ||
+        daily.dailyTask.find((t) => t.id === 1007).progress !== 0)
+      return note('折扣任务新周期未确认，保留原购买记录', true);
+  }
   const stepReady = async () => {
     const fresh = await read(client, 'DailyTaskInfo');
     return live() && fresh.dailyResetTime === reset && goalRemaining(fresh, 1007) > 0;
@@ -169,19 +187,25 @@ export async function runDailyDiscount(client, protocol, config, player, { getSe
       ticket = await guard.before(action);
       const fresh = await read(client, 'DiscountShop');
       const offer = discountDecision(fresh, config, preferred).item;
-      if (!sameBatch(shop, fresh) || offer?.id !== id || offer.price !== price || !(await stepReady()) || !live()) {
+      const quoted = fresh.shopItem?.find((i) => i.id === id);
+      if (!sameBatch(shop, fresh) || offer?.id !== id || offer.price !== price ||
+          rewardItems(quoted?.reward) !== rewardItems(shop.shopItem.find((i) => i.id === id)?.reward) ||
+          !(await stepReady()) || !live()) {
         await guard.cancel(action, ticket, { notSent: true });
         return note('购买前报价或任务已变化');
       }
       started = true;
-      await client.sendWatch(request, { id }, { window: 600, beforeSend: live });
+      const reply = protocol.DiscountShopBuyResponse
+        ? await client.request(request, { id }, 'DiscountShopBuyResponse', 8000, { beforeSend: live })
+        : await client.sendWatch(request, { id }, { window: 600, beforeSend: live });
       sent = true;
-      const after = await read(client, 'DiscountShop');
+      const receipt = matchesDiscountReceipt(quoted, reply);
+      if (receipt) ledger.updateKeyDetails(key, { kind: 'discountPurchase', id, price, reset, receipt: true });
+      const after = receipt ? null : await read(client, 'DiscountShop');
       const progress = await read(client, 'DailyTaskInfo');
       if (
         !live() ||
-        !sameBatch(fresh, after) ||
-        !after.shopItem?.some((row) => row.id === id && row.isBuy) ||
+        (!receipt && (!sameBatch(fresh, after) || !after.shopItem?.some((row) => row.id === id && row.isBuy))) ||
         progress.dailyResetTime !== reset ||
         goalRemaining(progress, 1007) !== 0
       )

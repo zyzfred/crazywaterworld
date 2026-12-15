@@ -184,26 +184,36 @@ function rememberResidentOrders(session, orders) {
   return keys;
 }
 
-// 只读探测：一次拉齐海面状态、库存、资源田、舰队。
-// 每日奖励档位只决定优先补差。军备只有在当期居民单能计分且目标未达时才接管额外订单。
-async function residentRace(client, config, player, settings, progress) {
+// 居民订单和贸易港的金币共用「居民订单」计分规则，按服务端当期目标决定接管。
+export async function reviewOrderRace(client, config, player, settings, source) {
   if (!settings?.military?.enabled || !settings.loop?.dailies || !settings.dailies?.enabled ||
-      !settings.resident?.enabled || !rankWindow(client, config, player)) return null;
-  const now = Math.floor((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000);
-  const last = nextOrderTier(config, { player, now }).reqNums.at(-1);
-  if (!Number.isSafeInteger(progress?.orderNum) || progress.orderNum < (last ?? 0)) return null;
+      !rankWindow(client, config, player)) return {};
+  const unknown = { reason: '军备主题暂未确认，稍后复核' + source };
   try {
     const data = await readActivity(client, 'CrossRankInfo');
+    const now = Math.floor((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000);
     const state = militaryState(config, data, player, now, settings);
-    if (!state.open || state.target === 'skip' ||
-        !state.rules.some(rule => rule.accessId === '居民订单' && rule.score > 0)) return null;
-    if (state.claimed && (state.target === 'reward' || (state.rank && state.rank <= Number(state.target)))) return null;
-    return '当前军备「' + state.theme + '」仍需居民订单计分，交给军备执行';
+    if (data.grouping || (data.settleTime > 0 && data.settleTime <= now)) return {};
+    if (!state.open) return unknown;
+    const until = state.settleTime;
+    if (state.target === 'skip' || !state.rules.some(rule => rule.accessId === '居民订单' && rule.score > 0) ||
+        (state.claimed && (state.target === 'reward' || (state.rank && state.rank <= Number(state.target)))))
+      return { until };
+    return { until, reason: '当前军备「' + state.theme + '」仍需' + source + '计分，交给军备执行' };
   } catch {
-    return '军备主题暂未确认，稍后复核居民订单';
+    return unknown;
   }
 }
 
+async function residentRace(client, config, player, settings, progress) {
+  if (!settings?.resident?.enabled || !settings.military?.enabled) return null;
+  const now = Math.floor((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000);
+  const last = nextOrderTier(config, { player, now }).reqNums.at(-1);
+  if (!Number.isSafeInteger(progress?.orderNum) || progress.orderNum < (last ?? 0)) return null;
+  return (await reviewOrderRace(client, config, player, settings, '居民订单')).reason ?? null;
+}
+
+// 只读探测：一次拉齐海面状态、库存、资源田、舰队。
 export async function surveyWorld(client, protocol, { config = null, player = null, residentSettings = null, includeWeekOrder = true, includeCargo = false, ordersOnly = false, timeout = 8000 } = {}) {
   const get = async (name) => {
     const responseName = `${name.slice(0, -7)}Response`;
