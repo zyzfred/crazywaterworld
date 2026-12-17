@@ -135,7 +135,8 @@ async function restoreFormation(client, config, ledger, saved, state, enabled) {
 async function runRankMatch(client, config, player, state, { ledger, connected, enabled, eligible, intent }) {
   const reason = leagueBattleReason(state, player, leagueNow(client));
   if (reason) return waiting(reason);
-  if ((await leagueBalances(client)).tickets < 1) return waiting('积分赛挑战券不足，等待恢复');
+  const { tickets } = await leagueBalances(client);
+  if (tickets < 1) return waiting('积分赛挑战券不足，等待恢复');
   const rivals = await readLeagueRivals(client);
   const last = intent === 'drop' ? await readLeagueLast(client, state) : null;
   const targets = intent === 'drop' ? rivals.filter(r => last?.id === r.id && r.id !== state.mine.id)
@@ -152,7 +153,8 @@ async function runRankMatch(client, config, player, state, { ledger, connected, 
       return { ...result, note: result.message };
     }
   }
-  return waiting(intent === 'drop' ? '当前对位无法预判输给榜末，等待候选变化' : '当前候选中没有能预判胜利的对手');
+  return waiting(intent === 'drop' ? '当前对位无法预判输给榜末，等待候选变化'
+    : `已检查 ${targets.length} 名对手，无预判可胜场次，保留 ${tickets} 张挑战券，等待候选变化`);
 }
 
 export async function runLeagueRankAutomation(client, config, player, { ledger, getSettings, connected }) {

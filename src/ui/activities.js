@@ -88,6 +88,7 @@ function activityRows() {
   }
   if (activitiesData && !activitiesData.catalogOnly) rows.push({ id: 'fish', name: '钓鱼图鉴', kind: 'permanent', taskKeys: ['fishBook'] });
   if (activitiesData?.vipLevel > 0) rows.push({ id: 'vip', name: 'VIP 每日奖励', kind: 'permanent', taskKeys: ['vipDaily'] });
+  if (current) rows.push({ id: 'onlineWelfare', name: '在线福利', kind: 'permanent', taskKeys: ['onlineWelfare'] });
   rows.push({ id: 'pirates', name: '海盗首杀', kind: 'permanent', taskKeys: !activitiesData ? [] : activitiesData.status?.pirates?.rankOpen ? ['campaignReports', 'openRankRewards'] : ['campaignReports'] });
   const order = Object.keys(activityKinds);
   const states = ['active', 'upcoming', 'ended', 'unknown'];
@@ -191,6 +192,21 @@ setInterval(() => {
   for (const node of document.querySelectorAll('#activity-tabs [data-end]')) paintActivityTime(node, Number(node.dataset.end));
 }, 30000);
 
+function paintOnlineWelfare(recheck = false) {
+  const state = activitiesData?.status?.onlineWelfare;
+  if (selectedActivity !== 'onlineWelfare' || !state?.nextAt || activitiesAccount !== current) return;
+  const node = $('online-welfare-clock');
+  if (!node) return;
+  const remaining = Math.max(0, Math.ceil(state.nextAt - activityNow()));
+  const parts = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60];
+  node.textContent = remaining ? '距离本档可领还有 ' + parts.map(value => String(value).padStart(2, '0')).join(':') : '已到领取时间';
+  if (recheck && !remaining && !state.ready && !state.rechecking && !snapshot.paused && snapshot.connected && !$('tab-activities').classList.contains('hidden')) {
+    state.rechecking = true;
+    refreshActivities();
+  }
+}
+setInterval(() => paintOnlineWelfare(true), 1000);
+
 function selectActivity(id, focus = false) {
   const row = activityRows().find(item => item.id === id);
   const state = row && activityLifecycle(row);
@@ -241,6 +257,12 @@ function renderActivityDetail() {
     return;
   }
   for (const line of activitiesData.status?.[row.id]?.lines ?? []) box.appendChild(el('p', null, line));
+  if (row.id === 'onlineWelfare' && activitiesData.status?.onlineWelfare?.nextAt) {
+    const countdown = el('p', 'config-help');
+    countdown.id = 'online-welfare-clock';
+    box.appendChild(countdown);
+    paintOnlineWelfare();
+  }
   if (row.weekType === 4) {
     const lottery = activitiesData.lottery;
     box.appendChild(el('p', null, lottery ? '累计抽奖 ' + lottery.times + ' 次 · ' + (lottery.required == null ? '全部档位已领完' : '下一档 ' + lottery.required + ' 次' + (lottery.ready ? '（可领取）' : '')) : activitiesData.lotteryError ? '抽奖进度读取失败，详情见运行日志' : '暂无抽奖进度'));
@@ -295,6 +317,7 @@ function renderActivityTask(box, row, task) {
     weekOrderFinal: '全部档位完成后领取最终奖励。',
     weekOrderSubmit: '材料备齐后提交一次商人订单。',
     vipDaily: '领取已达到 VIP 等级的每日免费奖励。',
+    onlineWelfare: '每领一档才开始下一档计时。挂机会自动核对进度，无需停留在此页面。手动领取仅处理当前档。',
     campaignReports: '海盗战斗等奖励留在战报里，这里一键领取。账号挂机运行且本活动自动挂机与战报领取均开启时，收到新战报会自动领取。',
     openRankRewards: '领取各个开服冲榜已达标的积分奖励。排名奖励由游戏在活动结束后发放。',
   };
@@ -302,7 +325,9 @@ function renderActivityTask(box, row, task) {
   const bar = el('div', 'activity-controls');
   const button = smallButton(pendingActivities.has(key) ? '执行中…' : task.key === 'edict' ? '解符一次（最多 1 份贡品）' : task.key === 'weekOrderSubmit' ? '提交商人订单' : task.key === 'weekOrderFinal' ? '领取最终奖励' : '执行一次');
   button.dataset.activityRun = task.key;
+  if (task.key === 'onlineWelfare' && !pendingActivities.has(key)) button.textContent = '领取当前档';
   button.disabled = pendingActivities.has(key) || snapshot.connected !== true || snapshot.paused || disconnected.has(account)
+    || task.key === 'onlineWelfare' && !activitiesData.status?.onlineWelfare?.ready
     || activityLifecycle(row) !== 'active' || activitiesData.catalogOnly;
   const spinInput = task.key === 'compassSpin' ? spinCountInput(account) : null;
   button.onclick = async () => {

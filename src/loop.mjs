@@ -41,6 +41,7 @@ import { serviceAntiqueRecruit } from './antique-recruit.mjs';
 import { claimAdShop, beginAdRound } from './ad-shop.mjs';
 import { claimAfkAd, claimAdSpeedUps } from './ad-rewards.mjs';
 import { rewardSchedule } from './reward-schedule.mjs';
+import { claimOnlineWelfare, scheduleOnlineWelfare } from './online-welfare.mjs';
 import { normalize } from './worlds.mjs';
 import { surveyTasks, runTasks } from './tasks.mjs';
 import { surveyDailies, runDailies } from './dailies.mjs';
@@ -211,6 +212,14 @@ export async function runLoop(client, protocol, {
     leagueAt = 0; leagueVersion++; leagueFailCount = 0; leagueLastError = null; leagueLastErrorAt = 0;
   };
   const leagueConnected = () => Boolean(allowMutate && isEnabled && usageLedger && scheduler.active());
+  const welfareActive = () => Boolean(usageLedger && scheduler.active() && isEnabled?.('onlineWelfare')
+    && nativePreferenceEnabled(getSettings(), 'onlineWelfare'));
+  const welfareNext = () => {
+    if (!welfareActive()) return Infinity;
+    const due = rewards.nextCheck('onlineWelfare');
+    return due ? due * 1000 - (client.serverClockOffsetMs ?? 0) : 0;
+  };
+  scheduler.listen(client, 'onlineWelfareChanged', scheduler.wake);
   const leagueNext = () => {
     if (!leagueConnected() || leagueOpenReason(config, player, leagueNow(client))) return Infinity;
     return leagueAt > Date.now() ? leagueAt : nextLeagueRankCheck(client, getLeagueSettings(), usageLedger);
@@ -244,6 +253,7 @@ export async function runLoop(client, protocol, {
   };
   scheduler.listen(client, 'message', ({ name, body }) => {
     if (name === 'SCAllActivity' || name === 'SCServerTimeChanged') wakeActivities();
+    if ((name === 'SCServerTimeChanged' || name === 'SCDailyTaskReset') && welfareActive()) scheduler.wake();
     const arenaTicketsChanged = name === 'SCUpdateResource' && body?.list?.some(row => row.res === 5)
       || name === 'SCResourceRecovery' && body?.res?.some(row => row.res === 5);
     if (arenaTicketsChanged && arenaActive() && ['daily', 'overflow'].includes(arenaMode(Date.now() + (client.serverClockOffsetMs || 0)))) {
@@ -343,6 +353,20 @@ export async function runLoop(client, protocol, {
     let afkDeadline;
     const rememberDeadline = time => { afkDeadline = time; };
     const logReward = (entry, category = '领奖') => stepLog('tasks')({ title: entry.label, ...entry, taskKey:entry.taskKey||entry.key, category });
+    async function checkOnlineWelfare() {
+      if (welfareNext() > Date.now()) return;
+      const taskKey = 'onlineWelfare';
+      let entry;
+      try {
+        entry = await claimOnlineWelfare(client, config, { player, ledger: usageLedger, enabled: welfareActive });
+      } catch (error) {
+        entry = { label: '在线福利', ok: false, error: error.message, checkAt: rewards.now() + 60 };
+      }
+      summary.tasks.results.push({ ...entry, taskKey });
+      if (entry.ok) summary.tasks.planned++;
+      logReward({ ...entry, taskKey }, '活动');
+      scheduleOnlineWelfare(rewards, entry);
+    }
     async function checkDoubleReward() {
       if (!doubleRewardActive() || doubleRewardNext() > Date.now()) return;
       const taskKey = 'cityWar.rewardDouble', code = getSettings().cityWar.rewardCode, version = doubleRewardVersion;
@@ -413,7 +437,11 @@ export async function runLoop(client, protocol, {
         const result = await runLeagueRankAutomation(client, config, player, { ledger: usageLedger, getSettings: getLeagueSettings, connected: leagueConnected });
         leagueFailCount = 0; leagueLastError = null; leagueLastErrorAt = 0;
         if (result.ok || result.note !== leagueLastNote) {
-          const entry = { ...result, reason: result.skipped || result.pending ? result.note : undefined, title: '跨服积分赛排名策略' };
+          const entry = { ...result, title: '跨服积分赛排名策略' };
+          if (result.skipped || result.pending) {
+            entry.reason = result.note;
+            delete entry.note;
+          }
           summary.dailies.results.push(entry);
           if (result.ok) { summary.dailies.planned++; interval = 5000; }
           stepLog('dailies')(entry);
@@ -826,6 +854,7 @@ export async function runLoop(client, protocol, {
       if (stop.aborted) return;
       await checkArenaRush();
       await checkLeagueRank();
+      await checkOnlineWelfare();
       beginAdRound(client);
       await checkFactoryDue({ checkpoint: true });
       if (!isEnabled && enabled('tasks')) {
@@ -942,6 +971,7 @@ export async function runLoop(client, protocol, {
         } catch (error) { phaseFailure('tasks', '城战在线奖励', error); }
       }
       if (isEnabled) {
+        await checkOnlineWelfare();
         const extraReport=entry=>{summary.tasks.results.push(entry);if(!entry.skipped)summary.tasks.planned++;logReward(entry,'免费领奖');};
         for(const [key,service] of [['vipDailyGift',claimVipDaily],['guildTitleReward',claimGuildTitleReward],['limitedFreeGifts',claimLimitedFree],['weekHeroStar',claimWeekHeroStar],['pirateRankRewards',(c,f,o)=>claimOpenRank(c,f,o,3)],['warRankRewards',(c,f,o)=>claimOpenRank(c,f,o,4)],['festivalActiveRewards',claimFestivalActive],['battleReportRewards',claimReportRewards],['leagueCollect',claimLeagueCollect],['leaguePassRewards',claimLeaguePass],['weekSupplyFree',claimWeekSupply],['worldBossRewards',claimWorldBossDamage],['comicDrama',claimComicDrama],['tournamentDailyGift',claimTournamentDaily]]) {
           await checkFactoryDue({ checkpoint: true });
@@ -1387,7 +1417,7 @@ export async function runLoop(client, protocol, {
             fleetMaintenanceEnabled(getSettings()) ? maintenanceAt : Infinity,
             getSettings()?.radar.runEnabled !== false && getSettings()?.radar.enabled ? radarAt : Infinity,
             isEnabled && enabled('upgrade') ? upgradeAt : Infinity,
-            treasureNext(),
+            treasureNext(), welfareNext(),
             cityWarEnabled(getSettings()) ? cityWarAt : Infinity,
             forgeEnabled(getSettings()) ? forgeAt : Infinity,
             antiqueEnabled(getSettings()) ? antiqueAt : Infinity, afkAt);
@@ -1402,6 +1432,7 @@ export async function runLoop(client, protocol, {
           await scheduler.runDue('arenaRush', arenaNext, checkArenaRush);
           await scheduler.runDue('military', militaryNext, checkMilitary);
           await scheduler.runDue('leagueRank', leagueNext, checkLeagueRank);
+          await scheduler.runDue('onlineWelfare', welfareNext, checkOnlineWelfare);
           const checkUpgrade = !!isEnabled && enabled('upgrade') && upgradeAt <= Date.now();
           if (factorySchedule.due() || checkUpgrade) {
             await scheduler.runDue('factory', () => Math.min(factorySchedule.nextAt(),

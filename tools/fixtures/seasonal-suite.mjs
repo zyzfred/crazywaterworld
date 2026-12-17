@@ -1,4 +1,4 @@
-// 活动样本使用本地真实配置和协议编解码，不登录游戏。
+// 11 月联动场景使用本地协议和配置，单独固定 12.17 已下线的积分档和广告包。
 import { EventEmitter } from 'node:events';
 import { getConfig } from '../../src/config.mjs';
 import { loadProtocol } from '../../src/proto.mjs';
@@ -7,7 +7,15 @@ import { defaultSettings } from '../../src/automation-settings.mjs';
 
 export function seasonalFixture() {
   const protocol = loadProtocol(),
-    config = getConfig(),
+    source = getConfig(),
+    config = { ...source, tables: { ...source.tables,
+      SnowBallScoreRewardCfg: { data: [100, 200, 300].map((score, i) => ({ id: i + 1, score })) },
+      SnowBallGiftCfg: { data: [
+        { packId: 1000, price: 0, chargeId: '', limitCount: 1 },
+        { packId: 1001, price: -1, chargeId: '', limitCount: 1 },
+        ...source.tables.SnowBallGiftCfg.data.filter(row => row.chargeId),
+      ] },
+    } },
     settings = defaultSettings();
   const now = Math.floor(Date.UTC(2026, 10, 5, 4) / 1000);
   const client = new EventEmitter();

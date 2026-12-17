@@ -50,7 +50,7 @@ export const sameLeagueValue = same;
 
 function rankRow(row) {
   return row ? { id: leagueId(row.playerId), rank: validInt(row.rank, 1) ? row.rank : null,
-    name: row.nickname || '', worldId: leagueId(row.worldId), score: validInt(row.score) ? row.score : null, power: powerOf(row.power) } : null;
+    name: row.nickname || '', worldId: leagueId(row.worldId), score: powerOf(row.score), power: powerOf(row.power) } : null;
 }
 
 export async function readLeagueInfo(client, config) {

@@ -95,6 +95,7 @@ flowchart LR
 | 资源→联盟 → 福利/求助/科技/单次互助 | `POST /api/guild/welfare`、`aid/claim`、`tech/upgrade`、`mutual/start` | 单次互助按预设周期检查并向选定盟友赠料/求助，跨日或断开停止 | 游戏内领联盟福利、收求助物资、升1级科技、循环互助刷贡献 |
 | 资源→英雄与装备 → 养成/任命/装备/阵容/编队 | `POST /api/heroes/run`、`appointments/run`、`equipment/wear\|enhance`、`equipment/crafting/*`、`lineups/apply`、`fleets/formation` | 先按游戏红点/攻略/状态核对，再串行发送 | 游戏内给英雄升级/升星/升技能、自动职位任命、穿戴/强化/制作装备、套用推荐阵容、初始化空舰队编队 |
 | 资源→活动 → 不差钱/超凡英雄/海商王/通用活动 | `POST /api/{week-order,hero-raid,merchant,activities}/settings`、`POST /api/activities/run`、`week-order/submit\|buy`、`merchant/step` | 活动配置支持未开放时预配置；单次执行共用持久防重账本 | 游戏内提交/买料完成不差钱订单、海商王单步交易、领取对应周期/限时活动奖励 |
+| 资源→活动→在线福利 | `GET /api/activities`、`POST /api/activities/run` | 只读显示已领数、当前档奖励及倒计时。自动和手动按账号排队并回读确认 | 对应主界面「在线福利」的七档宝箱，与城战在线奖励、VIP 礼包分别控制 |
 | 资源→礼包兑换 →「开始兑换」 | `POST /api/gift-codes/redeem` | 多账号各自排队、发送跨账号严格串行；未连账号自动登录；限频同批全停 | 游戏内批量兑换礼包码，奖励发往邮箱/背包 |
 
 ---

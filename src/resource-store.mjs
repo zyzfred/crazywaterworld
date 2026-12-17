@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const RESOURCE_SERVER = 'https://dhyaoj-cdn.khlgamen.com/HotUpdateRes/wx/';
-export const DEFAULT_RESOURCE_APP_VERSION = '1.14.5';
+export const DEFAULT_RESOURCE_APP_VERSION = '1.16.0';
 export const resourceDirectory = (env = process.env) => path.resolve(env.CW_RESOURCE_DIR || path.join(import.meta.dirname, '../work/cdn/resources'));
 
 // active.json 只指向已完整验证的不可变目录。持有旧快照的任务可以继续读旧地图。

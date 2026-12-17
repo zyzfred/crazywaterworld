@@ -85,6 +85,14 @@ await test('走江积分、战令及免费/广告助力分别回读，二次检�
   assert.equal(f.sent('BattlePassGotRewardRequest')[0].body.type, 10);
   assert.deepEqual(f.sent('GotAdvRewardRequest')[0].body, { type: 4, id: 1001 });
 });
+await test('走江移除广告包和积分表后，仅请求仍在配置内的免费礼包', async () => {
+  const f = setup();
+  delete f.config.tables.SnowBallScoreRewardCfg;
+  f.config.tables.SnowBallGiftCfg.data = f.config.tables.SnowBallGiftCfg.data.filter(row => row.price !== -1);
+  await f.run(riverActivity, 'riverScore');
+  await f.run(riverActivity, 'riverHelp');
+  assert.deepEqual(f.state.writes, [{ name: 'SnowballClaimGiftRequest', body: { packId: 1000 } }]);
+});
 await test('广告权益不足等待后领取，活动未开放不读写活动协议', async () => {
   const f = setup();
   f.player.vip.vipLevel = 0;

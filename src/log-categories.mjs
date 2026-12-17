@@ -30,7 +30,7 @@ export function classifyLog(message, extra = {}) {
   if (/工厂|排产|播种|农田|锻造|采集|钓鱼|潜水|拾荒|收取.*成品|MakeEquip/.test(text)) return 'production';
   if (/居民|贸易港|随机事件|事件.*选择|Refugee|Merchant/.test(text)) return 'events';
   if (/建筑|建造|竣工|蓝图|升级.*厂/.test(text)) return 'building';
-  if (/走江|罗盘|军备|海上风采|战令|酆都|活动|周抽奖|周战令|驱邪|法旨|罗盘|酆都|剿匪榜|杀敌榜|积分赛|世界Boss|WorldBoss|礼包.*周|Linkage/.test(text)) return 'activity';
+  if (/走江|罗盘|军备|海上风采|战令|酆都|活动|周抽奖|周战令|驱邪|法旨|罗盘|酆都|剿匪榜|杀敌榜|在线福利|ChannelReward|积分赛|世界Boss|WorldBoss|礼包.*周|Linkage/.test(text)) return 'activity';
   if (/领奖|领取|邮件|任务|宝箱|免费|赠礼|Reward/.test(text)) return 'daily';
   if (/挂机|自动项目/.test(text)) return 'idle';
   return 'system';

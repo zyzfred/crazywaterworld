@@ -81,15 +81,30 @@ export async function writeLeagueFormation(client, config, formation, enabled) {
   return state;
 }
 
+// 有些回读保留队号，有些把换位后的队伍按位置重新编号。只接受这两种精确排列。
+function orderProof(state, order) {
+  const moved = order.map(index => state.teams.find(team => team.index === index));
+  const positions = moved.map((team, i) => ({ ...team, index: i + 1 }));
+  return { roster: rosterSignature(state.teams), originalOrder: leagueOrder(state), temporaryOrder: order,
+    positionalRoster: rosterSignature(positions), roomDan: state.roomDan };
+}
+
+function matchesOrder(state, proof) {
+  const roster = rosterSignature(state.teams), order = leagueOrder(state);
+  return (roster === proof.roster && sameLeagueValue(order, proof.temporaryOrder))
+    || (roster === proof.positionalRoster && order.every((id, i) => id === i + 1));
+}
+
 export async function writeLeagueOrder(client, config, order, expected, enabled) {
   if (sameLeagueValue(leagueOrder(expected), order)) return expected;
+  const proof = orderProof(expected, order);
   await ready(client, enabled);
   let error;
   try { await leagueRequest(client, 'LeagueFormationSequence', { index: order }, 'LeagueFormationResponse'); }
   catch (cause) { if (rejected(cause, 'LeagueFormationSequence')) throw cause; error = cause; }
   const state = await readLeagueInfo(client, config);
-  if (state.period !== expected.period || rosterSignature(state.teams) !== rosterSignature(expected.teams)
-    || !sameLeagueValue(leagueOrder(state), order)) throw error ?? Error('服务端尚未确认本次出战顺序');
+  if (state.period !== expected.period || state.roomDan !== expected.roomDan || state.mine?.id !== expected.mine?.id
+    || !matchesOrder(state, proof)) throw error ?? Error('服务端尚未确认本次出战顺序');
   return state;
 }
 
@@ -171,11 +186,13 @@ function reportResult(reports, details) {
 async function healOrder(client, config, details, enabled) {
   if (sameLeagueValue(details.originalOrder, details.temporaryOrder)) return 'unchanged';
   const current = await readLeagueInfo(client, config);
-  if (current.mine?.id !== details.self || current.period !== details.period || rosterSignature(current.teams) !== details.roster) return 'changed';
+  if (current.mine?.id !== details.self || current.period !== details.period
+    || details.roomDan != null && current.roomDan !== details.roomDan) return 'changed';
   const order = leagueOrder(current);
-  if (sameLeagueValue(order, details.originalOrder)) return 'restored';
-  if (!sameLeagueValue(order, details.temporaryOrder)) return 'changed';
-  await writeLeagueOrder(client, config, details.originalOrder, current, enabled);
+  if (rosterSignature(current.teams) === details.roster && sameLeagueValue(order, details.originalOrder)) return 'restored';
+  if (!matchesOrder(current, details)) return 'changed';
+  const restore = details.originalOrder.map(id => order[details.temporaryOrder.indexOf(id)]);
+  await writeLeagueOrder(client, config, restore, current, enabled);
   return 'restored';
 }
 
@@ -233,23 +250,22 @@ export async function leagueFightOnce(client, config, player, options) {
   const previousReports = (await readLeagueReports(client)).map(r => r.key).filter(Boolean);
   await ready(client, enabled);
   let details = { phase: 'preparing', self: state.mine.id, name: initial.rival.name, worldId: initial.rival.worldId, target,
-    teamCount: state.teamCount, originalOrder: leagueOrder(state), temporaryOrder: initial.plan.order,
-    roster: rosterSignature(state.teams), period: state.period, intent, previousReports };
+    teamCount: state.teamCount, ...orderProof(state, initial.plan.order), period: state.period, intent, previousReports };
   ledger.reserve({}, {}, {}, { uniqueKey: key, details });
   try {
     const beforeOrder = await readLeagueInfo(client, config);
     if (leagueVersion(beforeOrder) !== leagueVersion(state)) throw Object.assign(Error('阵容已变化，请重新预览'), { notSent: true });
     await writeLeagueOrder(client, config, details.temporaryOrder, beforeOrder, enabled);
     const fresh = await readLeagueInfo(client, config);
-    if (!eligible(fresh) || fresh.period !== details.period || rosterSignature(fresh.teams) !== details.roster
-      || !sameLeagueValue(leagueOrder(fresh), details.temporaryOrder)) return await finishFight(client, config, ledger, key, details, connectionEnabled);
+    if (!eligible(fresh) || fresh.period !== details.period || fresh.mine?.id !== details.self || fresh.roomDan !== details.roomDan
+      || !matchesOrder(fresh, details)) return await finishFight(client, config, ledger, key, details, connectionEnabled);
     const rivals = await readLeagueRivals(client);
     if (intent === 'drop' && (await readLeagueLast(client, fresh))?.id !== target) {
       details.rejection = '榜末玩家已变化，等待重新确认';
       return await finishFight(client, config, ledger, key, details, connectionEnabled);
     }
     const checked = await previewLeagueFight(client, config, player, target, { state: fresh, rivals, intent });
-    if (!checked.plan || !sameLeagueValue(checked.plan.order, details.temporaryOrder) || !sameLeagueValue(initial.enemy, checked.enemy)) {
+    if (!checked.plan || !sameLeagueValue(checked.plan.order, leagueOrder(fresh)) || !sameLeagueValue(initial.enemy, checked.enemy)) {
       details.rejection = checked.reason || '对手出战阵容已变化，等待重新对位';
       return await finishFight(client, config, ledger, key, details, connectionEnabled);
     }

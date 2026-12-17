@@ -32,7 +32,7 @@
 | 远征 | `expedition.mjs`、`expedition-loadout.mjs` | 独立于世界远征舰队。读真实关卡、名单、血量与待选增益，预览本轮换装和阵容。执行一关后回读，确认胜利再选增益。进度类写操作用账号队列与持久记录防止未知结果重发。 |
 | 推关与试炼 | `challenge-automation.mjs`, `stages.mjs`, `trials.mjs`, `trial-sweeps.mjs`, `battle-pacing.mjs` | 挂机主线/试炼共用配置与失败上限（跨重连保留）；手动挑战参数独立；主线与试炼在账号队列共用 5s 发送间隔，明确拒绝不计战败，未知战果不重发 |
 | 竞技场 | `arena.mjs`, `arena-rush.mjs` | 只开日常挑战时有券就打。两项都开时白天攒券并在发券前腾位，只开冲榜时白天全程留券。23:40 起优先挑战战力上限内的最高名次，同一对手三次确认战败后换人。入口为「挑战 → 竞技场」。 |
-| 跨服积分赛 | `league-state.mjs`, `league-operations.mjs`, `league-sunday.mjs` | 读取赛况和真实队伍数据，复用串行挑战、临时调序、单张手动购券与持久核对。周日升保降由段位和实时排名驱动，降段只允许对本组榜末主动掉分。 |
+| 跨服积分赛 | `league-state.mjs`, `league-operations.mjs`, `league-sunday.mjs` | 候选积分按 int64 转安全整数。临时调序记录原阵容和按位置重编号后的阵容摘要。战后仅对已核实的临时阵容执行逆向换位。周日升保降由段位和实时排名驱动，降段只允许对本组榜末主动掉分。 |
 | 海盗讨伐与扫荡 | `pirates.mjs`, `pirate-advance.mjs`, `pirate-board.mjs`, `pirate-recovery.mjs`, `pirate-sweeps.mjs` | 首杀按本人首杀记录推进；日常扫荡用每日免费次数（无舰队、不耗汽油）；未知首杀等待个人战报证据或 15 分钟归队窗口 |
 | 万吨巨轮 | `treasure-loot.mjs`, `treasure-follow.mjs`, `treasure-reward-filter.mjs`, `treasure-refresh.mjs` | 默认「只抢万吨货轮」。可按北京时间 08:00、09:00、10:00 的刷新批次筛选万吨，也可在 21:00 后用中小货轮兜底补足每日 3 次奖励。跟随名单用于同船首次出征，确认后按反复攻占设置接续。遵守避战、外盟以及奖励的精确与通配筛选 |
 | 城战接续 | `city-war.mjs`, `city-war-targets.mjs`, `city-war-speed.mjs` | 逐队设置攻守、维修及行军加速档位。原生委任关闭或已达配置额度后接续，在职责允许的目标中按队列分流，同队列从实际返城点就近，拥挤不停派。派遣确认后，行军剩余时间高于目标时按钻石预算逐次加速。免费驻防保持 0 行军汽油 |
@@ -53,6 +53,7 @@
 
 | 子系统 | 核心模块 (`src/*.mjs`) | 核心职责与关键约束 |
 | --- | --- | --- |
+| 在线福利 | `online-welfare.mjs` | `AliPayOnlineRewardCfg` 与 `FreeRewardCfg` 唯一匹配七个「全渠道在线奖励」编号。按 `ChannelRewardInfoResponse.rewardInfo` 连续已领档位确定下一档。只发当前档 `GotChannelRewardRequest`，回读同档 `received` 才确认。回归见 `tools/selftest-online-welfare.mjs` 与 `tools/selftest-activity-actions.mjs`。 |
 | 日常与基础领奖 | `dailies.mjs`, `daily-single.mjs`, `tasks.mjs`, `claim-rewards.mjs`, `mail.mjs`, `free-rewards.mjs`, `extra-free-rewards.mjs`, `extra-rewards.mjs`, `missing-rewards.mjs`, `side-rewards.mjs`, `world-online-rewards.mjs`, `hero-recruit-rewards.mjs`, `hero-show-rewards.mjs` | 邮件按服务端总数逐页读取，再以邮件 ID 回读确认。漫剧每日重看末集。擂台赛仅靠推送记录状态。赛季宝箱默认关（每箱 3 钥匙、每轮最多 5 箱） |
 | 海商王全套 | `merchant-activity.mjs`, `merchant-planner.mjs`, `merchant-strategy.mjs`, `merchant-speed.mjs`, `merchant-upgrade.mjs`, `merchant-monitor.mjs`, `merchant-journal.mjs`, `merchant-report.mjs` | 批次成本核算、多商品采购、到港核价、紧缺情报自动共享、刷新等待、活动末期清仓窗口、指针加速与补购、商船回本评估升级、分期成交账本 |
 | 超凡英雄 & 不差钱 & 周期活动 | `hero-raid-automation.mjs`, `activities.mjs`, `activity-actions.mjs`, `activity-automation.mjs`, `activity-availability.mjs`, `activity-catalog.mjs`, `seasonal-activities.mjs` | 超凡英雄（挑战/订单/转盘/领奖）；不差钱商人（统一调用 `runWeekOrder`，共用防重与预留）；军备/走江/酆都/罗盘/风采；按服务端下发时间自动启停并持久化目录 |

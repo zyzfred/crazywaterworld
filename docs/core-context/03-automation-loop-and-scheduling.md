@@ -4,6 +4,10 @@
 
 ---
 
+## 在线福利
+
+`onlineWelfare` 在冲榜检查后和免费领奖阶段核对到期时间，轮间通过 `runDue` 复用账号队列。活动总开关及任务开关分别为 `activityAutomation.onlineWelfare` 和 `schedule.onlineWelfare`。登录成功记录 `readyAtMs`，计时统一按服务器校正的秒数。后续以领取时间 `gotTs` 为先，缺失时复用账本确认时间或首次观察时间。手动执行后清除旧期限并唤醒调度。换日触发复查，每一档仍要以实际已领状态为准。
+
 ## 货轮及硅矿保护
 
 详细货轮、旧版世界宝藏和硅矿共用 `contest-safety.mjs`。旧版也由 `loop.mjs` 传入账号账本。出发前复查保护状态，保护时不追加新派遣，保留已有占用核对与独立的 `retreatOnly` 撤回。停派不改变已存设置。验证见 `tools/selftest-update.mjs`、`tools/selftest-silicon.mjs`。

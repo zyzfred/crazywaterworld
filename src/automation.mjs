@@ -64,6 +64,7 @@ export const automationTasks = [
   ['weekOrderFinal', '不差钱商人最终奖励', '周期活动', true],
   ['weekOrderSubmit', '不差钱商人自动完成订单', '周期活动', false],
   ['vipDaily', 'VIP 每日免费奖励', '领奖', true],
+  ['onlineWelfare', '领取在线福利', '领奖', true],
   ['campaignReports', '战报奖励（海盗战斗等）', '领奖', true],
   ['openRankRewards', '开服冲榜积分奖励', '领奖', true],
   ['pirateRankRewards', '剿匪榜达标奖励', '限时活动', true],

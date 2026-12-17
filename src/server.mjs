@@ -543,7 +543,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
 
   function activityCatalogView(session, activities, catalogOnly = false) {
     const current = settingsView(session);
-    const keys = new Set(['fishBook', 'vipDaily', 'campaignReports', 'openRankRewards', ...activities.flatMap(row => row.taskKeys ?? [])]);
+    const keys = new Set(['fishBook', 'vipDaily', 'onlineWelfare', 'campaignReports', 'openRankRewards', ...activities.flatMap(row => row.taskKeys ?? [])]);
     return {
       activities: activities.map(row => {
         const control = activityAutomationControl(row);
@@ -2695,7 +2695,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
       if (route === 'GET /api/activities') {
         const { account, session } = scoped_(parsed);
         const client = await ensureConnected(session, account);
-        const view = await activityView(client, client.festivals, loadConfigSafe(), session.player);
+        const view = await readJob(session, () => activityView(client, client.festivals, loadConfigSafe(), session.player, usageFor(session)));
         view.vipLevel = session.player?.vip?.vipLevel ?? 0;
         view.compassSpinCount = session.preferences?.eventActions.compassDrawCount ?? session.loop.compassSpinCount;
         view.compassSpinEditable = !session.preferences;

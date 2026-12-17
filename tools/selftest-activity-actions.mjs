@@ -68,7 +68,7 @@ function fixture() {
   for (const message of ['不差钱商人', '商人订单提交', '周订单提交', 'FinishWeekOrderRequest']) {
     assert.equal(classifyLog(message), 'orders');
   }
-  for (const message of ['超凡英雄', 'HeroRaidChallengeRequest', 'HeroRaidPrizeRequest']) {
+  for (const message of ['超凡英雄', 'HeroRaidChallengeRequest', 'HeroRaidPrizeRequest', '在线福利', 'GotChannelRewardRequest']) {
     assert.equal(classifyLog(message), 'activity');
   }
 }
@@ -76,6 +76,26 @@ function fixture() {
 // Execute the browser's order rendering and confirmation handlers with a small
 // DOM fixture so naming changes also exercise the actual purchase/submit wiring.
 const activityScript = fs.readFileSync(new URL('../src/ui/activities.js', import.meta.url), 'utf8');
+{
+  const clockNode = {}, state = { nextAt: 1310, ready: false };
+  let time = 0, refreshes = 0;
+  const ui = { activitiesData: { status: { onlineWelfare: state } }, current: 'demo', activitiesAccount: 'demo',
+    selectedActivity: 'onlineWelfare', snapshot: { connected: true }, activityNow: () => time,
+    $: id => id === 'online-welfare-clock' ? clockNode : { classList: { contains: () => false } },
+    refreshActivities: () => { refreshes++; }, setInterval() {} };
+  const paint = vm.runInNewContext(activityScript.slice(activityScript.indexOf('function paintOnlineWelfare('),
+    activityScript.indexOf('function selectActivity(')) + '\npaintOnlineWelfare', ui);
+  paint(true);
+  assert.match(clockNode.textContent, /00:21:50/);
+  time = state.nextAt;
+  ui.snapshot.paused = true;
+  paint(true);
+  assert.equal(refreshes, 0);
+  ui.snapshot.paused = false;
+  paint(true);
+  paint(true);
+  assert.equal(refreshes, 1);
+}
 const orderHandlersStart = activityScript.indexOf('function renderActivityOrder()');
 const orderHandlersEnd = activityScript.indexOf('async function refreshActivities()', orderHandlersStart);
 assert(orderHandlersStart >= 0 && orderHandlersEnd > orderHandlersStart);
@@ -345,6 +365,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-activity-actions-'));
 }
 process.env.CW_DATA_DIR = dir;
 process.env.CW_CONFIG_PACK = path.join(dir, 'config.json');
+config.tables.AliPayOnlineRewardCfg = { data: [1, 120, 180, 300, 600, 1800, 7200].map((time, i) => ({ id: '全渠道在线奖励' + (i + 1), time })) };
+config.tables.FreeRewardCfg = { data: config.tables.AliPayOnlineRewardCfg.data.map(({ id }) => ({ id, reward: [['RUBY', 50]] })) };
 fs.writeFileSync(process.env.CW_CONFIG_PACK, JSON.stringify(Object.entries(config.tables).map(([name, table], index) => [index + 1, name, table])));
 const { PAGE } = await import('../src/page.mjs');
 assert.match(PAGE, /<button\b[^>]*data-resource-tab="activities"[^>]*>活动<\/button>/);
@@ -378,7 +400,15 @@ try {
   session.player = { level: 20 };
   const savedTasks = { ...session.loop.tasks };
   let block, kills = 0;
+  const channelRewards = [];
+  game.readyAtMs = Date.now() - 5000;
   game.request = async (name, body) => {
+    if (name === 'ChannelRewardInfoRequest') return { rewardInfo: structuredClone(channelRewards) };
+    if (name === 'GotChannelRewardRequest') {
+      assert.deepEqual(body, { rewardId: '全渠道在线奖励1' });
+      channelRewards.push({ ...body, received: true, gotTs: initialTime });
+      return {};
+    }
     if (name === 'WeekInfoRequest') return { activityTime: [] };
     if (name === 'FishEncyclopediaRequest') return {};
     if (name === 'EvilExpelInfoRequest') {
@@ -393,6 +423,15 @@ try {
   assert.equal(view.status, 200);
   assert.equal(view.data.activities.filter(row => row.id.startsWith('linkage:')).length, 6);
   assert(view.data.eventTasks.some(row => row.key === 'fishBook'));
+  assert(view.data.eventTasks.some(row => row.key === 'onlineWelfare' && row.enabled));
+  assert.equal(view.data.status.onlineWelfare.ready, true);
+  assert.equal(channelRewards.length, 0);
+  const welfare = { activityId: 'onlineWelfare', taskKey: 'onlineWelfare', confirm: true };
+  assert.equal((await request('activities/run', { ...welfare, activityId: 'vip' })).status, 400);
+  assert.equal((await request('activities/run', welfare)).data.results[0].ok, true);
+  assert.equal((await request('activities/run', welfare)).data.results[0].skipped, true);
+  assert.equal((await request('activities')).data.status.onlineWelfare.nextAt, initialTime + 120);
+  assert.equal(channelRewards.length, 1);
   const payload = { activityId: 'linkage:101:30', taskKey: 'evilExpel', confirm: true };
   assert.equal((await request('activities/run', { ...payload, confirm: false })).status, 400);
   assert.equal(kills, 0);

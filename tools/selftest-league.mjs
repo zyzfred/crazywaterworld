@@ -80,7 +80,10 @@ function fixture(options = {}) {
         }
         case 'LeagueReportListRequest': return { reports: state.hideReports ? [] : structuredClone(state.reports) };
         case 'LeagueFormationSequenceRequest':
-          state.order = [...body.index];
+          if (state.reindex) {
+            const moved = body.index.map(i => state.teams.find(team => team.index === i));
+            state.teams = moved.map((team, i) => ({ ...team, index: i + 1 }));
+          } else state.order = [...body.index];
           return { formations: ownTeams() };
         case 'LeagueSaveFormationRequest': {
           const saved = structuredClone(body.formation);
@@ -220,6 +223,33 @@ try {
     assert.deepEqual(f.writes('LeagueFormationSequence'), [{ index: [2, 1] }, { index: [1, 2] }]);
     assert.equal(leagueId(f.writes('LeagueFight')[0].playerId), enemyId);
   });
+  await test('服务端按位置重编序号时，常规冲榜当场完成并按内容还原两队', async () => {
+    const f = fixture({ reindex: true, now: sunday - 86400000, rivals: [enemyId],
+      opponentTeams: { [enemyId]: [display(30, ['G']), display(90, ['H'])] } });
+    const before = structuredClone(f.state.teams);
+    const result = await runLeagueRankAutomation(f.client, config, player, { ...f, connected: f.enabled, getSettings: () => defaultSettings().league });
+    assert.equal(result.verdict, 'win');
+    assert.equal(result.order, 'restored');
+    assert.deepEqual(f.state.teams, before);
+    assert.deepEqual(f.writes('LeagueFormationSequence').map(r => r.index), [[2, 1], [2, 1]]);
+    assert.equal(f.writes('LeagueFight').length, 1);
+  });
+  await test('三队循环调位后断线，重建账本核对战报并用逆序恢复，保留人工修改', async () => {
+    for (const changed of [false, true]) {
+      const f = fixture({ roomDan: 6, reindex: true, order: [1, 2, 3], timeoutFight: true, hideReports: true,
+        teams: [form(1, [slot('A')]), form(2, [slot('B')]), form(3, [slot('C')])],
+        opponentTeams: { [enemyId]: [display(30, ['G']), display(10, ['H']), display(90, ['I'])] } });
+      const before = structuredClone(f.state.teams);
+      assert.equal((await fight(f)).pending, true);
+      if (changed) f.state.teams[0].petUid = petId;
+      f.state.hideReports = false;
+      const result = await reconcileLeagueFight(f.client, config, { ...f, ledger: f.openLedger() });
+      assert.equal(result.order, changed ? 'changed' : 'restored');
+      assert.deepEqual(f.writes('LeagueFormationSequence').map(r => r.index), changed ? [[2, 3, 1]] : [[2, 3, 1], [3, 1, 2]]);
+      if (!changed) assert.deepEqual(f.state.teams, before);
+      assert.equal(f.writes('LeagueFight').length, 1);
+    }
+  });
   await test('断线战果未知不再开战，重启后用新战报确认并恢复', async () => {
     const f = fixture({ swapEnemy: true, timeoutFight: true, hideReports: true });
     assert.equal((await fight(f)).pending, true);
@@ -332,7 +362,7 @@ try {
     await assert.rejects(readLeagueOwnPower(f.client, { ...state, teams: [form(1, [slot('A')]), form(2, [slot('A')])] }), /英雄/);
   });
   await test('跨服积分赛轮询异常按指数退避并节流同类报错，改设置或恢复后立即重置', async () => {
-    const { runLoop, leagueRankErrorBackoffMs } = await import('../src/loop.mjs');
+    const { runLoop, leagueRankErrorBackoffMs, formatLoopStep } = await import('../src/loop.mjs');
     assert.equal(leagueRankErrorBackoffMs(1, {}), 30_000);
     assert.equal(leagueRankErrorBackoffMs(2, {}), 60_000);
     assert.equal(leagueRankErrorBackoffMs(5, {}), 300_000);
@@ -392,7 +422,9 @@ try {
       assert.equal(steps[1].t - base, 720_000);
       // 触发设置变更后立刻重置退避并上报新错误，随后恢复成功输出等待状态
       assert.ok(steps.some(s => s.error === 'network glitch'));
-      assert.ok(steps.some(s => s.skipped && /挑战券不足/.test(s.reason)));
+      const waiting = steps.find(s => s.skipped && /挑战券不足/.test(s.reason));
+      assert.ok(waiting);
+      assert.equal(formatLoopStep(waiting).split('挑战券不足').length, 2);
     } finally {
       Date.now = realNow;
     }
@@ -401,13 +433,13 @@ try {
     const options = defaultSettings().league;
     const go = f => runLeagueRankAutomation(f.client, config, player, { ...f, connected: f.enabled, getSettings: () => options });
     const weak = [display(20, ['E']), display(30, ['F'])];
-    const f = fixture({ now: sunday - 86400000, scores: { [lastId]: 2100 }, opponentTeams: { [lastId]: weak, [enemyId]: weak } });
+    const f = fixture({ now: sunday - 86400000, scores: { [lastId]: { low: 2100, high: 0, unsigned: false } }, opponentTeams: { [lastId]: weak, [enemyId]: weak } });
     assert.equal((await go(f)).verdict, 'win');
     assert.equal(leagueId(f.writes('LeagueFight')[0].playerId), lastId);
     f.state.rivals = [enemyId];
     assert.equal((await go(f)).verdict, 'win');
     delete f.state.opponentTeams[enemyId];
-    assert.ok((await go(f)).skipped);
+    assert.match((await go(f)).note, /已检查 1 名对手.*保留 8 张/);
     f.state.rank = 1;
     assert.match((await go(f)).note, /第 1 名/);
     assert.equal(f.writes('LeagueFight').length, 2);

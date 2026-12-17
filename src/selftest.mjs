@@ -36,6 +36,9 @@ const cases = [
   ['PingRequest', 0, { clientTimestamp: 1234567890123 }],
   ['PingResponse', 42, { clientTimestamp: 1234567890123, serverTimestamp: 1234567890999 }],
   ['Ack', 0, { seqNo: 7 }],
+  ['ChannelRewardInfoRequest', 11, {}],
+  ['ChannelRewardInfoResponse', 12, { rewardInfo: [{ rewardId: '全渠道在线奖励5', received: true, gotTs: 1797480000 }] }],
+  ['GotChannelRewardRequest', 13, { rewardId: '全渠道在线奖励6' }],
   ['LoginRequest', 1, { language: 'zh_CN', worldId: 1, eworldParams: { openId: 'oX', token: 'tk', timestamp: 1700000000, sign: 'sg' } }],
   ['LoginResponse', 2147483647, { result: 1, initSeqNo: 5, errorMessage: '', playerInfo: { playerId: 10001, nickname: 'tester', level: 3 } }],
 ];

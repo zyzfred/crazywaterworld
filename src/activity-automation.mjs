@@ -19,6 +19,7 @@ export const activityAutomationFields = [
   { key: 'activityAutomation.beauty', label: '海上风采大赛', taskKeys: ['beautyVotes', 'beautyGift'] },
   { key: 'activityAutomation.fish', label: '钓鱼图鉴', taskKeys: ['fishBook'] },
   { key: 'activityAutomation.vip', label: 'VIP 每日奖励', taskKeys: ['vipDaily', 'vipDailyGift'] },
+  { key: 'activityAutomation.onlineWelfare', label: '在线福利', taskKeys: ['onlineWelfare'] },
   { key: 'activityAutomation.pirates', label: '海盗战报奖励', taskKeys: ['campaignReports', 'battleReportRewards'] },
   { key: 'activityAutomation.openRank', label: '开服冲榜', taskKeys: ['openRankRewards', 'pirateRankRewards', 'warRankRewards'] },
 ];
@@ -50,7 +51,7 @@ export function activityAutomationControl(row) {
   if (id.startsWith('linkage:')) return controls.get(linkageControls[id.split(':').at(-1)]) ?? null;
   if (id.startsWith('newbie:')) return controls.get('activityAutomation.newbie');
   if (id === 'openrank' || id.startsWith('openrank:')) return controls.get('activityAutomation.openRank');
-  const key = { beauty: 'beauty', fish: 'fish', vip: 'vip', pirates: 'pirates' }[id];
+  const key = { beauty: 'beauty', fish: 'fish', vip: 'vip', pirates: 'pirates', onlineWelfare: 'onlineWelfare' }[id];
   return key ? controls.get('activityAutomation.' + key) : null;
 }
 
