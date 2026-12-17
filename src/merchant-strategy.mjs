@@ -1,8 +1,9 @@
+import { merchantTarget } from './merchant-voyage.mjs';
 import { clock, dayOf, natural, positive, read, table, windowOpen } from './activity-actions.mjs';
 import { merchantTiming } from './merchant-planner.mjs';
 
 export function merchantStrategyPlan(plan, config, event, state, policy, time, ledger) {
-  if (policy.profitLimit > 0 && state.player?.profit >= policy.profitLimit)
+  if (state.player?.profit >= merchantTarget(policy))
     return { kind: 'wait', reason: '已达本期累计利润上限，领奖仍按独立开关执行' };
   if (!['buy', 'move'].includes(plan.kind)) return plan;
   const timing = merchantTiming(config, event, time);

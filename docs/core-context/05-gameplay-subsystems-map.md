@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | 在线福利 | `online-welfare.mjs` | `AliPayOnlineRewardCfg` 与 `FreeRewardCfg` 唯一匹配七个「全渠道在线奖励」编号。按 `ChannelRewardInfoResponse.rewardInfo` 连续已领档位确定下一档。只发当前档 `GotChannelRewardRequest`，回读同档 `received` 才确认。回归见 `tools/selftest-online-welfare.mjs` 与 `tools/selftest-activity-actions.mjs`。 |
 | 日常与基础领奖 | `dailies.mjs`, `daily-single.mjs`, `tasks.mjs`, `claim-rewards.mjs`, `mail.mjs`, `free-rewards.mjs`, `extra-free-rewards.mjs`, `extra-rewards.mjs`, `missing-rewards.mjs`, `side-rewards.mjs`, `world-online-rewards.mjs`, `hero-recruit-rewards.mjs`, `hero-show-rewards.mjs` | 邮件按服务端总数逐页读取，再以邮件 ID 回读确认。漫剧每日重看末集。擂台赛仅靠推送记录状态。赛季宝箱默认关（每箱 3 钥匙、每轮最多 5 箱） |
-| 海商王全套 | `merchant-activity.mjs`, `merchant-planner.mjs`, `merchant-strategy.mjs`, `merchant-speed.mjs`, `merchant-upgrade.mjs`, `merchant-monitor.mjs`, `merchant-journal.mjs`, `merchant-report.mjs` | 批次成本核算、多商品采购、到港核价、紧缺情报自动共享、刷新等待、活动末期清仓窗口、指针加速与补购、商船回本评估升级、分期成交账本 |
+| 海商王全套 | `merchant-activity.mjs`, `merchant-planner.mjs`, `merchant-strategy.mjs`, `merchant-voyage.mjs`, `merchant-speed.mjs`, `merchant-upgrade.mjs`, `merchant-monitor.mjs`, `merchant-journal.mjs`, `merchant-report.mjs` | 批次成本核算、多商品采购、到港核价、紧缺情报自动共享、刷新等待、活动末期清仓窗口、指针加速与补购、商船解锁后独立记账升级、分期成交账本 |
 | 超凡英雄 & 不差钱 & 周期活动 | `hero-raid-automation.mjs`, `activities.mjs`, `activity-actions.mjs`, `activity-automation.mjs`, `activity-availability.mjs`, `activity-catalog.mjs`, `seasonal-activities.mjs` | 超凡英雄（挑战/订单/转盘/领奖）；不差钱商人（统一调用 `runWeekOrder`，共用防重与预留）；军备/走江/酆都/罗盘/风采；按服务端下发时间自动启停并持久化目录 |
 | 广告奖励 | `ad-rewards.mjs`、`ad-shop.mjs`、`extra-free-rewards.mjs`、`trial-sweeps.mjs` | 每日模式默认核对广告商店、英雄与藏品招募、试炼以及闯关收益。手机渠道读取登录客户端版本，核对免广告权益。原开关共用同一次执行和防重记录。专项为 `tools/selftest-daily-ads.mjs` |
 
@@ -88,17 +88,19 @@ flowchart TD
   Trigger["触发: 监控器到期 / 到港推送 / 价格刷新推送"] --> WinCheck{"处于游戏贸易窗口?\n(配置如 10:00-22:00)"}
   WinCheck -->|"否"| Skip["跳过并推迟到窗口开启"]
   WinCheck -->|"是"| Docked{"商船已停靠且非航行中?"}
-  Docked -->|"航行中"| Speed{"开启指针加速且满足:\n日限/保留/每根最低增益/截止窗口?"}
-  Speed -->|"是"| UsePtr["(可选补购所缺指针) -> 加速航程"]
+  Docked -->|"航行中"| Speed{"开启指针加速且满足:\n库存、日限、保留量与成交时间允许?"}
+  Speed -->|"是"| UsePtr["常规每程一根，最后交易日可按缺口追加"]
   Speed -->|"否"| WaitArrive["等待到港时间唤醒"]
   Docked -->|"已停靠"| Share["检查本港紧缺情报未共享 -> 自动共享并回读确认"]
   Share --> Reprice["重新核对本港实时报价与舱内批次成本"]
   Reprice --> Sell["盈利批次 (或末期清仓窗口内满足止损上限) -> 卖出"]
-  Sell --> Upgrade{"商船升级开启 & 钻石预算足 & 保守回本通过?"}
+  Sell --> Upgrade{"空船已解锁且允许升级、满足钻石保留量和独立额度?"}
   Upgrade -->|"是"| DoUp["升级商船并核对回包+船级+完整钻石库存"]
-  Upgrade -->|"否"| PlanBuy["规划多商品采购与目的港\n(无联盟共享时按基准价×折扣估算或选已知普通港)\n截止前清仓窗口停止买不完/卖不掉的货"]
+  Upgrade -->|"否"| PlanBuy["特产送需求港，5级满舱有余钱再优化整船利润\n(无联盟共享时按基准价×折扣估算或选已知普通港)\n截止前清仓窗口停止买不完/卖不掉的货"]
   PlanBuy --> Sail["先买货 -> 发船前往目的港 -> 写入成交账本 merchant-journal"]
 ```
+
+新配置目标 5,000 万。达标后仍走独立领奖流程。指针库存来自完整 AllItem，未知保持未知。最后交易日仅在库存为零且乐观估算仍不足时提示，每期日志一次。升船费用仅用 `merchantUpgradeDiamonds`，保留全局允许消费和最低余额限制。
 
 ### 2.3 城战攻守分工与原生委任接管流
 

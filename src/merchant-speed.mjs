@@ -1,3 +1,4 @@
+import { finalTradeDay, merchantForecast, merchantTarget, scheduledSpeed, pointerCount } from './merchant-voyage.mjs';
 import { checkedAction, clock, dayOf, natural, positive, read, table, waiting, windowOpen } from './activity-actions.mjs';
 import {
   beginOrderMaterialSpend, cancelOrderMaterialSpend, confirmOrderMaterialOperation,
@@ -58,7 +59,7 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   const wait = reason => ({ kind: 'wait', reason });
   if (settings?.autoSpeedUp !== true) return none('未开启商会指针加速');
   if (!windowOpen(event, time) || state?.period !== event.period) return none('海商王本期未开放');
-  if (settings.profitLimit > 0 && state.player?.profit >= settings.profitLimit) return none('已达本期累计利润上限，不使用或购买指针');
+  if (state.player?.profit >= merchantTarget(settings)) return none('已达本期累计利润上限，不使用或购买指针');
   const cargo = state.cargo;
   if (!cargo || !positive(cargo.cityId) || !positive(cargo.moveToCityId) || cargo.cityId === cargo.moveToCityId
     || !positive(cargo.moveStartTime) || !positive(cargo.moveEndTime) || cargo.moveStartTime > time
@@ -77,7 +78,7 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   const maxAge = settings.quoteMaxAgeSeconds ?? 300;
   const maxPerLeg = settings.speedUpMaxPerLeg ?? 4;
   const usedPointers = options.usedPointers ?? 0;
-  if (!['deadline', 'profit', 'refresh', 'arrival'].includes(mode) || !natural(discount) || discount >= 100 || !positive(threshold)
+  if (!['single', 'sprint', 'deadline', 'profit', 'refresh', 'arrival'].includes(mode) || !natural(discount) || discount >= 100 || !positive(threshold)
     || !natural(keep) || !positive(maxAge) || !positive(maxPerLeg) || !natural(usedPointers))
     return wait('商会指针策略参数无效');
   const fullVoyage = Number(param(config, '海商王行驶时间')) * 60;
@@ -89,7 +90,7 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   const totalBatches = Array.isArray(state.player?.goods) ? Math.max(1, state.player.goods.length) : null;
   const refreshPossible = mode === 'profit' && knownMarket && positive(nextRefreshAt)
     && cargo.moveEndTime + (totalBatches ?? 1) * actionSeconds >= nextRefreshAt;
-  if (totalBatches !== null && cargo.moveEndTime <= deadline - totalBatches * actionSeconds && !metrics && !refreshPossible && !inRefreshWindow)
+  if (!scheduledSpeed(mode) && totalBatches !== null && cargo.moveEndTime <= deadline - totalBatches * actionSeconds && !metrics && !refreshPossible && !inRefreshWindow)
     return none('正常到港后仍有逐批成交时间，无需加速');
   if (deadline - time < actionSeconds) return wait('剩余时间不足以预留一轮 ' + actionSeconds + ' 秒成交，不使用指针');
   const perPointer = Number(param(config, '海商王加速时长')) * 60;
@@ -98,6 +99,8 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   if (!natural(dailyLimit) || !natural(options.dailyUsed ?? 0)) return wait('每日指针用量未确认');
   const limit = Math.max(0, Math.min(dailyLimit - (options.dailyUsed ?? 0), Math.floor(fullVoyage / perPointer) - usedPointers, maxPerLeg - usedPointers,
     Math.ceil((cargo.moveEndTime - time) / perPointer)));
+  if (scheduledSpeed(mode) && usedPointers >= (mode === 'single' || finalTradeDay(config, event) !== dayOf(time) ? 1 : maxPerLeg))
+    return none('本程已按计划使用指针');
   if (!Array.isArray(radar?.radar)) return wait('目的港列表未同步，不使用指针');
   const ports = radar.radar.filter(row => row?.cityId === cargo.moveToCityId);
   if (ports.length !== 1 || !positive(ports[0].cityId)) return wait('目的港资格未确认，不使用指针');
@@ -122,7 +125,9 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
     // 亲自观察到的低价作为保守上限；即使到港已跨报价有效期，也不恢复为较高基准价。
     // 历史高价不抬高估值，所有目的港价格都仍是带风险折扣的估算。
     const basis = Math.min(cfg.unitPrice, knownQuotes.get(good.goodsId) ?? cfg.unitPrice);
-    const price = Math.floor(basis * (100 - discount) / 100);
+    const price = scheduledSpeed(mode) && ports[0].rareGoodsId === good.goodsId
+      ? Math.min(knownQuotes.get(good.goodsId) ?? Infinity, Math.floor(cfg.unitPrice * 110 / 100))
+      : Math.floor(basis * (100 - discount) / 100);
     const gain = Math.floor(Math.max(0, price - good.buyPrice) * good.num * (1 + ship.profitMargin / 10000));
     estimatedProfit += gain;
     if (gain > 0) saleCount++;
@@ -138,7 +143,7 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
     return wait('风险折扣后的目的港估值没有可盈利出售的批次');
   const saleSeconds = saleCount * actionSeconds;
   const normalCanSell = positive(saleCount) && cargo.moveEndTime <= deadline - saleSeconds;
-  if (normalCanSell && !metrics && !refreshPossible && !inRefreshWindow)
+  if (!scheduledSpeed(mode) && normalCanSell && !metrics && !refreshPossible && !inRefreshWindow)
     return none('正常到港后足够完成可盈利批次出售，无需加速');
   if (deadline - time < Math.max(1, saleCount) * actionSeconds)
     return wait('剩余时间不足以逐批完成估算收益中的出售，不使用指针');
@@ -146,6 +151,21 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   if (!natural(have)) return wait('商会指针库存未同步');
   const available = Math.min(limit, Math.max(0, have - keep));
   if (!available) return wait('留足保留量或本航程用量上限后的商会指针不足');
+  if (scheduledSpeed(mode)) {
+    const forecast = merchantForecast(config, event, state, time, settings, have,
+      { leg: usedPointers, today: options.dailyUsed ?? 0 }, { ...options.metrics, legProfit: estimatedProfit }, actionSeconds);
+    const useNum = Math.min(available, forecast.use);
+    if (!useNum) return none('本程已按计划加速，或剩余时间不足以完成出售');
+    const afterEndTime = Math.max(time, cargo.moveEndTime - useNum * perPointer);
+    if (afterEndTime + saleSeconds >= deadline) return none('加速后仍来不及完成出售');
+    const accelerationReason = forecast.sprint && (useNum > 1 || usedPointers) ? 'sprint' : 'single';
+    return { kind: 'speed', useNum, afterEndTime, savedSeconds: cargo.moveEndTime - afterEndTime,
+      accelerationReason, saleCount, saleSeconds, estimatedProfit, have, deadline,
+      evidenceExpiresAt: Math.min(cargo.moveEndTime - 1, deadline - saleSeconds - 1),
+      label: '海商王 · ' + (accelerationReason === 'sprint' ? '最后一天冲刺' : '常规加速') + '，使用商会指针 ×' + useNum,
+      expected: { request: 'TradeSpeedRequest', period: event.period, city: cargo.cityId, destination: cargo.moveToCityId,
+        moveStartTime: cargo.moveStartTime, beforeEndTime: cargo.moveEndTime, afterEndTime, useNum, accelerationReason } };
+  }
   if (inRefreshWindow) {
     const useNum = Math.ceil((cargo.moveEndTime - time) / perPointer);
     if (useNum > available) return wait('当前窗口的指针或日用量不足以到港，等待自然航行');
@@ -218,14 +238,9 @@ export function merchantSpeedMatches(expected, snapshot, time) {
 }
 
 async function readStock(client) {
-  const response = await read(client, 'AllItem'), stock = new Map();
-  if (!Array.isArray(response?.items)) throw Error('商会指针完整库存未同步');
-  for (const row of response.items) {
-    if (typeof row?.itemId !== 'string' || !row.itemId || stock.has(row.itemId) || !natural(row.num))
-      throw Error('商会指针完整库存记录无效');
-    stock.set(row.itemId, row.num);
-  }
-  return stock;
+  const response = await read(client, 'AllItem');
+  if (pointerCount(response?.items) == null) throw Error('商会指针完整库存未同步');
+  return new Map(response.items.map(row => [row.itemId, row.num]));
 }
 
 export async function runMerchantSpeed(client, config, ctx, event, state) {
@@ -249,7 +264,8 @@ export async function runMerchantSpeed(client, config, ctx, event, state) {
   });
   if (exploratoryLeg) return false;
   // 不需要加速时不查询库存；其余缺失输入会在获取新快照后校验。
-  const actionSeconds = () => merchantActionSeconds(fullSettingsOf(ctx), (ctx.everyMs ?? 0) / 1000);
+  const actionSeconds = () => positive(ctx.merchantCadenceSeconds) ? Math.max(60, ctx.merchantCadenceSeconds)
+    : merchantActionSeconds(fullSettingsOf(ctx), (ctx.everyMs ?? 0) / 1000);
   const metricsOf = () => typeof ctx.getMerchantMetrics === 'function' ? ctx.getMerchantMetrics()
     : typeof ctx.merchantMetrics === 'function' ? ctx.merchantMetrics() : ctx.merchantMetrics;
   const options = () => {
@@ -278,7 +294,9 @@ export async function runMerchantSpeed(client, config, ctx, event, state) {
     const stock = await readStock(client);
     if (!allowed()) return skip('加速开关或活动状态已变化');
     const plan = planMerchantSpeed(config, event, state, radar, stock, settings, clock(client), options());
-    if (plan.kind === 'wait' && settings.autoBuyPointers === true) {
+    const onlyRemind = !stock.get(pointer) &&
+      merchantForecast(config, event, state, clock(client), settings, 0, { today: 0, leg: 0 }, metricsOf(), actionSeconds()).warning;
+    if (plan.kind === 'wait' && settings.autoBuyPointers === true && !onlyRemind) {
       const desired = planMerchantSpeed(config, event, state, radar, new Map([[pointer, (settings.keepPointers ?? 0) + (settings.speedUpMaxPerLeg ?? 4)]]), settings, clock(client), options());
       if (desired.kind === 'speed' && (stock.get(pointer) ?? 0) < desired.useNum + (settings.keepPointers ?? 0) &&
         await buyMerchantPointers(client, config, ctx, event, state, desired.useNum + (settings.keepPointers ?? 0),

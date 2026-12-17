@@ -14,7 +14,7 @@ import { withAutomaticTasks } from './military-reservations.mjs';
 import { readMilitaryRace } from './military-race.mjs';
 import { militaryCalendar } from './military-plan.mjs';
 import {readActivityStatistics} from './activity-statistics.mjs';
-import { merchantActivity, readMerchantStatus, readMerchantJournal, merchantJournalSummary } from './merchant-activity.mjs';
+import { merchantActivity, merchantPanel, readMerchantStatus, readMerchantJournal, merchantJournalSummary } from './merchant-activity.mjs';
 import { watchMerchant } from './merchant-monitor.mjs';
 import { giftCodeStatus, giftCodeSummary, startGiftCodeBatch } from './gift-codes.mjs';
 import { initialGiftCodeCatalog } from './gift-code-catalog.mjs';
@@ -2695,7 +2695,17 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
       if (route === 'GET /api/activities') {
         const { account, session } = scoped_(parsed);
         const client = await ensureConnected(session, account);
-        const view = await readJob(session, () => activityView(client, client.festivals, loadConfigSafe(), session.player, usageFor(session)));
+        const view = await readJob(session, async () => {
+          const config = loadConfigSafe(), ledger = usageFor(session);
+          const result = await activityView(client, client.festivals, config, session.player, ledger);
+          if (client.tradeWindow?.period) {
+            try {
+              const panel = await merchantPanel(client, config, session.player, ledger, settingsView(session).settings);
+              if (panel) result.status.merchant = panel;
+            } catch { result.status.merchant = { ready: false, lines: ['商船数据待同步 · 商会指针库存未知'] }; }
+          }
+          return result;
+        });
         view.vipLevel = session.player?.vip?.vipLevel ?? 0;
         view.compassSpinCount = session.preferences?.eventActions.compassDrawCount ?? session.loop.compassSpinCount;
         view.compassSpinEditable = !session.preferences;

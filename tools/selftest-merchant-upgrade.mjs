@@ -84,44 +84,45 @@ try {
   });
   await test('真实空请求升级、利润门槛不扣商会币，船级与完整资源回读确认', async () => {
     const f = fixture(), plan = f.evaluate();
-    assert.equal(plan.kind, 'upgrade'); assert.equal(plan.diamonds, 300); assert.equal(plan.remainingRounds, 2);
-    assert.equal(plan.opportunityCost, 30000); assert.equal(plan.requiredReturn, 45000);
-    assert.ok(plan.projectedIncrement >= plan.requiredReturn); assert.match(plan.label, /估算假设，非兑换汇率/);
+    assert.equal(plan.kind, 'upgrade'); assert.equal(plan.diamonds, 300);
+    assert.equal(plan.toLevel, 2);
+    assert.match(plan.label, /独立消耗/);
     assert.equal(await f.run(), true); assert.equal(f.sent().length, 1);
     assert.equal(f.state.cargo.cargoLv, 2); assert.equal(f.state.player.coins, 100000);
     assert.equal(f.state.player.profit, 10000); assert.equal(f.resources.list.find(row => row.res === 4).amount, 700);
     assert.equal(f.reports.at(-1).status, 'confirmed');
-    assert.equal(f.ledger.snapshot().counters.diamonds, 300);
+    assert.equal(f.ledger.snapshot().counters.diamonds ?? 0, 0);
     assert.equal(f.ledger.snapshot().counters.merchantUpgradeDiamonds, 300);
     const sent = f.calls.findIndex(row => row.name === 'TradeCargoUpgradeRequest');
     assert.deepEqual(f.calls.slice(sent + 1).map(row => row.name), ['TradeInfoRequest', 'AllResourceRequest']);
     assert.equal(await f.run(), false); assert.equal(f.sent().length, 1);
   });
-  await test('默认关闭、钻石总开关和全部预算不足均不阻塞后续普通交易', async () => {
+  await test('关闭升级、钻石总开关和独立预算不足均不阻塞后续普通交易', async () => {
     for (const edit of [f => { delete f.settings.merchant.autoUpgrade; },
       f => { f.settings.resources.allowDiamonds = false; },
-      f => { f.settings.resources.diamondDailyLimit = 299; },
+      f => { f.settings.merchant.autoUpgrade = false; },
       f => { f.settings.merchant.upgradeDailyDiamondLimit = 299; },
       f => { f.settings.resources.diamondThreshold = 701; }]) {
       const f = fixture(); edit(f); assert.equal(await f.run(), false); assert.equal(f.sent().length, 0);
       assert.equal(f.ledger.snapshot().uncertain, 0);
     }
   });
-  await test('其他玩法已用全局额度与升级独立日额度同时生效', async () => {
+  await test('升船不占全局额度，升船独立日额度仍生效', async () => {
     const f = fixture();
     f.ledger.confirm(f.ledger.reserve({ diamonds: 1800 }, { diamonds: 2000 }));
-    assert.equal(await f.run(), false); assert.equal(f.sent().length, 0);
+    assert.equal(await f.run(), true); assert.equal(f.sent().length, 1);
+    assert.equal(f.ledger.snapshot().counters.diamonds, 1800);
+    assert.equal(f.ledger.snapshot().counters.merchantUpgradeDiamonds, 300);
     const g = fixture();
     g.ledger.confirm(g.ledger.reserve({ merchantUpgradeDiamonds: 1 }, { merchantUpgradeDiamonds: 300 }));
     assert.equal(await g.run(), false); assert.equal(g.sent().length, 0);
   });
-  await test('解锁使用累计利润、资金不足或没有额外收益均拒绝升级', async () => {
+  await test('累计利润解锁，不因本金暂少而阻止升级', async () => {
     const f = fixture(); f.state.player.profit = 9999;
     assert.match(f.evaluate().reason, /累计利润/);
     f.state.player.profit = 10000; f.state.player.coins = 100;
-    assert.equal(f.evaluate().kind, 'skip'); assert.doesNotMatch(f.evaluate().reason, /累计利润/);
-    const g = fixture(); g.config.tables.TradeShipCfg.data[1].capacity = 1000;
-    g.config.tables.TradeShipCfg.data[1].profitMargin = 300;
+    assert.equal(f.evaluate().kind, 'upgrade');
+    const g = fixture(); g.config.tables.TradeShipCfg.data[1].upCost = ['RUBY', 0];
     assert.equal(g.evaluate().kind, 'skip');
   });
   await test('没有可靠新报价、来源变化和已有货舱都先继续普通跑商', async () => {
@@ -134,24 +135,16 @@ try {
       const f = fixture(); edit(f); assert.equal(await f.run(), false); assert.equal(f.sent().length, 0);
     }
   });
-  await test('剩余时间与现有库存限制轮数，不假设明日或刷新补货', async () => {
-    const f = fixture(); f.market.goods[0].stock = 57000;
-    assert.equal(f.evaluate().remainingRounds, 1);
-    const g = fixture(); g.event.endTime = now + 3 * 3600;
-    assert.equal(g.evaluate().kind, 'skip');
-    const h = fixture(); h.event.endTime = now + 1000;
-    assert.equal(h.evaluate().kind, 'skip');
-    const i = fixture();
-    assert.equal(i.evaluate({ actionSeconds: 7200 }).kind, 'skip');
-  });
-  await test('钻石折算假设与回报率门槛实质约束升级', async () => {
-    const f = fixture(); f.settings.merchant.upgradeCoinValuePerDiamond = 10000;
-    assert.equal(f.evaluate().kind, 'skip'); assert.equal(await f.run(), false);
-    const g = fixture(); g.settings.merchant.upgradeMinReturnPercent = 100000;
-    assert.equal(g.evaluate().kind, 'skip'); assert.equal(await g.run(), false);
+  await test('不要求剩余完整往返、库存或回报门槛，临近截止仍保留操作时间', async () => {
+    const f = fixture(); f.market.goods[0].stock = 59999;
+    f.settings.merchant.upgradeCoinValuePerDiamond = 10000;
+    f.settings.merchant.upgradeMinReturnPercent = 10000;
+    f.event.endTime = now + 3600;
+    assert.equal(f.evaluate().kind, 'upgrade');
+    assert.equal(f.evaluate({ actionSeconds: 7200 }).kind, 'skip');
   });
   await test('发送前再次读取状态、行情、钻石并阻止设置或计划变化', async () => {
-    for (const edit of [f => { f.market.goods[0].price = 11; },
+    for (const edit of [f => { f.market.goods[0].price = 0; },
       f => { f.state.player.coins = 50000; },
       f => { f.settings.resources.allowDiamonds = false; },
       f => { f.settings.merchant.upgradeDailyDiamondLimit = 1; },
@@ -161,11 +154,11 @@ try {
       assert.equal(await f.run(), false); assert.equal(f.sent().length, 0); assert.equal(f.ledger.snapshot().uncertain, 0);
     }
   });
-  await test('预算预留后关闭升级释放两个计数，不发送请求', async () => {
+  await test('预算预留后关闭升级释放独立计数，不发送请求', async () => {
     const f = fixture(), reserve = f.ledger.reserve.bind(f.ledger);
     f.ledger.reserve = (...args) => { const ticket = reserve(...args); f.settings.merchant.autoUpgrade = false; return ticket; };
     assert.equal(await f.run(), false); assert.equal(f.sent().length, 0);
-    assert.equal(f.ledger.snapshot().counters.diamonds, 0);
+    assert.equal(f.ledger.snapshot().counters.diamonds ?? 0, 0);
     assert.equal(f.ledger.snapshot().counters.merchantUpgradeDiamonds, 0);
   });
   await test('升级结果未知跨重连跨日持久防重，余额下降不证明升级成功', async () => {
@@ -180,7 +173,7 @@ try {
     f.reload(); f.settings.merchant.autoUpgrade = false;
     assert.equal(await f.run(), true); assert.equal(f.sent().length, 1);
     assert.equal(f.reports.at(-1).status, 'confirmed'); assert.equal(f.ledger.snapshot().uncertain, 0);
-    assert.equal(f.ledger.snapshot().counters.diamonds, 300);
+    assert.equal(f.ledger.snapshot().counters.diamonds ?? 0, 0);
   });
   await test('已升级但完整资源库存未读到仍保留预算，下一次可结算', async () => {
     const f = fixture(); f.mode('settlement-fails'); await f.run();
@@ -188,11 +181,11 @@ try {
     f.reload(); await f.run(); assert.equal(f.ledger.snapshot().uncertain, 1); assert.equal(f.sent().length, 1);
     f.mode(''); await f.run(); assert.equal(f.ledger.snapshot().uncertain, 0); assert.equal(f.sent().length, 1);
   });
-  await test('原写明确未发送与服务端拒绝退回全局和升级预算', async () => {
+  await test('原写明确未发送与服务端拒绝退回升级预算', async () => {
     for (const mode of ['not-sent', 'reject']) {
       const f = fixture(); f.mode(mode); await f.run();
       assert.equal(f.ledger.snapshot().uncertain, 0);
-      assert.equal(f.ledger.snapshot().counters.diamonds, 0);
+      assert.equal(f.ledger.snapshot().counters.diamonds ?? 0, 0);
       assert.equal(f.ledger.snapshot().counters.merchantUpgradeDiamonds, 0);
     }
   });
@@ -200,7 +193,7 @@ try {
     const f = fixture();
     f.hook(name => { if (name === 'AllResourceRequest' && f.sent().length) throw Object.assign(Error('回读未发送'), { notSent: true }); });
     await f.run(); assert.equal(f.state.cargo.cargoLv, 2); assert.equal(f.ledger.snapshot().uncertain, 1);
-    assert.equal(f.ledger.snapshot().counters.diamonds, 300);
+    assert.equal(f.ledger.snapshot().counters.diamonds ?? 0, 0);
   });
   await test('升级日志保留发送前船级与钻石，恢复后复用同一个动作标识', async () => {
     const f = fixture(); f.mode('lost'); await f.run();

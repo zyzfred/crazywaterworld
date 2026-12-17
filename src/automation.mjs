@@ -15,7 +15,7 @@ export const automationTasks = [
   ['compassDaily', '龙王罗盘每日免费礼包', '限时活动', true],
   ['compassAdGift', '龙王罗盘每日广告礼包', '限时活动', false],
   ['compassSpin', '龙王罗盘自动抽取', '限时活动', false],
-  ['merchantTrade', '海商王自动买入、走商与卖出', '周期活动', false],
+  ['merchantTrade', '海商王自动买入、走商与卖出', '周期活动', true],
   ['merchantRewards', '海商王战令、联盟任务与利润礼包', '周期活动', true],
   ['beautyVotes', '风采大赛每日投给最高票选手', '限时活动', false],
   ['beautyGift', '风采大赛每日投票礼包', '限时活动', true],

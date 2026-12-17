@@ -241,7 +241,17 @@ function renderActivityDetail() {
   $('activity-pirates').hidden = row.id !== 'pirates';
   if (row.weekType === 5) renderMerchantSettings(box);
   if (isHeroRaidActivity(row)) renderHeroRaidSettings(box);
-  if (isSeaMerchantActivity(row)) renderSeaMerchantSettings(box);
+  if (isSeaMerchantActivity(row)) {
+    if (!row.settingsOnly && !activitiesData?.catalogOnly && activityLifecycle(row) === 'active') {
+      const status = activitiesData?.status?.merchant;
+      for (const line of status?.lines ?? ['商会指针库存待同步']) {
+        const detail = el('p', 'config-help', line);
+        if (line === status?.forecast?.warning) detail.setAttribute('role', 'alert');
+        box.appendChild(detail);
+      }
+    }
+    renderSeaMerchantSettings(box);
+  }
   if (row.weekType !== 5 && !isHeroRaidActivity(row) && !isSeaMerchantActivity(row)) renderActivityAutomation(box, row);
   if (row.settingsOnly) return;
   if (!activitiesData) return;
@@ -256,7 +266,7 @@ function renderActivityDetail() {
     }
     return;
   }
-  for (const line of activitiesData.status?.[row.id]?.lines ?? []) box.appendChild(el('p', null, line));
+  if (!isSeaMerchantActivity(row)) for (const line of activitiesData.status?.[row.id]?.lines ?? []) box.appendChild(el('p', null, line));
   if (row.id === 'onlineWelfare' && activitiesData.status?.onlineWelfare?.nextAt) {
     const countdown = el('p', 'config-help');
     countdown.id = 'online-welfare-clock';
@@ -761,7 +771,7 @@ function renderSeaMerchantSettings(box) {
     row.append(name, controlBox);
     section.appendChild(row);
   }
-  section.appendChild(el('p', 'dim', '配置按账号自动保存，随挂机按服务端开放时间自动启停。购买指针和升级商船受全局钻石开关、每日预算和保留量限制。'));
+  section.appendChild(el('p', 'dim', '配置按账号自动保存，随挂机按服务端开放时间自动启停。升船单独记账，不占普通日预算，仍需钻石总开关和保留量。购买指针另受普通日预算限制。'));
   const status = el('p', 'dim', savingSeaMerchantSettings.has(account) ? '正在保存…' : seaMerchantSettingsStatus);
   status.setAttribute('role', 'status');
   section.appendChild(status);

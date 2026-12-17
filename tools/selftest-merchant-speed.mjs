@@ -70,6 +70,37 @@ const sample = (f, changes = {}) => ({ period: f.event.period, startTime: f.even
   observedAt: f.now - 10, turnoverProfitPerSecond: 1, ...changes });
 
 try {
+  await test('日常每航程只用一根，低本金时仍优先保障需求港周转', async () => {
+    for (const mode of ['single', 'sprint']) {
+      const f = fixture(now - 4 * 3600);
+      f.settings.merchant.speedUpMode = mode;
+      f.radar.radar[1].rareGoodsId = 1001;
+      f.state.player.goods[0].buyPrice = 45;
+      assert.equal(f.plan().useNum, 1);
+      assert.equal(await f.run(), true);
+      await f.run();
+      assert.deepEqual(f.sent().map(row => row.body), [{ useNum: 1 }]);
+      assert.equal(f.ledger.snapshot().counters.merchantPointers, 1);
+    }
+  });
+  await test('最后一天按缺口加速，单根模式、达标、每日限量及保留量不可绕过', async () => {
+    const f = fixture();
+    f.event.endTime = now + 2 * 3600;
+    f.settings.merchant.speedUpMode = 'single';
+    assert.notEqual(f.plan().kind, 'speed');
+    f.settings.merchant.speedUpMode = 'sprint';
+    f.state.player.profit = 49999999;
+    assert.equal(f.plan().useNum, 2);
+    assert.notEqual(f.plan({ dailyUsed: 28 }).kind, 'speed');
+    f.settings.merchant.keepPointers = 3;
+    assert.notEqual(f.plan().kind, 'speed');
+    f.settings.merchant.keepPointers = 1;
+    f.state.player.profit = 50000000;
+    assert.equal(f.plan().kind, 'none');
+    f.state.player.profit--;
+    assert.equal(await f.run(), true);
+    assert.deepEqual(f.sent().map(row => row.body), [{ useNum: 2 }]);
+  });
   await test('最少两枚指针保留一分钟成交，收益使用折扣基准价', async () => {
     const f = fixture(), plan = f.plan();
     assert.equal(plan.kind, 'speed');

@@ -13,22 +13,22 @@ const defaults = {
   autoShareIntel: true,
   quoteMaxAgeSeconds: 300, estimateDiscountPercent: 10, refreshWaitSeconds: 120, liquidationMinutes: 120,
   maxLossPercent: 0, minExpectedProfit: 1, autoSpeedUp: false, speedUpMinProfit: 1000, keepPointers: 0,
-  speedUpMode: 'profit', speedUpMaxPerLeg: 4, monitorSeconds: 60,
+  speedUpMode: 'sprint', speedUpMaxPerLeg: 4, monitorSeconds: 60,
   refreshWindowMinutes: 8, dailyPointerLimit: 28, autoBuyPointers: false, pointerDailyDiamondLimit: 0,
-  profitLimit: 0, firstDepartureMode: 'smart', firstDepartureTime: '10:00', firstDepartureWaitMinutes: 29,
-  autoUpgrade: false, upgradeCoinValuePerDiamond: 100, upgradeMinReturnPercent: 150, upgradeMaxLevel: 2, upgradeDailyDiamondLimit: 300
+  profitLimit: 50000000, firstDepartureMode: 'smart', firstDepartureTime: '10:00', firstDepartureWaitMinutes: 29,
+  autoUpgrade: true, upgradeCoinValuePerDiamond: 100, upgradeMinReturnPercent: 150, upgradeMaxLevel: 5, upgradeDailyDiamondLimit: 4100
 };
 // The activity master belongs to saved settings, not to the pure price planner.
 const storedDefaults = { enabled: true, ...defaults };
 let passed = 0;
 const test = (name, run) => { run(); passed++; console.log('通过：' + name); };
 
-test('保守默认值与独立开关，不因新增策略开启走商或指针消费', () => {
+test('默认走商和升级，指针使用及购买独立关闭', () => {
   const settings = defaultSettings();
   assert.deepEqual(settings.merchant, storedDefaults);
   assert.deepEqual(MERCHANT_DEFAULTS, defaults);
   assert.deepEqual(merchantSettings(), defaults);
-  assert.equal(settings.schedule.merchantTrade, false);
+  assert.equal(settings.schedule.merchantTrade, true);
   assert.equal(settings.merchant.autoShareIntel, true);
   assert.equal(settings.merchant.autoSpeedUp, false);
   assert.deepEqual(validateSettings(settings).merchant, settings.merchant);
@@ -127,7 +127,10 @@ test('海商王活动配置完整接线，并说明估算、默认不亏卖和�
   const { groups, fields } = new Function(definitions + '\nreturn {groups: configGroups, fields: merchantActivityFields};')();
   assert(!groups.some(row => row.id === 'merchant-week'));
   const byKey = new Map(fields.map(field => [field.key, field]));
-  for (const key of Object.keys(defaults)) assert(byKey.has('merchant.' + key), key);
+  for (const key of Object.keys(defaults)) {
+    if (['upgradeMinReturnPercent', 'upgradeCoinValuePerDiamond'].includes(key)) assert(!byKey.has('merchant.' + key));
+    else assert(byKey.has('merchant.' + key), key);
+  }
   assert(byKey.has('schedule.merchantRewards'));
   assert(byKey.has('schedule.tradeTasks'));
   assert.match(byKey.get('schedule.merchantTrade').help, /没有成员共享/);
@@ -143,6 +146,7 @@ test('海商王活动配置完整接线，并说明估算、默认不亏卖和�
     assert.equal(when(defaultSettings()), false);
     const enabled = defaultSettings();
     enabled.merchant.autoSpeedUp = true;
+    if (key === 'speedUpMinProfit') { assert.equal(when(enabled), false); enabled.merchant.speedUpMode = 'profit'; }
     assert.equal(when(enabled), true);
     assert.equal(when({}), undefined, '旧界面草稿缺分组时不抛错');
   }

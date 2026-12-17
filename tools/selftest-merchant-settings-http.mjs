@@ -68,6 +68,7 @@ try {
     let current = ok(await api('merchant/settings'));
     const changes = Object.entries(before.settings.merchant).map(([key, value]) => {
       let next = typeof value === 'boolean' ? !value : typeof value === 'number' ? value + 1 : value;
+      if (key === 'upgradeMaxLevel') next = 4;
       if (key === 'speedUpMode') next = 'arrival';
       if (key === 'firstDepartureMode') next = 'time';
       if (key === 'firstDepartureTime') next = '23:59';
@@ -150,7 +151,7 @@ try {
     const all = ok(await api('settings', undefined, 'trade-b'));
     all.settings.resources.keepAccelerators = 13;
     ok(await api('settings', { settings: all.settings, revision: all.revision, baseRevision: all.baseRevision }, 'trade-b'));
-    const changed = await api('merchant/settings', change(stale, 'merchant.autoUpgrade', true), 'trade-b');
+    const changed = await api('merchant/settings', change(stale, 'merchant.autoUpgrade', false), 'trade-b');
     assert.equal(changed.status, 400);
     assert(changed.data.fields.revision);
     assert.equal(ok(await api('settings', undefined, 'trade-b')).settings.resources.keepAccelerators, 13);
@@ -203,6 +204,6 @@ try {
   await app.close();
   if (originalData === undefined) delete process.env.CW_DATA_DIR; else process.env.CW_DATA_DIR = originalData;
   if (originalPack === undefined) delete process.env.CW_CONFIG_PACK; else process.env.CW_CONFIG_PACK = originalPack;
-  assert.equal(path.dirname(directory), fs.realpathSync(os.tmpdir()));
+  assert.equal(fs.realpathSync(path.dirname(directory)), fs.realpathSync(os.tmpdir()));
   fs.rmSync(directory, { recursive: true, force: true });
 }

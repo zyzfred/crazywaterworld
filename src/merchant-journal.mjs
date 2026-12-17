@@ -230,8 +230,17 @@ export function merchantJournalSummary(ledger, event, { time = Math.floor(Date.n
   const turnoverObservedAt = confirmedSales.length ? Math.max(...confirmedSales.map(entry => entry.time)) : null;
   const turnoverSampleCount = confirmedSales.length;
   const turnoverSampleSeconds = turnoverObservedAt === null ? 0 : turnoverObservedAt - firstObservedAt;
+  const voyages = [];
+  for (const trade of journal.trades) {
+    if (trade.status !== 'confirmed') continue;
+    if (trade.metrics.moves) voyages.push({ level: trade.after?.cargo?.cargoLv, gain: 0 });
+    if (trade.metrics.sells && voyages.length) voyages.at(-1).gain += trade.metrics.realizedProfit;
+  }
+  const completed = voyages.filter(v => v.gain > 0 && v.level === voyages.at(-1)?.level).slice(-3);
+  const recentVoyageProfit = completed.length ? Math.floor(completed.reduce((s,v) => s + v.gain, 0) / completed.length) : null;
   const sampleProfit = confirmedSales.reduce((sum, entry) => sum + entry.metrics.realizedProfit, 0);
   return { event, period: event.period, startTime: event.startTime, observedAt, firstObservedAt, sampleSeconds,
+    recentVoyageProfit, bestVoyageProfit: Math.max(0, ...completed.map(v => v.gain)),
     turnoverObservedAt, turnoverSampleCount, turnoverSampleSeconds,
     turnoverProfitPerSecond: turnoverSampleCount >= 2 && turnoverSampleSeconds >= 60 ? Math.max(0, sampleProfit) / turnoverSampleSeconds : null,
     turnoverSource: '当前保留观察窗口中至少两笔已核验出售净利润除以截至最近出售的观测耗时；新快照不续期，包括等待时间，不含未知或预期收益',

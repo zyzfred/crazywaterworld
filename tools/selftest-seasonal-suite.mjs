@@ -222,10 +222,16 @@ await test('无紧缺共享时仍可买入并走普通港，到港出售不依�
   await empty.run(merchantActivity, 'merchantTrade');
   assert.equal(empty.state.writes.length, 0, '港口列表完全未知时不盲目装货或选取世界城市');
 });
-await test('大跌幅但少量库存不再压过整船收益，售罄商品不进入组合', async () => {
+function fullShip(f, capacity) {
+  f.state.trade.cargo.cargoLv = 5;
+  f.config.tables.TradeShipCfg = { data: f.config.tables.TradeShipCfg.data.map(ship =>
+    ship.lv === 5 ? { ...ship, capacity } : ship) };
+}
+await test('满级满仓时，大跌幅但少量库存不再压过整船收益，售罄商品不进入组合', async () => {
   for (const remaining of [1, 0]) {
     const f = setup();
-    f.state.radar.radar[1].specGoodsId = 1003;
+    fullShip(f, 285);
+    Object.assign(f.state.radar.radar[1], { specGoodsId: 1003, rareGoodsId: 0 });
     f.state.markets[10].goods = [
       { goodsId: 1001, price: 10, stock: 60000 - remaining },
       { goodsId: 1002, price: 35, stock: 0 }
@@ -233,15 +239,16 @@ await test('大跌幅但少量库存不再压过整船收益，售罄商品不�
     await f.run(merchantActivity, 'merchantTrade');
     const buy = f.sent('TradeBuyRequest')[0].body;
     assert.equal(buy.goodsId, 1002);
-    assert.equal(buy.buyNum, 285);
+    assert.equal(buy.buyNum, 285 - remaining);
     await f.run(merchantActivity, 'merchantTrade');
     if (remaining) assert.deepEqual(f.sent('TradeBuyRequest')[1].body, { cityId: 10, goodsId: 1001, buyNum: 1 });
     else assert.equal(f.sent('TradeBuyRequest').length, 1);
   }
 });
-await test('多商品组合逐笔复查采购，夹具更新库存并为每批分配唯一编号', async () => {
+await test('满级满仓时，多商品组合逐笔复查采购，夹具更新库存并为每批分配唯一编号', async () => {
   const f = setup();
-  f.state.radar.radar[1].specGoodsId = 1003;
+  fullShip(f, 30);
+  Object.assign(f.state.radar.radar[1], { specGoodsId: 1003, rareGoodsId: 0 });
   f.state.markets[10].goods = [
     { goodsId: 1001, price: 20, stock: 59990 },
     { goodsId: 1002, price: 30, stock: 59980 }
@@ -620,7 +627,7 @@ await test('只读实时诊断不交易、不补确认、不写日志且航行�
   const start = f.state.reads.length;
   const sailing = await readMerchantStatus(f.client, f.config, { player: f.player, ledger: f.ledger, settings: f.settings });
   assert.match(sailing.plan.reason, /航行中/);
-  assert.deepEqual(f.state.reads.slice(start), ['TradeInfoRequest']);
+  assert.deepEqual(f.state.reads.slice(start), ['TradeInfoRequest', 'AllItemRequest']);
   assert.equal(fs.readFileSync(f.store, 'utf8'), before);
 });
 await test('升级开启但预算或总钻石开关不满足时返回false并继续普通采购', async () => {
@@ -802,6 +809,18 @@ await test('贸易战令、已达利润、联盟任务与商情礼包逐项核�
   assert(f.sent('TradeGotTaskRequest').length > 0);
   assert.equal(f.sent('GotTradeReportRequest').length, 1);
 });
+await test('达标且关闭走商后仍能领奖，战令和联盟任务读取失败不影响利润与情报奖励', async () => {
+  const f = setup();
+  f.settings.schedule.merchantTrade = false;
+  f.state.trade.player.profit = 50000000;
+  f.state.onRead = name => { if (['TradeTask', 'BattlePass'].includes(name)) throw Error('读取失败'); };
+  await f.run(merchantActivity, 'merchantRewards');
+  assert.equal(f.sent('GotTradeAchievementRequest').length, 1);
+  assert.equal(f.sent('GotTradeReportRequest').length, 1);
+  assert.equal(f.sent('TradeBuyRequest').length, 0);
+  assert.equal(f.sent('TradeSpeedRequest').length, 0);
+  assert(f.state.reads.includes('AllItemRequest'));
+});
 await test('旧导出保留显式关闭值，新默认与罗盘阈值入参校验', () => {
   const f = setup(),
     doc = exportAutomationSettings(f.settings);
@@ -823,7 +842,8 @@ await test('旧导出保留显式关闭值，新默认与罗盘阈值入参校�
   const restored = importAutomationSettings(doc);
   assert.equal(restored.schedule.compassReward, false);
   assert.equal(restored.schedule.armsRaceRewards, true);
-  for (const key of ['compassSpin', 'merchantTrade', 'beautyVotes']) assert.equal(restored.schedule[key], false, key + ' 消耗型任务需主动开启');
+  assert.equal(restored.schedule.merchantTrade, true);
+  for (const key of ['compassSpin', 'beautyVotes']) assert.equal(restored.schedule[key], false, key + ' 消耗型任务需主动开启');
   assert.deepEqual(restored.eventActions, { compassThreshold: 10, compassDrawCount: 10 });
   restored.eventActions.compassDrawCount = 3;
   assert.throws(() => validateSettings(restored));

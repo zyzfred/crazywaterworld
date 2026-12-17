@@ -33,6 +33,8 @@ try {
   await test('实况和历史读取没有买卖或升级副作用，也不导出凭据', async () => {
     const result = ok(await api('merchant'));
     assert.equal(result.available, true);
+    assert.equal(result.forecast.inventory, 0);
+    assert.equal(result.forecast.goal, 50000000);
     assert.equal(result.plan.kind, 'buy');
     assert.equal(f.state.writes.length, 0);
     const history = ok(await api('merchant/history'));

@@ -520,4 +520,35 @@ test('矛盾港口信息不参与目的港选择，坏库存不能购买', () =>
   assert.notEqual(f.plan().kind, 'buy');
 });
 
+test('积累本金时选需求港，按当日情报变化重选，且不被其他高差价商品挤掉', () => {
+  const f = fixture();
+  f.radar.radar[2].rareGoodsId = 1;
+  f.market.goods.push({ goodsId: 2, price: 10, stock: 0 });
+  let plan = f.plan();
+  assert.deepEqual([plan.destination,plan.goodsId,plan.count,plan.expectedProfit], [30,1,10,618]);
+  f.state.player.goods = [f.batch()];
+  assert.equal(f.plan().destination, 30);
+  f.radar.radar[2].rareGoodsId = 0;
+  f.radar.radar[1].rareGoodsId = 1;
+  assert.equal(f.plan().destination, 20);
+  f.state.player.profit = 50000000;
+  assert.equal(f.plan().kind, 'wait');
+});
+
+test('满级但资金不足仍选特产，有余钱且满仓后允许黄色高密度组合', () => {
+  const f = fixture();
+  f.config.tables.TradeShipCfg.data.push({ lv: 5, capacity: 10, profitMargin: 1500 });
+  f.config.tables.TradeGoodsCfg.data.push({ goodsId: 4, unitPrice: 1800, qualityIndex: 5, capacity: 5, maxCount: 10 });
+  f.state.cargo.cargoLv = 5;
+  f.radar.radar[2].rareGoodsId = 1;
+  f.market.goods.push({ goodsId: 4, price: 1000, stock: 0 });
+  f.state.player.coins = 500;
+  assert.equal(f.plan().goodsId, 1);
+  f.state.player.coins = 3000;
+  const plan = f.plan();
+  assert.equal(plan.phase, '整船利润');
+  assert.equal(plan.goodsId, 4);
+  assert.equal(plan.count, 2);
+});
+
 console.log('海商王纯策略验证完成：' + tests + ' 项');

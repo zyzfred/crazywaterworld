@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createUsageLedger } from '../src/automation-settings.mjs';
 import { GameClient } from '../src/client.mjs';
-import { merchantActivity, merchantProgress, readMerchantStatus } from '../src/merchant-activity.mjs';
+import { merchantPanel, merchantActivity, merchantProgress, readMerchantStatus } from '../src/merchant-activity.mjs';
 import { runMerchantReport } from '../src/merchant-report.mjs';
 import { seasonalFixture } from './fixtures/seasonal-suite.mjs';
 
@@ -308,6 +308,53 @@ try {
     const result = client.sendWatch(requestName, { cityId: 10 }, { window: 20 });
     client.attributePrompt({ prompt: f.protocol.Prompt.NO_GUILD });
     await assert.rejects(result, error => error.request === requestName && !!error.prompt);
+  });
+  await test('指针为零且无法达标才提醒，重启不重发，库存失败不得当作零', async () => {
+    const f = fixture();
+    const panel = () => merchantPanel(f.client, f.config, f.player, f.ctx.ledger, f.settings);
+    assert.equal((await panel()).forecast.warning, null);
+    f.client.tradeWindow.endTime = Math.floor(wall / 1000) + 3600;
+    f.state.stock['海商王加速'] = 3;
+    const positive = await panel();
+    assert.equal(positive.forecast.inventory, 3);
+    assert.equal(positive.forecast.warning, null);
+    f.state.onRead = name => { if (name === 'AllItem') throw Error('库存未同步'); };
+    const unknown = await panel();
+    assert.equal(unknown.forecast.inventory, null);
+    assert.equal(unknown.forecast.warning, null);
+    f.state.onRead = null;
+    delete f.state.stock['海商王加速'];
+    f.state.trade.player.profit = 50000000;
+    assert.equal((await panel()).forecast.warning, null);
+    f.state.trade.player.profit = 49999999;
+    f.client.tradeWindow.endTime += 3 * 3600;
+    assert.equal((await panel()).forecast.warning, null);
+    f.client.tradeWindow.endTime -= 3 * 3600;
+    assert.match((await panel()).forecast.warning, /无法达标/);
+    f.settings.merchant.autoShareIntel = false;
+    await f.trade(); f.reopen(); await f.trade();
+    assert.equal(f.reports.filter(row => row.label.includes('达标提醒')).length, 1);
+    assert.equal(f.state.writes.length, 0);
+  });
+  await test('晚间有库存并授权后可以按加速时长起航，复查时库存丢失立即取消', async () => {
+    for (const missing of [false,true]) {
+      const f = fixture();
+      f.client.tradeWindow.endTime = Math.floor(wall / 1000) + 100 * 60;
+      f.settings.merchant.autoShareIntel = false;
+      f.settings.merchant.autoSpeedUp = true;
+      f.settings.merchant.speedUpMode = 'single';
+      f.state.stock['海商王加速'] = 1;
+      let checks = 0;
+      f.state.onRead = name => {
+        if (name === 'AllItem' && ++checks === 2 && missing) delete f.state.stock['海商王加速'];
+      };
+      await f.trade();
+      assert.deepEqual(f.state.writes.map(row => row.name), missing ? [] : ['TradeBuyRequest']);
+      if (!missing) {
+        await f.trade();
+        assert.equal(f.state.writes.at(-1).name, 'TradeMoveRequest');
+      }
+    }
   });
   console.log(`海商王自动共享专项 ${passed}/${passed} 通过`);
 } finally {

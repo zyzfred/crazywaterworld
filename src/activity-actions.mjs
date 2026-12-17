@@ -94,7 +94,10 @@ export async function checkedAction(
   }
   const identity = { ...expected };
   // 同一程调港按起点和终点防重，兼容早期未记录目标商品的账本。
-  if (identity.request === 'TradeMoveRequest') delete identity.goodsId;
+  if (identity.request === 'TradeMoveRequest') {
+    delete identity.goodsId;
+    delete identity.estimatedProfit; // 同一航程的预估变化不产生新的出航操作。
+  }
   delete identity.start; // 发送时刻用于回读核对，不改变动作的防重标识。
   const key = 'event-action:' + digest([scope, identity, before]);
   if (ctx.ledger.hasKey(key)) return waiting(ctx, '本次状态已处理，等待下一次更新');

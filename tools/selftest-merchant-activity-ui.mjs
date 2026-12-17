@@ -864,12 +864,14 @@ await test('海商王读取到真实开放期次自动移上，结束收起并�
   const tabs = f.node('activity-tabs');
   f.activities.activities.push({ id: 'merchant', name: '海商王', kind: 'weekly', observed: true,
     startTime: now - 60, endTime: now + 60, taskKeys: ['merchantTrade', 'merchantRewards', 'tradeTasks'] });
+  f.activities.status = { merchant: { lines: ['商会指针 12 根 · 今日已用 3 · 本期已用 6'] } };
   f.activities.eventTasks.push(...['merchantTrade', 'merchantRewards', 'tradeTasks'].map(key => ({ key, enabled: true, label: key })));
   await f.api.refresh();
   assert.equal(f.api.rows().filter(row => row.id === 'merchant').length, 1);
   assert(tabs.querySelector('.activity-current-tabs').querySelector('[data-activity=merchant]'));
   f.api.selectSea();
   assert.match(f.node('activity-end').textContent, /开始 .*结束 .*北京时间/);
+  assert.match(f.node('activities-list').textContent, /商会指针 12 根 · 今日已用 3 · 本期已用 6/);
   assert.equal(f.seaInput('schedule.merchantTrade').getAttribute('aria-checked'), 'true');
   assert.equal(f.node('activities-list').querySelectorAll('[data-auto-task]').length, 0);
   f.state.now += 60000; f.api.render();
@@ -889,7 +891,7 @@ await test('海商王保存失败回读原值，保存前读取最新版本且�
   await f.api.refresh(); f.api.selectSea();
   f.state.respond = request => { if (request.method === 'POST') throw Error('保存失败'); };
   await f.setSea('merchant.profitLimit', 100);
-  assert.equal(f.seaInput('merchant.profitLimit').valueAsNumber, 0);
+  assert.equal(f.seaInput('merchant.profitLimit').valueAsNumber, 50000000);
   assert(f.seaControls().every(control => !control.disabled));
   f.state.respond = null;
   f.seaSaved.set('merchant-a', f.seaSettings({ autoShareIntel: false }, { merchantRewards: false }, 9));

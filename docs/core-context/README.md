@@ -85,7 +85,7 @@ flowchart TB
 2. **只读插队通道边界**：挂机一轮可持续 1 分钟以上，新增只读接口使用 `readJob` / `progressionJob(..., { read: true })`，经 `GameClient.interleaveRead` 插在两次请求之间。因 `PromptResponse` 无请求 ID，绝不允许在途请求重叠，且该通道严禁包含任何写操作。
 3. **先探、再算、发送前复查**：所有自动化动作遵守 `survey -> plan -> 发送前复查开关/连接/generation -> send`。等待期间若暂停、切号或关开关，必须放弃发送并释放预留。
 4. **消费先占票据、未知绝不重发**：资源/钻石/次数/舰队消费发送前通过 `guard.before` / `ledger.reserve` 占用预算与 `uniqueKey`；明确未发送或被拒才 `cancel`；超时或结果不明保持 `pending`，必须靠服务端业务证据 + 完整库存结算，绝不因超时或余额净降盲目重试。
-5. **默认保守消费**：钻石总开关默认 `false`（日预算默认 2000，0 禁花）；海商王走商、风采投票、罗盘用券、广告任务、赛季宝箱等消费动作默认 `false`，不把活动一概当作免费领奖。
+5. **默认保守消费**：钻石总开关默认 `false`（日预算默认 2000，0 禁花）；海商王走商和升级默认开启，使用及购买指针需单独开启。风采投票、罗盘用券、广告任务、赛季宝箱等消费动作默认 `false`，不把活动一概当作免费领奖。
 6. **大整数防精度丢失**：未安装 Long 库，protobuf int64 常为 `{ low, high, unsigned }`。普通数值用 `client.mjs` 的 `toNumber`；UID/角色ID/活动ID 必须用 `exactAutomationId` / `automationWireId` 保持精确字符串或高低 32 位。
 7. **时间与换日基准**：业务时间统一使用服务器校正时钟 `Date.now() + (client.serverClockOffsetMs ?? 0)`；日计数重置按 **北京时间（UTC+8）00:00**。
 8. **前端无浏览器端 React**：`src/ui/*.tsx` 仅构建为服务端静态 HTML 渲染函数（`src/ui/dist/console.mjs`），交互全由原生 JS（`page.mjs`、`settings-ui.js` 等）完成；改 `.tsx` 或 `theme.css` 后必须执行 `npm run build:ui` 并提交 `src/ui/dist/`。
