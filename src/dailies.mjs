@@ -20,6 +20,7 @@ import { normalize } from './worlds.mjs';
 import { FREE_DAILY_PACK_ID } from './actions.mjs';
 import { arenaDailyDriver } from './arena.mjs';
 import { pirateSweepProbes, planPirateSweeps, runPirateSweep } from './pirates.mjs';
+import { workshopDaily } from './workshop-daily.mjs';
 
 const pirateDailyDriver = {
   id: 1010,
@@ -377,6 +378,7 @@ export async function surveyDailies(client, protocol, { config = null, player = 
   }
   const now = (Date.now() + (client.serverClockOffsetMs || 0)) / 1000;
   const evaluations = [];
+  const workshop = workshopDaily(daily, config);
   for (const task of tasks) {
     if (task.progress >= task.targetProgress) {
       evaluations.push({ task, status: 'done', actions: [] });
@@ -384,6 +386,11 @@ export async function surveyDailies(client, protocol, { config = null, player = 
     }
     if (task.id === 1010 && independentPirateSweep) {
       evaluations.push({ task, status: 'waiting', reason: '每日免费扫荡由独立服务按“游戏配置 → 世界 → 海盗日常扫荡”执行', actions: [] });
+      continue;
+    }
+    if (workshop?.id === task.id) {
+      evaluations.push({ task, status: 'waiting', actions: [],
+        reason: '庇护所工坊体力 ' + workshop.progress + '/20，按已有工坊订单设置执行，日常不额外消耗' });
       continue;
     }
     const driver = DAILY_DRIVERS[task.id];
@@ -538,13 +545,27 @@ export async function claimDailies(client, protocol, { config = null, timeout = 
   }
   const canReadDaily = protocol.DailyTaskInfoRequest && protocol.DailyTaskInfoResponse;
   const after = canReadDaily && (ready('dailyRewards') || ready('chests')) ? await readDaily('读取日常奖励') : null;
+  const workshop = workshopDaily(after, config);
+  let verifiedDaily = null;
   const claimable = (after?.dailyTask ?? []).filter((task) => task.progress >= task.targetProgress && !task.rewardClaimed);
   for (const task of claimable) {
     if (!ready('dailyRewards')) break;
-    const title = TASK_TITLES[task.id] ?? String(task.id);
+    const isWorkshop = workshop && workshop.id === task.id;
+    const title = isWorkshop ? '庇护所工坊消耗体力' : describeDailyTask(task, config).title;
     const action = { request: 'DrawDailyTaskRewardRequest', response: 'DrawDailyTaskRewardResponse', body: { id: task.id }, note: `领任务奖励（${title}）` };
     try {
       const body = await sendAction(client, protocol, action, timeout);
+      if (isWorkshop) {
+        verifiedDaily = await readDaily('核对庇护所工坊日常领奖');
+        const result = workshopDaily(verifiedDaily, config);
+        if (!Number.isSafeInteger(after.dailyResetTime) || after.dailyResetTime <= 0 ||
+            verifiedDaily?.dailyResetTime !== after.dailyResetTime || result?.id !== task.id ||
+            result.progress < result.target || !result.claimed) {
+          report({ id: task.id, title, request: action.request, ok: false, status: 'unknown', reason: '工坊日常领奖状态未确认' });
+          continue;
+        }
+        action.note = '庇护所工坊日常 ' + result.progress + '/20，已回读领奖';
+      } else verifiedDaily = null;
       report({ id: task.id, title, request: action.request, note: action.note, ok: true, body });
     } catch (error) {
       report({ id: task.id, title, request: action.request, note: action.note, ok: false, error: error.message });
@@ -553,7 +574,7 @@ export async function claimDailies(client, protocol, { config = null, timeout = 
   }
 
   // 任务奖励刚加过活跃度，所以宝箱要按新活跃度重新算一次，否则会漏掉刚好够到的档位。
-  const fresh = ready('chests') && results.some(entry => entry.ok) ? await readDaily('刷新活跃度') : after;
+  const fresh = verifiedDaily ?? (ready('chests') && results.some(entry => entry.ok) ? await readDaily('刷新活跃度') : after);
   const actions = (fresh ? planChests(fresh, config).actions : []).filter(action => !settings || (action.request === 'DrawWeeklyRewardRequest' ? settings.dailies.claimWeeklyChest : settings.dailies.claimDailyChest));
   if (scheduler && fresh?.dailyResetTime > scheduler.now()) {
     const recheck = Math.min(fresh.dailyResetTime, scheduler.now() + 180);

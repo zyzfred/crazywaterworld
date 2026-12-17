@@ -9,6 +9,7 @@ import { fleetRecordReason, fleetDispatchView, bridgeFleetReservations, reserveD
 import { registerFleetReservations } from '../src/fleet-reservations.mjs';
 import { pendingPetrol } from '../src/dispatch-preview.mjs';
 import { siliconFixture, siliconSettings } from './fixtures/silicon.mjs';
+import { contestHoldKey } from '../src/contest-safety.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-silicon-')), results = []; let seq = 0;
 const usage = f => createUsageLedger('虚构硅矿账号', { file: path.join(dir, String(++seq) + '.json'), now: () => Date.now() + f.client.serverClockOffsetMs });
 const read = (f, s, ledger) => readSiliconMining(f.client, f.protocol, f.config, f.player, { settings: s, ledger });
@@ -17,6 +18,87 @@ const run = (f, s, ledger, options = {}) => runSiliconMining(f.client, f.protoco
 const hunt = (s, players = ['名单目标'], retreat = 'never', index = 0) => Object.assign(s.silicon.fleets[index], { huntEnabled: true, huntPlayers: players, huntRetreat: retreat, emptyOnly: false });
 const test = async (name, body) => { try { await body(); results.push(true); console.log('通过：' + name); } catch (error) { results.push(false); console.error('失败：' + name + '\n' + error.stack); } };
 try {
+  const firstTeam = () => {
+    const f = siliconFixture(), s = siliconSettings(), ledger = usage(f), logs = [];
+    Object.assign(s.silicon.fleets[0], { tier:'PURPLE', emptyOnly:false, maxPowerRatio:120, opponentOrder:'powerAsc' });
+    s.silicon.fleets[1].tier = 'PURPLE';
+    f.client.on('diagnostic', e => logs.push(e));
+    const add = (index, power) => f.enemy(index, '测试' + index, power, 8, 4000);
+    return { f, s, ledger, logs, add };
+  };
+  await test('一队中等矿有空位先采，已有矿位不因发现低战力对手撤回', async () => {
+    const { f, s, ledger, add, logs } = firstTeam();
+    add(0, 100); add(1, 900);
+    await run(f, s, ledger);
+    assert.equal(f.client.writes.length, 1);
+    assert.deepEqual(f.client.writes[0].body, { gridId:4000, index:2, fleetId:'1远征船' });
+    assert(logs.some(e => e.event === 'siliconCheck' && e.free === 1 && e.plan === 'vacant'));
+    f.occupy('1远征船',4000,2,1);
+    await run(f,s,ledger);
+    assert.equal(f.client.writes.length,1);
+    assert(logs.some(e => e.event === 'siliconOccupied' && !e.contested));
+    assert(logs.some(e => e.event === 'siliconCheck' && e.mining && e.plan === 'wait'));
+  });
+  await test('一队满矿按战力从低到高，含 120% 边界，二队只占空位，全程区分行军与占位', async () => {
+    const { f, s, ledger, add, logs } = firstTeam();
+    add(0,1201); add(1,1200); add(2,850);
+    s.silicon.fleets[1].enabled = true;
+    assert.deepEqual((await plan(f,s,ledger)).actions.map(a=>a.index), [2]);
+    f.state.positions[4000][2].player.power = 1202;
+    await run(f,s,ledger);
+    assert.deepEqual(f.client.writes.map(w=>w.body), [{gridId:4000,index:1,fleetId:'1远征船'}]);
+    assert(logs.some(e => e.event === 'siliconCheck' && e.plan === 'contest' && e.free === 0 && e.targetPower === 1200));
+    assert(!logs.some(e=>e.event==='siliconOccupied'));
+    f.occupy('1远征船',4000,1,1);
+    await run(f,s,ledger);
+    assert.equal(logs.filter(e=>e.event==='siliconOccupied' && e.contested).length,1);
+    assert.equal(f.client.writes.length,1);
+  });
+  await test('只剩预留空位、矿位数量不符、战力超限或未知均不允许普通抢占', async () => {
+    const { f, s, ledger, add } = firstTeam();
+    add(0,1201); add(1,0); add(2,1600);
+    assert.equal((await plan(f,s,ledger)).actions.length,0);
+    f.state.positions[4000][1].player.power = 800;
+    f.state.positions[4000].pop();
+    ledger.reserve({}, {}, {}, {uniqueKey:'silicon:3001001:2',details:{worldId:'3001001',kind:'siliconDispatch',buildingId:'2远征船',gridId:4000,index:2,active:true}});
+    assert.equal((await plan(f,s,ledger)).actions.length,0);
+    f.beforeRead = (name,body) => name==='ChipMineRequest' && body.gridId===4000
+      ? {positionNum:3, occupiedNum:3, occupiedPositions:f.state.positions[4000],rewardInfo:f.state.reward,fightTimes:1,maxFightTimes:30} : undefined;
+    assert.equal((await plan(f,s,ledger)).actions.length,0);
+  });
+  await test('满矿计划复核时出现空位，取消原抢占且不扣油', async () => {
+    const { f,s,ledger,add } = firstTeam();
+    add(0,800); add(1,1200); add(2,1300);
+    let n=0;
+    f.beforeRead = (name,body) => { if(name==='ChipMineRequest' && body.gridId===4000 && ++n===2) f.state.positions[4000].pop(); };
+    await run(f,s,ledger);
+    assert.equal(f.client.writes.length,0);
+    assert.equal(ledger.snapshot().counters.siliconPetrol,undefined);
+    await run(f,s,ledger);
+    assert.equal(f.client.writes[0].body.index,2);
+  });
+  await test('首舰收到明确封禁提示后拦截第二舰，重连不再新派，必要撤回仍可执行', async () => {
+    const f = siliconFixture(), s = siliconSettings(), ledger = usage(f), notes = [];
+    s.silicon.fleets[1].enabled = true;
+    let calls = 0;
+    const send = f.client.sendWatch;
+    f.client.sendWatch = async request => {
+      calls++;
+      throw Object.assign(Error('测试拒绝'), { request, prompt: { args: ['该玩法已被封禁'] } });
+    };
+    await run(f, s, ledger, { report: entry => notes.push(entry) });
+    assert.equal(calls, 1);
+    assert.equal(ledger.snapshot().counters.siliconDispatches, 0);
+    assert(ledger.hasKey(contestHoldKey));
+    assert.match(notes[0].error, /抢占保护/);
+    const next = siliconFixture();
+    await run(next, s, ledger);
+    assert.equal(next.client.writes.length, 0);
+    f.client.sendWatch = send;
+    f.occupy('1远征船', 5000, 0, 1);
+    await run(f, s, ledger, { retreatOnly: true });
+    assert.deepEqual(f.client.writes.map(w => w.name), ['ChipMineRetreatRequest']);
+  });
   await test('新配置默认禁用，三舰队参数可独立校验及保留', () => {
     const defaults = defaultSettings(); assert.equal(defaults.silicon.enabled, false); assert(defaults.silicon.fleets.every(fleet => !fleet.enabled));
     const s = siliconSettings(); s.silicon.fleets[1].safePlayers = ['盟友']; assert.deepEqual(validateSettings(s).silicon.fleets[1].safePlayers, ['盟友']);

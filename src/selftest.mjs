@@ -593,6 +593,26 @@ roundTrip(Buffer.from('RequestResponse'.repeat(200)), 'text');
   checked++;
 }
 
+{
+  // 更新后登录期间可能先收到贸易开服推送。它不能满足查询，也不能制造序号缺口。
+  const legacy = { ...protocol };
+  delete legacy.SCTradeOpen;
+  const writer = createCodec({ ...legacy, SCTradeOpen: protocol.OkResponse });
+  const client = new GameClient({ protocol: legacy });
+  client.recvSeqNo = 40;
+  client.send = () => 1;
+  const acks = [];
+  client.ack = seq => acks.push(seq);
+  const waiting = client.request('TradeInfoRequest', {}, 'TradeInfoResponse');
+  client.onMessage(writer.encode('SCTradeOpen', 41, {}));
+  assert.equal(client.pending.length, 1);
+  client.onMessage(writer.encode('TradeInfoResponse', 42, {}));
+  await waiting;
+  assert.deepEqual(acks, [41, 42]);
+  client.stop();
+  checked++;
+}
+
 // 领奖请求传回包名数组时，任一回包都能结掉请求；先发的请求先拿到同名回包。
 {
   const { GameClient, toNumber } = await import('./client.mjs');

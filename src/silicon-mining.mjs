@@ -5,6 +5,8 @@ import { gameplayOpenDay, worldOpenDays } from './extra-rewards.mjs';
 import { dispatchReservationReason, fleetRecordReason, reserveDispatch } from './fleet-availability.mjs';
 import { registerFleetReservations, isFleetReserved } from './fleet-reservations.mjs';
 import { pendingPetrol } from './dispatch-preview.mjs';
+import { contestHeld, contestHoldReason, holdOnContestRestriction, reportContestBlock } from './contest-safety.mjs';
+import { emitDiagnostic } from './trace-log.mjs';
 
 // 硅矿奖励由服务器自动发放；ChipMineRewardRequest 只是读取共享周期次数。
 const integer = (n, min = 0) => Number.isSafeInteger(n) && n >= min;
@@ -131,6 +133,9 @@ export async function readSiliconMining(client, protocol, config, player, { sett
         nickname: position.player.nickname, guildIdx: position.player.guildIdx, power: quantity(position.player.power),
         rewardTimes: position.player.rewardTimes, fleetId: position.player.fleetId ?? '' } : null }));
       if (item.positions.some(position => !integer(position.index) || (type.quality !== 'BLUE' && position.index >= item.positionNum) || position.player && (typeof position.player.nickname !== 'string' || !integer(position.player.guildIdx) || !integer(position.player.power) || !integer(position.player.rewardTimes))) || new Set(item.positions.map(position => position.index)).size !== item.positions.length) throw Error('矿位身份或索引不完整');
+      if (item.tier !== 'BLUE' && (!item.positionNum || item.positions.filter(pos => pos.player).length !== item.occupiedNum)) {
+        throw Error('矿位数量与占位明细不一致');
+      }
       snapshot.fightTimes = Math.max(snapshot.fightTimes, detail.fightTimes);
       snapshot.maxFightTimes = Math.min(snapshot.maxFightTimes ?? detail.maxFightTimes, detail.maxFightTimes);
     } catch (error) { item.reason = error.message; }
@@ -186,15 +191,22 @@ function huntReservationReason(snapshot, policy, own, settings, keys, client) {
 }
 function miningCandidates(snapshot, policy, settings, state, fleet, used, plannedAttacks, targetHeld, attacksOnly = false) {
   const pursuit = siliconPursuitActive(snapshot, policy, settings), candidates = [];
-  for (const mine of snapshot.mines.filter(mine => mine.tier === policy.tier && !mine.reason)) {
+  const mines = snapshot.mines.filter(mine => mine.tier === policy.tier);
+  // 本地预留、其他队伍在途或矿区读取失败，不等同于服务端已满位。
+  const full = mines.length > 0 && mines.every(mine => !mine.reason && mine.positionNum > 0 && mine.occupiedNum === mine.positionNum);
+  for (const mine of mines) {
+    if (mine.reason) continue;
     if (!pursuit && !attacksOnly) {
       const count = mine.tier === 'BLUE' ? 3 : mine.positionNum;
       for (let index = 0; index < count; index++) if (!mine.positions.some(position => position.index === index && position.player) && !targetHeld(mine.gridId, index)) candidates.push({ mine, index, opponent: null });
     }
+    if (!full && !policy.huntEnabled && !pursuit) continue;
     if (policy.emptyOnly || policy.tier === 'BLUE' || (policy.dailyAttackLimit > 0 && (used['siliconAttacks' + fleetNumber(policy.id)] ?? 0) >= policy.dailyAttackLimit) || snapshot.fightTimes + plannedAttacks >= snapshot.maxFightTimes) continue;
     for (const position of mine.positions) {
       const target = position.player;
-      if (!target || target.fleetId || target.guildIdx === snapshot.guildIdx || !nameKey(target.nickname) || !integer(fleet?.power, 1) || target.power > fleet.power * (policy.maxPowerRatio ?? 100) / 100) continue;
+      if (!target || target.fleetId || target.guildIdx === snapshot.guildIdx || !nameKey(target.nickname)
+        || !integer(fleet?.power, 1) || !integer(target.power, 1) || !integer(policy.maxPowerRatio, 1)
+        || BigInt(target.power) * 100n > BigInt(fleet.power) * BigInt(policy.maxPowerRatio)) continue;
       if ((policy.safePlayers ?? []).some(name => nameKey(name) === nameKey(target.nickname)) || (policy.safeGuilds ?? []).map(String).includes(String(target.guildIdx))) continue;
       if (policy.failureLimit > 0 && (state.failures[policy.id + ':' + opponentKey(target)] ?? 0) >= policy.failureLimit) continue;
       if (policy.huntEnabled && !(policy.huntPlayers ?? []).some(name => nameKey(name) === nameKey(target.nickname))) continue;
@@ -209,6 +221,7 @@ function miningCandidates(snapshot, policy, settings, state, fleet, used, planne
 export function planSiliconMining(snapshot, settings, ledger, client, { retreatOnly = false, retreatReason = '盟战期间独占调度，撤回采矿舰队', retreatFleetIds = null } = {}) {
   const p = settings.silicon, result = { checkedAt: snapshot.checkedAt, dailyRewards: snapshot.dailyRewards, reward: snapshot.reward, actions: [], rows: [], notes: [...snapshot.notes], reason: snapshot.reason, hasMiningFleets: false };
   if (!retreatOnly && !p.enabled) { result.reason = '硅矿总开关已关闭'; return result; }
+  if (!retreatOnly && contestHeld(client, ledger)) { result.reason = contestHoldReason; return result; }
   if (snapshot.reason || !snapshot.reward) return result;
   const state = rewardDay(snapshot, ledger), cap = capReason(snapshot, p), inWindow = siliconInWindow(p.windows, snapshot.checkedAt);
   const keys = ledger.keyRecords(), used = ledger.snapshot().counters;
@@ -272,10 +285,24 @@ export function planSiliconMining(snapshot, settings, ledger, client, { retreatO
     if (p.dailyPetrolLimit > 0 && (used.siliconPetrol ?? 0) + snapshot.petrolCost > p.dailyPetrolLimit) { row.reason = '今日硅矿汽油预算不足'; continue; }
     const pursuit = siliconPursuitActive(snapshot, policy, settings), candidates = miningCandidates(snapshot, policy, settings, state, fleet, used, plannedAttacks, targetHeld);
     const target = candidates[0];
-    if (!target) { row.reason = pursuit ? '追击时段：没有已击败且在游戏黑名单中的合规目标，保持待命' : policy.huntEnabled ? '没有符合限制的追杀名单目标或空位，保持待命' : '当前没有符合矿级、安全名单、战力及次数限制的位置'; continue; }
+    if (!target) {
+      const mines = snapshot.mines.filter(m => m.tier === policy.tier);
+      row.reason = pursuit ? '追击时段：没有已击败且在游戏黑名单中的合规目标，保持待命'
+        : policy.huntEnabled ? '没有符合限制的追杀名单目标或空位，保持待命'
+        : !mines.length || mines.some(m => m.reason) ? '矿区明细未完整确认，不抢占'
+        : policy.emptyOnly || policy.tier === 'BLUE' ? '只占空位，当前没有可用空位'
+        : mines.some(m => m.occupiedNum < m.positionNum) ? '空位已被预留，未确认满矿，不抢占'
+        : snapshot.fightTimes + plannedAttacks >= snapshot.maxFightTimes ? '已达服务器共享抢占次数上限或额度已预留'
+        : policy.dailyAttackLimit > 0 && (used['siliconAttacks' + fleetNumber(policy.id)] ?? 0) >= policy.dailyAttackLimit ? '已达本队每日进攻上限'
+        : '满矿，未找到符合战力、名单及失败限制的对手';
+      continue;
+    }
     const action = { kind: 'siliconDispatch', request: 'ChipMineSendFleetRequest', body: { gridId: target.mine.gridId, index: target.index, fleetId: policy.id },
       buildingId: policy.id, gridId: target.mine.gridId, index: target.index, color: target.mine.color, opponent: target.opponent, pursuit,
       cost: snapshot.petrolCost, costs: [{ id: '汽油', num: snapshot.petrolCost }], label: policy.id + (target.opponent ? policy.huntEnabled ? '追杀' + target.opponent.nickname + '，抢占' : '抢占' : '采集') + target.mine.name };
+    if (!policy.huntEnabled && !pursuit) {
+      action.label += target.opponent ? '（满矿，敌方 ' + target.opponent.power + ' ≤ 本队 ' + fleet.power + ' × ' + policy.maxPowerRatio + '%）' : '（空位）';
+    }
     result.actions.push(action); row.target = { gridId: action.gridId, index: action.index, nickname: action.opponent?.nickname ?? null }; row.reason = action.label;
     availableFuel -= action.cost; used.siliconPetrol = (used.siliconPetrol ?? 0) + action.cost; if (target.opponent) plannedAttacks++;
   }
@@ -298,6 +325,9 @@ async function reconcile(client, protocol, snapshot, ledger) {
       const traveling = fleet?.state === 2 && fleet.targetGridIdx === details.gridId;
       if (!record.confirmed && (occupied || traveling)) ledger.resolveKey(key, true, { ...details, occupied: occupied || details.occupied, active: true });
       else if (occupied && !details.occupied) ledger.updateKeyDetails(key, { ...details, occupied: true, active: true });
+      if (occupied && !details.occupied) emitDiagnostic(client, 'siliconOccupied', {
+        fleet: fleetNumber(details.buildingId), contested: !!details.opponent, sentAt: details.sentAt,
+      });
       if (record.confirmed && idle(fleet)) {
         if (details.opponent && !details.occupied) state.failures[details.buildingId + ':' + opponentKey(details.opponent)] = (state.failures[details.buildingId + ':' + opponentKey(details.opponent)] ?? 0) + 1;
         ledger.releaseCompletedKey(key);
@@ -351,6 +381,7 @@ async function sendAndCheck(client, protocol, player, options, snapshot, step, c
     const policy = getSettings()?.silicon?.fleets?.find(fleet => fleet.id === step.buildingId);
     const modeOk = options.retreatOnly ? step.kind === 'siliconRetreat' : settings.silicon.enabled && policy?.enabled;
     return enabled() && client.connected !== false && identity(player) === who && getSettings() === settings && modeOk && day(now(client)) === today
+      && (step.kind === 'siliconRetreat' || !contestHeld(client, ledger))
       && (step.kind !== 'siliconRepair' || policy?.autoRepair)
       && (step.kind !== 'siliconSpeed' || (step.repair ? policy?.repairSpeedUp : policy?.marchSpeedUp) && settings.resources.allowDiamonds);
   };
@@ -363,12 +394,15 @@ async function sendAndCheck(client, protocol, player, options, snapshot, step, c
     if (who !== identity(player)) throw Error('写入后账号已切换，保留待确认记录');
     await reconcile(client, protocol, fresh, ledger);
     const record = ledger.keyRecords()[key], confirmed = !record || record.confirmed;
-    report({ label: step.label, ok: confirmed, status: confirmed ? 'confirmed' : 'unknown', reason: confirmed ? '服务器业务状态已确认' : '请求已发送，结果未确认；保留预算及舰队锁，不重复发送' });
+    const progress = confirmed && step.kind === 'siliconDispatch'
+      ? record?.details?.occupied ? ' · 已回读占位' : ' · 已确认行军，待回读占位' : '';
+    report({ label: step.label + progress, ok: confirmed, status: confirmed ? 'confirmed' : 'unknown', reason: confirmed ? '服务器业务状态已确认' : '请求已发送，结果未确认；保留预算及舰队锁，不重复发送' });
     return confirmed;
   } catch (error) {
     const rejected = error.prompt && error.request === step.request;
+    const held = rejected && holdOnContestRestriction(client, ledger, step.request, error);
     if (!sent || rejected || error.notSent && error.request === step.request) ledger.cancel(ticket);
-    report({ label: step.label, ok: false, status: rejected ? 'rejected' : 'unknown', error: error.message }); return false;
+    report({ label: step.label, ok: false, status: rejected ? 'rejected' : 'unknown', error: error.message + (held ? '，' + contestHoldReason : '') }); return false;
   }
 }
 
@@ -423,8 +457,22 @@ export async function runSiliconMining(client, protocol, config, player, options
     await reconcile(client, protocol, snapshot, ledger);
     if (snapshot.reason) { if (!retreatOnly) report({ label: '硅矿自动采集', skipped: true, reason: snapshot.reason }); return snapshot; }
     const plan = planSiliconMining(snapshot, settings, ledger, client, planOptions);
+    if (plan.reason === contestHoldReason) reportContestBlock(client, 'silicon');
+    if (!retreatOnly) for (const row of plan.rows.filter(row => row.enabled)) {
+      const policy = settings.silicon.fleets.find(f => f.id === row.id);
+      const mines = snapshot.mines.filter(m => m.tier === policy.tier);
+      const free = mines.length && policy.tier !== 'BLUE' && !mines.some(m => m.reason)
+        ? mines.reduce((sum, m) => sum + m.positionNum - m.occupiedNum, 0) : null;
+      const dispatch = plan.actions.find(a => a.buildingId === row.id && a.kind === 'siliconDispatch');
+      emitDiagnostic(client, 'siliconCheck', { fleet: fleetNumber(row.id), free, mining: row.mining, emptyOnly: policy.emptyOnly,
+        mode: policy.huntEnabled || siliconPursuitActive(snapshot, policy, settings) ? 'special' : 'normal',
+        plan: !dispatch ? 'wait' : dispatch.opponent ? 'contest' : 'vacant', ratio: policy.maxPowerRatio,
+        ownPower: snapshot.fleets.find(f => f.buildingId === row.id)?.power, targetPower: dispatch?.opponent?.power,
+        fights: snapshot.fightTimes, limit: snapshot.maxFightTimes });
+    }
     for (const proposed of plan.actions) {
       if (!enabled() || who !== identity(player) || client.connected === false) break;
+      if (!retreatOnly && contestHeld(client, ledger)) break;
       settings = getSettings(); reserveDispatch(client, 'silicon', [proposed.buildingId]);
       try {
         const fresh = await readSiliconMining(client, protocol, config, player, { settings, ledger });
@@ -437,7 +485,7 @@ export async function runSiliconMining(client, protocol, config, player, options
         await sendAndCheck(client, protocol, player, { ...options, config, enabled, report, retreatOnly }, fresh, reviewed, counters, limits);
       } finally { reserveDispatch(client, 'silicon', []); }
     }
-    if (!retreatOnly && enabled() && who === identity(player)) {
+    if (!retreatOnly && enabled() && who === identity(player) && !contestHeld(client, ledger)) {
       settings = getSettings(); snapshot = await readSiliconMining(client, protocol, config, player, { settings, ledger });
       if (enabled() && settings === getSettings() && who === identity(player)) { await reconcile(client, protocol, snapshot, ledger); await maintenance(client, protocol, config, player, { ...options, enabled, report }, snapshot); }
     }

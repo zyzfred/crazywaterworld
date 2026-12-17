@@ -36,6 +36,25 @@ function fixture() {
 }
 
 try {
+  await test('贡献模式按本地赠送 200 次封顶，自定义模式保留原上限并记录真实回执', async () => {
+    const f = fixture();
+    Object.assign(f.settings.alliance, { autoHelp: true, mutualMode: 'exchange', helpDailyLimit: 300 });
+    f.ledger.confirm(f.ledger.reserve({ guildAidGifts: 200 }));
+    await f.run();
+    assert.equal(f.gifts().length, 0);
+    assert.match(f.reports.find(row => row.key === 'allianceHelp').reason, /200/);
+    f.settings.alliance.mutualMode = 'custom';
+    const request = f.client.request;
+    f.client.request = async (name, ...args) => {
+      const response = await request(name, ...args);
+      if (name === 'GuildAidHelpRequest') response.reward.asset.push({ id: '功勋', num: 3 });
+      return response;
+    };
+    await f.run();
+    assert.equal(f.gifts().length, 1);
+    assert.match(f.reports.find(row => row.key === 'allianceHelp' && row.ok).label, /回执功勋 3/);
+    assert.equal(Object.values(f.ledger.keyRecords()).find(row => row.details?.kind === 'guildAidGift').details.merit, 3);
+  });
   await test('总开关关闭无游戏读取，分项关闭仍领取已有援助', async () => {
     const f = fixture(); f.settings.alliance.enabled = false; await f.run(); assert.equal(f.state.reads.length, 0);
     f.settings.alliance.enabled = true;

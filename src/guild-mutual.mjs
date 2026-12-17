@@ -20,6 +20,20 @@ function quantity(v) {
   else if (Number.isInteger(v?.low) && Number.isInteger(v?.high)) n = (BigInt(v.high) << 32n) + BigInt(v.low >>> 0);
   return n >= 0n && n <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(n) : null;
 }
+export function aidMerit(reply) {
+  const assets = reply?.reward?.asset;
+  if (!Array.isArray(assets)) return null;
+  const rewards = assets.filter(row => row?.id === '功勋');
+  if (!rewards.length) return null;
+  let total = 0;
+  for (const row of rewards) {
+    const value = quantity(row.num);
+    if (value === null || !valid(total + value)) return null;
+    total += value;
+  }
+  return total;
+}
+
 export function mutualOptions(input = {}, { draft = false } = {}) {
   const target = input.target ?? 20, mode = input.mode ?? 'all', memberIds = input.memberIds ?? [];
   const askEnabled = input.askEnabled ?? false, askTarget = input.askTarget ?? 20, askItemId = input.askItemId ?? '';
@@ -226,13 +240,14 @@ async function mutualStep(context, options, startIdentity, day, signal, exchange
     if (!Array.isArray(reply?.reward?.asset) || !reply.reward.asset.some(row=>typeof row.id==='string' && quantity(row.num)>0)) throw new Error('服务端未返回可确认的互助奖励');
     // Keep the receipt across pause, disconnect and restart. A disappeared ask
     // alone cannot distinguish our lost request from another member's gift.
-    ledger.updateKeyDetails(key,{...ledger.keyRecords()[key].details,acknowledged:true});
+    const merit = aidMerit(reply);
+    ledger.updateKeyDetails(key,{...ledger.keyRecords()[key].details,acknowledged:true,merit});
     if(!allowed())throw new Error('赠送已回执，账号状态已变化，等待下次核对库存');
     const after=await readMutualAid(client,config,player,options);
     if(!allowed() || !same(startIdentity,after))throw new Error('赠送后账号或联盟已变化');
     if(after.askIds.includes(chosen.id))throw new Error('求助完成状态尚未确认');
     operation.confirm();
-    return {received,sent:1,reason:`已赠给${chosen.name}：${chosen.material} ×1`};
+    return {received,sent:1,reason:`已赠给${chosen.name}：${chosen.material} ×1，回执功勋 ${merit ?? '未列出'}`};
   } catch(error) {
     const { rejected } = operation.fail(error);
     if (rejected) return{received,waiting:true,reason:(error.notSent===true?'本次赠送未发送：':'游戏拒绝本次赠送：')+error.message+'；稍后重新检查'};

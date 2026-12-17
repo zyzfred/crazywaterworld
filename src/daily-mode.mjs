@@ -6,6 +6,7 @@ import { runPirateSweeps } from './pirate-sweeps.mjs';
 import { runAllianceRadar } from './alliance-radar.mjs';
 import { runMutual } from './alliance-automation.mjs';
 import { claimDailies } from './dailies.mjs';
+import { workshopDaily } from './workshop-daily.mjs';
 import { radarKey, recordsInWorld } from './fleet-settlement.mjs';
 import { exactAutomationId } from './automation-policy.mjs';
 
@@ -188,7 +189,9 @@ export async function runDailyMode(
       detail ? prior.state : 'waiting',
     );
   }
-  const line = rows.map((t) => t.title + t.progress).join('，');
+  const workshop = workshopDaily(daily, config);
+  const line = rows.map((t) => t.title + t.progress).join('，')
+    + (workshop ? '，庇护所工坊体力 ' + workshop.progress + '/20' + (workshop.claimed ? ' 已领奖' : '') : '');
   const changed = rows.some((t, i) => t.progress !== initial[i].progress);
   scheduler.observe('dailyMode.enabled', line, changed ? 'ok' : 'waiting');
   if (changed) report({ taskKey: 'dailyMode.enabled', label: '每日目标核对 · ' + line, reason: line, ok: true });

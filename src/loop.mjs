@@ -753,7 +753,7 @@ export async function runLoop(client, protocol, {
         rewards.clearTask('treasureLoot');
       }
       if (!legacyEnabled('treasureLoot')) return;
-      try { await serviceTreasureLoot(client, config, { player, protocol, getSettings, enabled: () => legacyActive('treasureLoot'), scheduler: rewards, report: serviceReport('dailies', '世界宝藏') }); }
+      try { await serviceTreasureLoot(client, config, { player, protocol, ledger: usageLedger, getSettings, enabled: () => legacyActive('treasureLoot'), scheduler: rewards, report: serviceReport('dailies', '世界宝藏') }); }
       catch (error) { phaseFailure('dailies', '世界宝藏检查', error); }
     }
 

@@ -13,6 +13,7 @@ import {watchTreasureTravel,matchesFollowDeparture} from './treasure-follow.mjs'
 import { matchesTreasureRewards } from './treasure-reward-filter.mjs';
 import { observeTreasureBatches, treasureRefreshLabel, treasureRefreshReason } from './treasure-refresh.mjs';
 import { emitDiagnostic } from './trace-log.mjs';
+import { contestHeld, contestPaused, contestHoldKey, contestHoldReason, holdOnContestRestriction, reportContestBlock } from './contest-safety.mjs';
 
 const rows = (config, name) => config?.tables?.[name]?.data ?? [];
 const integer = (value, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= min && value <= max;
@@ -22,6 +23,13 @@ const fleetNumber = id => /^([1-9]\d*)远征船$/.exec(id ?? '')?.[1];
 const fleetName = id => '远征舰队 ' + (fleetNumber(id) ?? '?') + ' 队';
 const requestName = 'TreasureLootSendFleetsRequest';
 const inFlight = new WeakSet();
+
+// 奖励计数和目标、舰队分开下发。准备写入时再确认一次，期间计数变化则让下一轮重算。
+async function rewardStillCurrent(client, observedAt, expected, limit) {
+  const stats = await client.request('TreasureLootStatsRequest', {}, 'TreasureLootStatsResponse', 8000);
+  return dayNumber(observedAt) === dayNumber(serverNow(client)) && integer(stats?.todayRewardTimes)
+    && stats.todayRewardTimes === expected && stats.todayRewardTimes < limit;
+}
 
 // 汽油与奖励数量在协议中是int64。仅接收可精确表示的非负数量；角色ID继续保留文本。
 function exactQuantity(value) {
@@ -269,6 +277,7 @@ function fleetReason(fleet, snapshot, preferences, allowRepair = false) {
 }
 
 export function planTreasureLoot(snapshot, config, settings, { usage = { counters: {} }, keys = {}, pendingFuel = 0, reservedFleetIds = [], unavailableFleets = {} } = {}) {
+  const held = contestPaused() || !!keys[contestHoldKey];
   keys=recordsInWorld(keys,snapshot.worldId);
   const p = settings?.treasure;
   const plan = { actions: [], notes: [], counts: { treasures: snapshot.targets.length, fleets: snapshot.fleets.length },
@@ -278,6 +287,7 @@ export function planTreasureLoot(snapshot, config, settings, { usage = { counter
         autoFight: fleet ? fleet.autoFight?.isOn === true : null, durability: fleet?.durability, maxDura: fleet?.maxDura,
         reason: fleet ? fleetReason(fleet, snapshot, p) : '尚未取得这支舰队状态' };
     }), fuel: snapshot.fuel, fuelPerFleet: snapshot.fuelPerFleet };
+  if (held) { plan.notes.push(contestHoldReason); return plan; }
   if (!treasureAutomationEnabled(settings)) plan.notes.push('巨轮自动化未开启，不安排派遣');
   if (snapshot.reason) plan.notes.push(snapshot.reason);
   if (!treasureAutomationEnabled(settings) || snapshot.reason) return plan;
@@ -324,7 +334,7 @@ export function planTreasureLoot(snapshot, config, settings, { usage = { counter
     a.rewardPriority - b.rewardPriority || (a.follow?.priority ?? Infinity) - (b.follow?.priority ?? Infinity) || a.target.progress - b.target.progress || a.target.uid - b.target.uid);
   if (!snapshot.targets.length) plan.notes.push(fallback.active ? '当前没有可读取的常规或所选兜底货轮' : waitingForTreasure(p));
   if (rewardBlocked) return plan;
-  // 一艘货轮最多占一个潜在领奖名额，已在途和结果未知的派遣也计入，避免兜底同时铺满所有舰队。
+  // 同一货轮的在途和未决派遣只占一个潜在名额，不能作为已领奖计数。
   const rewardTargets = new Set(snapshot.fleets.filter(fleet => fleet.treasureLootUid > 0).map(fleet => fleet.treasureLootUid));
   for (const [key, record] of Object.entries(keys)) {
     const uid = Number(record.details?.uid);
@@ -336,6 +346,11 @@ export function planTreasureLoot(snapshot, config, settings, { usage = { counter
   let count = usage.counters?.treasureDispatches ?? 0, repairPetrol = usage.counters?.treasureRepairPetrol ?? 0;
   if (!integer(count) || !integer(repairPetrol)) { plan.notes.push('今日出征或维修用量记录异常，停止派遣'); return plan; }
   for (const buildingId of p.fleetIds) {
+    if (p.participationMode !== 'always' && rewardTargets.size >= snapshot.rewardLimit - snapshot.todayRewardTimes) {
+      plan.notes.push('今日货轮已领 ' + snapshot.todayRewardTimes + '/' + snapshot.rewardLimit
+        + '，在途、待确认或本轮计划已覆盖剩余名额，等待结算后再派');
+      break;
+    }
     const fleet = snapshot.fleets.find(row => row.buildingId === buildingId);
     let reason = fleet ? fleetReason(fleet, snapshot, p, true) : '当前没有这支已出征编队，请先在游戏或舰队编队页完成编队';
     if (!reason) reason = unavailableFleets[buildingId] || '';
@@ -430,6 +445,11 @@ export async function runTreasureLoot(client, protocol, config, player, { getSet
     const snapshot = await readTreasureLoot(client, protocol, config, player, { preferences: getSettings().treasure });
     if (integer(petrolCeiling)) snapshot.fuel = Math.min(snapshot.fuel, petrolCeiling);
     reconcileKeys(snapshot, ledger, baseline);
+    if (contestHeld(client, ledger)) {
+      reportContestBlock(client, 'treasure');
+      onNotes?.([contestHoldReason]);
+      return { results, notes: [contestHoldReason] };
+    }
     const pendingFuel = () => pendingPetrol(ledger);
     const unavailableFleets = () => Object.fromEntries(getSettings().treasure.fleetIds.map(id => [id,
       legacyFleetReservationReason(client, id) || (!canUseFleet(id) ? '此舰队已预留给其他任务' : '')]));
@@ -475,16 +495,28 @@ export async function runTreasureLoot(client, protocol, config, player, { getSet
         results.push(entry); onStep?.(entry); continue;
       }
       const repair = step.kind === 'treasureRepair';
+      if (current.treasure.participationMode !== 'always'
+        && !await rewardStillCurrent(client, fresh.now, fresh.todayRewardTimes, fresh.rewardLimit)) {
+        onNotes?.(['出征前货轮奖励次数已变化或未确认，本轮停止派遣，等待重新核对']);
+        break;
+      }
+      if (!enabled() || !client.connected || current !== getSettings() || contestHeld(client, ledger)
+        || !canUseFleet(step.buildingId) || dayNumber(serverNow(client)) !== dayNumber(fresh.now)) break;
       const limits = repair ? { treasureRepairPetrol: current.treasure.dailyRepairPetrolLimit || undefined } : current.treasure.dailyDispatchLimit > 0 ? { treasureDispatches: current.treasure.dailyDispatchLimit } : {};
       const counters = repair ? { treasureRepairs: 1, treasureRepairPetrol: step.costs[0].num, treasurePetrol: step.costs[0].num } : { treasureDispatches: 1, treasurePetrol: step.costs[0].num };
       // 直到实际准备再次派遣才换锁，维修或跳过检查不能抹掉已参与记录。
       if (!repair && canRepeat(ledger.keyRecords()[step.uniqueKey], fresh.fleets.find(row => row.buildingId === step.buildingId), current.treasure)) ledger.releaseCompletedKey(step.uniqueKey);
       const ticket = ledger.reserve(counters, limits, {}, { uniqueKey: step.uniqueKey,
         details: { kind: step.kind, buildingId: step.buildingId, uid: step.targetUid, beforeDurability: step.beforeDurability ?? fresh.fleets.find(row => row.buildingId === step.buildingId)?.durability, sentAt: fresh.now,followName:step.followName,followPlayerId:step.followPlayerId,followPhase:step.followPhase,followDepartedAt:step.followDepartedAt,followSeenAt:step.followSeenAt } });
-      if (!enabled() || !client.connected || current !== getSettings() || !treasureAutomationEnabled(getSettings()) || legacyFleetReservationReason(client,step.buildingId)) { ledger.cancel(ticket); break; }
+      const canSend = () => enabled() && client.connected && current === getSettings() && treasureAutomationEnabled(current)
+        && dayNumber(serverNow(client)) === dayNumber(fresh.now)
+        && exactAutomationId(player.playerId) === fresh.playerId && exactQuantity(player.worldId) === fresh.worldId
+        && exactAutomationId(player.guildId) === fresh.guildId && !legacyFleetReservationReason(client, step.buildingId)
+        && !contestHeld(client, ledger);
+      if (!canSend()) { ledger.cancel(ticket); break; }
       let entry;
       try {
-        await client.sendWatch(step.request, step.body, { window: 600 });
+        await client.sendWatch(step.request, step.body, { window: 600, beforeSend: canSend });
         let confirmed = false;
         try {
           const after = await client.request('MyFleetsRequest', {}, 'MyFleetsResponse', 8000);
@@ -493,16 +525,20 @@ export async function runTreasureLoot(client, protocol, config, player, { getSet
             : fleet.treasureLootUid === step.targetUid)) === true;
         } catch (error) { emitDiagnostic(client, 'treasure-confirmation-failed', { step, error }); }
         if (confirmed) { ledger.confirm(ticket); entry = { step, ok: true, status: 'confirmed', note: repair ? '服务器已确认普通维修，完成后再检查巨轮' : '服务器已确认舰队前往该巨轮' }; }
-        else entry = { step, ok: true, sent: true, status: 'unknown', note: '请求已发送，结果待确认；保留预算并锁定舰队' };
+        else entry = { step, ok: false, sent: true, status: 'unknown', note: '请求已发送，结果待确认；保留预算并锁定舰队' };
       } catch (error) {
-        if (error.prompt && error.request === step.request) {
+        if (error.notSent === true && error.request === step.request) {
           ledger.cancel(ticket);
-          entry = { step, ok: false, status: 'rejected', error: (repair ? '服务器拒绝巨轮维修：' : '服务器拒绝巨轮出征：') + error.message };
+          entry = { step, skipped: true, status: 'cancelled', reason: '发送前条件已变，未派遣' };
+        } else if (error.prompt && error.request === step.request) {
+          const held = holdOnContestRestriction(client, ledger, step.request, error);
+          ledger.cancel(ticket);
+          entry = { step, ok: false, status: 'rejected', error: (repair ? '服务器拒绝巨轮维修：' : '服务器拒绝巨轮出征：') + error.message + (held ? '，' + contestHoldReason : '') };
         } else entry = { step, ok: false, status: 'unknown', error: (repair ? '维修结果未知，保留预算和舰队锁：' : '派遣结果未知，保留次数和防重记录：') + error.message };
       }
       emitDiagnostic(client, 'treasure-result', { entry, pendingFuel: pendingFuel() });
       results.push(entry); onStep?.(entry);
-      if (entry.status !== 'rejected') remainingFuel -= step.costs[0].num;
+      if (entry.status === 'confirmed' || entry.status === 'unknown') remainingFuel -= step.costs[0].num;
       if (entry.status !== 'confirmed') break;
     }
     return { results, notes: plan.notes };
@@ -564,11 +600,12 @@ async function legacyReadFleets(client) {
   return { fleets, fuel };
 }
 
-export async function serviceTreasureLoot(client, config, { player, protocol, getSettings = () => null, enabled = () => false, report = () => {}, scheduler } = {}) {
+export async function serviceTreasureLoot(client, config, { player, protocol, ledger, getSettings = () => null, enabled = () => false, report = () => {}, scheduler } = {}) {
   const finish = entry => { report({ key, label, ...entry }); };
   const skip = reason => finish({ skipped: true, reason });
   const later = seconds => scheduler?.defer(key, scheduler.now() + seconds);
   if (!enabled()) return;
+  if (contestHeld(client, ledger)) { reportContestBlock(client, 'legacyTreasure'); later(300); return skip(contestHoldReason); }
   const now = serverNow(client);
   const required = legacyRows(config, 'ModuleOpenCfg').find(row => row.moduleId === '世界宝藏')?.playerLevel;
   if (!(player?.level >= required)) { later(3600); return skip('世界宝藏 ' + required + ' 级开放'); }
@@ -588,7 +625,7 @@ export async function serviceTreasureLoot(client, config, { player, protocol, ge
     const observed = getSettings()?.treasure?.refreshWindowEnabled ? await readList() : null;
     const stats = await client.request('TreasureLootStatsRequest', {}, 'TreasureLootStatsResponse');
     const limit = legacyParam(config, 'TreasureLootParamCfg', '每日宝藏奖励次数');
-    if (!(limit > 0) || !Number.isSafeInteger(stats?.todayRewardTimes)) throw new Error('无法确认今日宝藏奖励次数');
+    if (!integer(limit, 1) || !integer(stats?.todayRewardTimes)) throw new Error('无法确认今日宝藏奖励次数');
     if (stats.todayRewardTimes >= limit) { later(3600); return skip('今日 ' + limit + ' 次宝藏奖励已用完'); }
     const { fleets, fuel } = await legacyReadFleets(client);
     legacySettle(session, fleets);
@@ -626,14 +663,25 @@ export async function serviceTreasureLoot(client, config, { player, protocol, ge
         !pickTreasure(matches, guildId % 1000, session.refused, now)) {
       later(300); return skip('出征前货轮类型、归属或筛选条件已变化，保持等待');
     }
-    if (!enabled()) return;
+    if (!enabled() || contestHeld(client, ledger)) return;
+    if (!await rewardStillCurrent(client, now, stats.todayRewardTimes, limit)) {
+      later(60); return skip('派遣前宝藏奖励次数已变化或未确认，等待重新检查');
+    }
+    if (!enabled() || contestHeld(client, ledger)) return;
     const id = fleet.buildingId;
     session.fleets.set(id, { uid: target.uid, seen: false });
     try {
-      await client.sendWatch('TreasureLootSendFleetsRequest', { uid: target.uid, fleetBuildingIds: [id] }, { window: 500 });
+      await client.sendWatch(requestName, { uid: target.uid, fleetBuildingIds: [id] },
+        { window: 500, beforeSend: () => enabled() && client.connected !== false && !contestHeld(client, ledger)
+          && dayNumber(serverNow(client)) === dayNumber(now) });
     } catch (error) {
-      if (error.prompt) {
+      if (error.notSent === true && error.request === requestName) {
         session.fleets.delete(id);
+        return skip('发送前条件已变，未派遣');
+      }
+      if (error.prompt && error.request === requestName) {
+        session.fleets.delete(id);
+        if (holdOnContestRestriction(client, ledger, requestName, error)) return finish({ ok: false, error: contestHoldReason });
         session.refused.set(target.uid, now + 1800);
       }
       later(300);

@@ -21,6 +21,7 @@
 核心文件：`src/client.mjs`、`src/codec.mjs`、`src/frame-header.mjs`、`src/lz4.mjs`、`src/proto.mjs`、`src/protocol-source.mjs`。
 
 - **协议加载**：仓库不自带 `.proto`。`proto.mjs` 执行本机游戏客户端 `game.js` 提取 `protobufjs` 编解码器；查找优先级：`CW_PROTO_BUNDLE` → 微信缓存最高版本 `_src_chunks_.wxapkg` → `work/extracted/`。
+- **旧包兼容**：没有消息定义时，仅对 `SCTierTaskUpdate` 和 `SCTradeOpen` 两个独立通知保留序号、确认并按消息名提示一次，不结束待处理的业务请求。任务及贸易状态分别由 `DailyTaskInfo`、`TradeInfo`、`TradeTask` 主动读取。协议包有定义时正常解析，其他未知类型仍会断开。
 - **帧格式**：自定义二进制帧头（`frame-header.mjs`）+ 可选 LZ4 压缩（`lz4.mjs`）+ Protobuf payload（`codec.mjs`）。
 - **两类业务发送方式**：
   - `client.request(name, body, responseName, timeout)`：有明确 `*Response`（或回包名数组如 `['GotRewardResponse', 'OkResponse']`）的请求；收到 `PromptResponse` 时立即按发送顺序归因拒绝。
@@ -155,6 +156,7 @@ flowchart LR
 | `data/automation-usage.json` | 持久用量账本（`usage-ledger.mjs`）：每日 `counters`、`confirmed`、`pending` 与跨日保留的防重 `keys` | 按北京时间零点换日；重启/保存/导入绝不清零 |
 | `data/capture-session.json` | 抓包阶段与 Windows 系统代理/证书变更恢复记录（`capture-recovery.mjs`） | 异常退出后启动自检与 `recover` 命令依赖此文件 |
 | `data/ewan-device.json` | 益世界 APP 登录自动生成或导入的设备档案（`di` / `deviceCode` / `oi`） | 首次 APP 登录生成并长期复用 |
+| `data/gameplay-evidence.log` (+ `.1`) | `gameplay-evidence.mjs` 单独保留派遣帧类型、拦截、拒绝码、日常任务和两项领奖计数、硅矿每队选位依据及占位确认，不写目标、原始提示或账号凭证 | 每份最多 5 MiB，同值状态与同类拦截每五分钟至多一条，派遣帧不合并 |
 | `data/protocol.log` (+ `.1`) | 原始协议帧与诊断日志（默认 5 MB 轮转，`CW_PROTOCOL_LOG_MAX_BYTES` 可调） | `CW_DEBUG=1` 时同步输出终端 |
 | `data/merchant-journal-*.json` / `gift-codes-*.json` / `activity-catalog-*.json` / `factory-report-*.json` | 按账号分文件存储的海商王成交日志、礼包兑换记录、活动期次历史、工厂核对摘要 | 随业务运行自动维护 |
 | `work/cdn/resources/` | `resource-updater.mjs` 从游戏 CDN 拉取并校验的配置表与世界地图快照 | 启动时及每 30 分钟检查，原子切换；挂机本轮保留旧快照、下轮生效 |

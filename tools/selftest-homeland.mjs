@@ -290,6 +290,51 @@ const shop = [{ id: 1, buyTimes: 0, limitBuyTimes: 1 }, { id: 2, buyTimes: 0, li
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-homeland-'));
 try {
+  {
+    const ledger = createUsageLedger('pending-merge', { file: path.join(temporary, 'pending.json') });
+    const view = board([cell(204, '水1'), cell(206, '水1'), cell(305, '纸1'), cell(306, '纸1'), cell(307)],
+      [order('水2'), { ...order('纸2'), slot: 2 }]);
+    const proof = { kind: 'merge', from: 204, to: 206, fromUid: view.cells[0].piece.uid,
+      toUid: view.cells[1].piece.uid, resultId: '水2' };
+    ledger.reserve({}, {}, {}, { uniqueKey: 'old', details: { kind: 'homelandAction', identity: '2:35', label: '旧合成', proof } });
+    const events = [], writes = [];
+    const client = { connected: true, async request(name, body) {
+      if (name === 'DualCombineInfoRequest') return structuredClone(view);
+      if (name === 'AllResourceRequest') return { list: [] };
+      writes.push(body);
+      assert.equal(name, 'DualCombineMoveRequest');
+      assert.deepEqual(body, { fromCellId: 305, toCellId: 306 });
+      delete view.cells[2].piece;
+      view.cells[3].piece = piece('纸2');
+      return {};
+    } };
+    const protocol = Object.fromEntries(['DualCombineInfo', 'DualCombineMove', 'AllResource']
+      .flatMap(stem => ['Request', 'Response'].map(end => [stem + end, {}])));
+    const updated = structuredClone(config);
+    updated.tables.ModuleOpenCfg.data[0].moduleId = '庇护所';
+    const run = () => runHomelandAutomation(client, protocol, updated, player, {
+      ledger, maxSteps: 1, report: e => events.push(e), getSettings: () => ({ homeland: { enabled: true, orders: true } }),
+    });
+    await run();
+    assert.equal(writes.length, 1);
+    assert.equal(ledger.snapshot().uncertain, 1);
+    assert.match(events[0].reason, /隔离原格/);
+    view.orders = [order('水1')];
+    await run();
+    assert.equal(writes.length, 1);
+    view.cells[0].piece = piece('纸1');
+    view.orders = [order('纸2')];
+    await run();
+    assert.match(events.at(-1).reason, /暂停工坊/);
+    assert.equal(ledger.snapshot().uncertain, 1);
+    view.orders = [];
+    delete view.cells[0].piece;
+    view.cells[1].piece = piece('水2');
+    await run();
+    assert.equal(ledger.snapshot().uncertain, 0);
+    assert(events.some(row => row.ok && /回读确认/.test(row.label)));
+    console.log('通过：未决合成隔离原棋子与同类交单，其他合成可继续，原格变化不盲目恢复');
+  }
   const ledger = createUsageLedger('offline-home', { file: path.join(temporary, 'ledger.json') });
   const snapshot = board([cell(1)]);
   snapshot.lastFreeStaminaTime = 0;

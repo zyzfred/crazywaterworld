@@ -30,8 +30,29 @@ function action(feature, request, body, label, proof, cost = 0, response = null)
   return { feature, request, response, body, label, proof, cost };
 }
 
-function planWorkshopAction(state, recipes, options, now) {
-  const { workshop, stamina } = state;
+// 合成只占用两个棋子。断线后若两枚原件仍在原格，保留未决票据，
+// 并把这两格从规划中隔离。交单由服务器挑同类棋子，也要排除同类需求。
+function isolateMerges(workshop, pending, recipes) {
+  if (!pending.length) return workshop;
+  const blocked = new Set(), types = new Set();
+  for (const proof of pending) {
+    const from = boardPiece(workshop, proof.from), to = boardPiece(workshop, proof.to);
+    if (!from || !to || !validCount(proof.fromUid) || !validCount(proof.toUid)
+      || from.uid !== proof.fromUid || to.uid !== proof.toUid || from.uid === to.uid
+      || from.pieceCfgId !== to.pieceCfgId || !proof.resultId
+      || recipes.pieces.get(from.pieceCfgId)?.nextId !== proof.resultId) return null;
+    blocked.add(proof.from);
+    blocked.add(proof.to);
+    types.add(from.pieceCfgId);
+  }
+  return { ...workshop, cells: workshop.cells.map(cell => blocked.has(cell.cellId) ? { ...cell, state: 0 } : cell),
+    orders: workshop.orders.filter(order => !order.reqs?.some(req => types.has(req.pieceCfgId))) };
+}
+
+function planWorkshopAction(state, recipes, options, now, pending) {
+  const { stamina } = state;
+  const workshop = isolateMerges(state.workshop, pending, recipes);
+  if (!workshop) return null;
   const lastFree = workshop.lastFreeStaminaTime ?? 0;
   if (options.freeStamina && validCount(lastFree) && (!lastFree || day(lastFree) < day(now))) {
     return action('freeStamina', 'DualCombineBuyStaminaRequest', { isDailyFree: true }, '领取每日免费工坊体力',
@@ -200,8 +221,12 @@ function proofConfirmed(proof, state) {
       const counts = workshopBoardCounts(workshop.cells);
       return proof.before.every(([id, before, spent]) => (counts.get(id) ?? 0) <= before - spent);
     }
-    case 'merge':
-      return boardPiece(workshop, proof.to)?.pieceCfgId === proof.resultId && boardPiece(workshop, proof.from)?.uid !== proof.fromUid;
+    case 'merge': {
+      const source = workshop.cells.filter(cell => cell.cellId === proof.from);
+      const target = workshop.cells.filter(cell => cell.cellId === proof.to);
+      return source.length === 1 && target.length === 1 && proof.from !== proof.to
+        && target[0].piece?.pieceCfgId === proof.resultId && source[0].piece?.uid !== proof.fromUid;
+    }
     case 'produce': {
       const generator = boardPiece(workshop, proof.cellId);
       return (!proof.finite || generator?.uid !== proof.uid || generator.produceLeft < proof.left)
@@ -289,7 +314,8 @@ export async function runHomelandAutomation(client, protocol, config, player, {
   const canRun = () => enabled() && client.connected !== false && who === identity(player) && homelandEnabled(getSettings());
   const settings = () => getSettings().homeland;
   const now = () => Math.floor((Date.now() + (client.serverClockOffsetMs ?? 0)) / 1000);
-  const openLevel = rows(config, 'ModuleOpenCfg').find(row => row.moduleId === '家园')?.playerLevel;
+  const modules = rows(config, 'ModuleOpenCfg');
+  const openLevel = (modules.find(row => row.moduleId === '庇护所') ?? modules.find(row => row.moduleId === '家园'))?.playerLevel;
   if (!validCount(openLevel) || !validCount(player.level) || player.level < openLevel) {
     report({ label: '家园', skipped: true, reason: '家园尚未解锁或配置未同步' });
     return false;
@@ -360,19 +386,30 @@ export async function runHomelandAutomation(client, protocol, config, player, {
     try { await readHome(needsShop()); }
     catch (error) { homeAvailable = false; report({ label: '家园状态读取', ok: false, error: error.message }); }
   }
+  const recipes = workshopAvailable ? workshopRecipes(config) : null;
+  const isolated = [];
   for (const [key, entry] of pending) {
-    const available = workshopOperations.has(entry.details.proof.kind) ? workshopAvailable : homeAvailable;
-    if (available && proofConfirmed(entry.details.proof, state)) {
+    const { proof, label } = entry.details;
+    const available = workshopOperations.has(proof.kind) ? workshopAvailable : homeAvailable;
+    if (available && proofConfirmed(proof, state)) {
       ledger.resolveKey(key, true);
       ledger.releaseCompletedKey(key);
+      report({ label: label + ' · 上次操作已由状态回读确认', ok: true });
     } else if (available) {
-      if (workshopOperations.has(entry.details.proof.kind)) workshopAvailable = false;
+      if (proof.kind === 'merge') {
+        isolated.push(proof);
+        const safe = isolateMerges(state.workshop, isolated, recipes);
+        if (!safe) workshopAvailable = false;
+        report({ label, skipped: true, reason: '上次合成未确认，格 ' + proof.from + '→' + proof.to
+          + (safe ? ' 两枚原件仍在，隔离原格，不重发' : ' 棋盘或配方不符，暂停工坊，不重发') });
+        continue;
+      }
+      if (workshopOperations.has(proof.kind)) workshopAvailable = false;
       else homeAvailable = false;
       report({ label: entry.details.label, skipped: true, reason: '上一笔操作等待游戏状态确认' });
     }
   }
 
-  const recipes = workshopAvailable ? workshopRecipes(config) : null;
   let worked = dailyChest?.ok === true;
   let prioritizeHome = false;
   let walletChanged = false;
@@ -383,7 +420,7 @@ export async function runHomelandAutomation(client, protocol, config, player, {
       walletChanged = false;
     }
     const options = settings();
-    const workshop = () => workshopAvailable && workshopEnabled(options) ? planWorkshopAction(state, recipes, options, now()) : null;
+    const workshop = () => workshopAvailable && workshopEnabled(options) ? planWorkshopAction(state, recipes, options, now(), isolated) : null;
     const home = () => homeAvailable && homeEnabled(options) ? planHomeland(state, config, player, options) : null;
     const step = prioritizeHome ? home() ?? workshop() : workshop() ?? home();
     if (!step) break;

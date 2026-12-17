@@ -61,6 +61,10 @@ sequenceDiagram
 
 ---
 
+### 抢占限制与跨日保护
+
+`CW_PAUSE_CONTEST_DISPATCH=1` 是进程范围的主动停派，不写账号处罚记录。只有与原派遣匹配的明确限制提示才写入账号账本 `safety:contest`。该键不消耗资源，保留到人工核查，无自动到期。限制提示导致的明确拒绝只退原派遣票据。未知结果保留原有防重与预算。两项新派遣的拦截是本地决策，不能推断服务器判罚范围。参见[适配说明](../update-2026-12-17.md)。
+
 ## 2. 舰队统一调度优先级与两代占用桥接
 
 涉及文件：`src/fleet-availability.mjs`、`src/fleet-settlement.mjs`、`src/fleet-maintenance.mjs`、`src/fleet-reservations.mjs`。

@@ -55,11 +55,12 @@ export class GameClient extends EventEmitter {
     this.setMaxListeners(32);
     this.url = url;
     this.login = login;
-    // v71 lacks this unsolicited v74 update. Reward claims read their state
-    // from DailyTaskInfoResponse, so they don't need to consume its payload.
-    this.codec = createCodec(protocol, { optionalPush: 'SCTierTaskUpdate' });
+    // Only optional announcements with independent, authoritative reads.
+    // The task and merchant planners query DailyTaskInfo / TradeInfo / TradeTask.
+    // A known schema always decodes normally. All other missing types fail closed.
+    this.codec = createCodec(protocol, { optionalPushes: ['SCTierTaskUpdate', 'SCTradeOpen'] });
     this.promptNames = protocol.Prompt ?? {};
-    this.warnedAboutSkippedPush = false;
+    this.warnedAboutSkippedPush = new Set();
     this.state = 'IDLE';
     this.socket = null;
     this.sendSeqNo = Math.floor(1000 * Math.random()) + 1;
@@ -368,8 +369,8 @@ export class GameClient extends EventEmitter {
     }
     if (!this.handleSeqNo(seq, name)) return;
     if (decoded.skipped) {
-      if (!this.warnedAboutSkippedPush) {
-        this.warnedAboutSkippedPush = true;
+      if (!this.warnedAboutSkippedPush.has(name)) {
+        this.warnedAboutSkippedPush.add(name);
         this.emit('warn', `当前协议缺少 ${name}，已跳过该推送内容并继续等待业务响应`);
       }
       return;

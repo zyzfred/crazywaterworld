@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { exactAutomationId, automationWireId } from './automation-policy.mjs';
 import { beijingDay } from './automation-settings.mjs';
 import { displayMaterial } from './config.mjs';
-import { readMutualAid } from './guild-mutual.mjs';
+import { aidMerit, readMutualAid } from './guild-mutual.mjs';
 import { claimGuildWelfare, claimMyGuildAid } from './guild.mjs';
 import { readGuildTech, upgradeGuildTech } from './guild-tech.mjs';
 import { readGuildOrderView, serviceGuildOrders } from './guild-orders.mjs';
@@ -66,9 +66,14 @@ function aidAllowed(row, settings, player, state, ledger) {
     !ledger?.hasKey('guildAidGift:' + state.worldId + ':' + state.playerId + ':' + row.id);
 }
 
+// 本地账本不涵盖游戏内手工赠送，不能由此倒推功勋或服务器总次数。
+function helpLimit(p) {
+  return p.mutualMode === 'exchange' ? Math.min(200, p.helpDailyLimit) : p.helpDailyLimit;
+}
+
 export async function readAidDemand(client, config, player, settings, ledger) {
   const p = settings.alliance;
-  if (!p?.enabled || !p.mutual || !p.autoHelp || (ledger?.snapshot().counters.guildAidGifts ?? 0) >= p.helpDailyLimit) return [];
+  if (!p?.enabled || !p.mutual || !p.autoHelp || (ledger?.snapshot().counters.guildAidGifts ?? 0) >= helpLimit(p)) return [];
   const state = await readMutualAid(client, config, player, { target: 1, mode: 'all', memberIds: [], askEnabled: false });
   const next = state.requests.find(row => row.endTime > nowOf(client) && aidAllowed(row, settings, player, state, ledger));
   return next ? [{source:'guildAid', requirements:[{id:next.itemId, num:p.stockReserve + 1}]}] : [];
@@ -194,12 +199,17 @@ export async function runMutual(client, protocol, config, player, { getSettings,
   p = getSettings().alliance;
   if (!current() || !p.autoHelp || !p.helpDailyLimit) return;
   if (unfinished('guildAidGift')) return report({ key: 'allianceHelp', label: '联盟自动帮助', skipped: true, reason: '前次赠送结果待确认，保留用量' });
-  if ((ledger.snapshot().counters.guildAidGifts ?? 0) >= p.helpDailyLimit) return;
+  if ((ledger.snapshot().counters.guildAidGifts ?? 0) >= helpLimit(p)) {
+    if (p.mutualMode === 'exchange' && p.helpDailyLimit > 200) {
+      report({ key: 'allianceHelp', label: '联盟自动帮助', skipped: true, reason: '贡献模式本地已计 200 次，不再赠送' });
+    }
+    return;
+  }
   const topUp = (nowOf(client) + 28800) % 86400 >= 23 * 3600 + 40 * 60;
   const maxGifts = daily ? Math.min(daily.help, 1) : topUp ? Math.min(p.helpDailyLimit, 100) : 1;
   for (let gift = 0; gift < maxGifts && current(); gift++) {
   p = getSettings().alliance;
-  if (!p.autoHelp || (ledger.snapshot().counters.guildAidGifts ?? 0) >= p.helpDailyLimit) return;
+  if (!p.autoHelp || (ledger.snapshot().counters.guildAidGifts ?? 0) >= helpLimit(p)) return;
   // Refresh after any ask/collection and immediately before donating. All
   // modes, including late-night top-up, retain material and nickname filters.
   state = await aidState(client, protocol, config, player, current);
@@ -210,21 +220,22 @@ export async function runMutual(client, protocol, config, player, { getSettings,
   if (!current() || !p.autoHelp || chosen.endTime <= nowOf(client)) return;
   const key = 'guildAidGift:' + state.worldId + ':' + state.playerId + ':' + chosen.id;
   const details = { kind: 'guildAidGift', day, worldId: state.worldId, playerId: state.playerId, guildId: state.guildId, reqId: chosen.id, memberId: chosen.memberId, itemId: chosen.itemId };
-  const token = ledger.reserve({ guildAidGifts: 1 }, { guildAidGifts: p.helpDailyLimit }, {}, { uniqueKey: key, details });
+  const token = ledger.reserve({ guildAidGifts: 1 }, { guildAidGifts: helpLimit(p) }, {}, { uniqueKey: key, details });
   let debit, sent = false;
   try {
     debit = beginOrderMaterialSpend(player, [{ id: chosen.itemId, need: 1, have: state.stock.get(chosen.itemId) ?? 0 }], '联盟自动帮助', { operation: {} });
     if (!current() || !getSettings().alliance.autoHelp) { ledger.cancel(token); cancelOrderMaterialSpend(debit); return; }
     const reply = await client.request('GuildAidHelpRequest', { reqId: [automationWireId(chosen.id)], type: 0 }, 'GotRewardResponse'); sent = true;
     if (!reply?.reward?.asset?.some(row => typeof row.id === 'string' && Number(row.num?.low === undefined ? row.num : row.num.low) > 0)) throw Error('赠送回执没有有效奖励');
-    ledger.updateKeyDetails(key, { ...details, acknowledged: true });
+    const merit = aidMerit(reply);
+    ledger.updateKeyDetails(key, { ...details, acknowledged: true, merit });
     confirmOrderMaterialOperation(debit);
     await refreshOrderMaterialSpends(client, player, { enabled: current });
     if (!current()) throw Error('赠送已回执，等待账号恢复后核对');
     const after = await aidState(client, protocol, config, player, current);
     if (after.askIds.includes(chosen.id)) throw Error('求助完成状态尚未确认');
     ledger.confirm(token);
-    report({ key: 'allianceHelp', label: '已帮助 ' + chosen.name + '：' + chosen.material + ' ×1', ok: true });
+    report({ key: 'allianceHelp', label: '已帮助 ' + chosen.name + '：' + chosen.material + ' ×1，回执功勋 ' + (merit ?? '未列出'), ok: true });
   } catch (error) {
     if (!debit || rejected(error, 'GuildAidHelpRequest', sent)) { ledger.cancel(token); cancelOrderMaterialSpend(debit); }
     report({ key: 'allianceHelp', label: '联盟自动帮助', error: error.message, pending: !!debit && !rejected(error, 'GuildAidHelpRequest', sent) });

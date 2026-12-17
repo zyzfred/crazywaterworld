@@ -3,6 +3,7 @@ import { museumWaitKey } from './museum-planner.mjs';
 import { dailyEnabled, goalView, withSmartMuseum } from './daily-goals.mjs';
 import { discountDecision } from './discount-daily.mjs';
 import { createTraceLog, traceJson, redactLog } from './trace-log.mjs';
+import { createGameplayEvidence } from './gameplay-evidence.mjs';
 import { createResourceUpdater } from './resource-updater.mjs';
 import {checkFleetSettlement,invalidateFleetReports} from './fleet-settlement.mjs';
 import { recoverPirateHunts } from './pirate-recovery.mjs';
@@ -168,6 +169,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
   const injectedRecoveryDelay = typeof recoveryDelayMs === 'function' ? recoveryDelayMs : null;
   const protocol = protocolOverride ?? loadProtocol();
   const traceLog = createTraceLog(TRACE_PATH, { maxBytes: TRACE_MAX_BYTES });
+  const evidence = createGameplayEvidence(path.join(DATA_DIR, 'gameplay-evidence.log'));
   const globalLog = [];
   const streams = new Set();
   const sessions = new Map();
@@ -361,9 +363,11 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
   function trace(session, line, data) {
     try {
       const detail = data === undefined ? '' : ' ' + traceJson(data);
-      const text = `${new Date().toISOString()} [${session?.id.slice(0, 8) ?? 'system'}] ${line}${detail}\n`;
+      const time = new Date().toISOString(), account = session?.id.slice(0, 8) ?? 'system';
+      const text = `${time} [${account}] ${line}${detail}\n`;
       traceLog.write(text);
       if (process.env.CW_DEBUG === '1') process.stdout.write(text);
+      evidence.record(time, account, line, data);
     } catch { /* 诊断记录失败不得影响请求、调度与网页日志。 */ }
   }
 
@@ -3789,7 +3793,7 @@ export function createConsole({ host = '127.0.0.1', port = 17321, onLog, holdAwa
         session.pirateAdvance.stop('控制台已关闭'); session.stages.stop('控制台已关闭'); session.mutualAid.stop('控制台已关闭'); for (const task of session.trials.values()) task.stop('控制台已关闭');
         session.client?.stop();
       }
-      return new Promise((resolve) => server.close(() => { traceLog.close().then(resolve); }));
+      return new Promise((resolve) => server.close(() => { Promise.all([traceLog.close(), evidence.close()]).then(() => resolve()); }));
     },
     emit,
     sessions,

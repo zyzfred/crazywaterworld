@@ -4,6 +4,10 @@
 
 ---
 
+## 货轮及硅矿保护
+
+详细货轮、旧版世界宝藏和硅矿共用 `contest-safety.mjs`。旧版也由 `loop.mjs` 传入账号账本。出发前复查保护状态，保护时不追加新派遣，保留已有占用核对与独立的 `retreatOnly` 撤回。停派不改变已存设置。验证见 `tools/selftest-update.mjs`、`tools/selftest-silicon.mjs`。
+
 ## 1. 单轮挂机主循环执行管线（`runLoop`）
 
 每一主轮运行在一个 `scheduler.run(...)`（即 `server.mjs` 的 `enqueue`）内，串行依次执行以下 12 个业务阶段。期间在多个安全检查点穿插 `checkFactoryDue({ checkpoint: true })`，让工厂及时收货补产。
