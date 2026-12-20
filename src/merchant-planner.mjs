@@ -1,4 +1,4 @@
-import { merchantTarget, MERCHANT_TARGET } from './merchant-voyage.mjs';
+import { DEFAULT_DAILY_POINTER_LIMIT, merchantTarget, MERCHANT_TARGET } from './merchant-voyage.mjs';
 // 海商王的纯决策层。不查询异地港口；按当日供需和本港实价计算，异地售价始终是估算。
 const natural = value => Number.isSafeInteger(value) && value >= 0;
 const positive = value => natural(value) && value > 0;
@@ -19,7 +19,7 @@ export const MERCHANT_DEFAULTS = Object.freeze({
   speedUpMinProfit: 1000,
   keepPointers: 0,
   speedUpMode: 'sprint', speedUpMaxPerLeg: 4, monitorSeconds: 60,
-  refreshWindowMinutes: 8, dailyPointerLimit: 28, autoBuyPointers: false, pointerDailyDiamondLimit: 0,
+  refreshWindowMinutes: 8, dailyPointerLimit: DEFAULT_DAILY_POINTER_LIMIT, autoBuyPointers: false, pointerDailyDiamondLimit: 0,
   profitLimit: MERCHANT_TARGET, firstDepartureMode: 'smart', firstDepartureTime: '10:00', firstDepartureWaitMinutes: 29,
   autoUpgrade: true, upgradeCoinValuePerDiamond: 100, upgradeMinReturnPercent: 150,
   upgradeMaxLevel: 5, upgradeDailyDiamondLimit: 4100

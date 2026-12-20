@@ -91,7 +91,12 @@ try {
     f.settings.merchant.speedUpMode = 'sprint';
     f.state.player.profit = 49999999;
     assert.equal(f.plan().useNum, 2);
-    assert.notEqual(f.plan({ dailyUsed: 28 }).kind, 'speed');
+    assert.notEqual(f.plan({ dailyUsed: 200 }).kind, 'speed');
+    f.settings.merchant.dailyPointerLimit = 28;
+    const capped = f.plan({ dailyUsed: 28 });
+    assert.equal(capped.kind, 'wait');
+    assert.match(capped.reason, /每日上限（28\/28/);
+    f.settings.merchant.dailyPointerLimit = 200;
     f.settings.merchant.keepPointers = 3;
     assert.notEqual(f.plan().kind, 'speed');
     f.settings.merchant.keepPointers = 1;
@@ -512,6 +517,28 @@ try {
     assert.equal(merchantSpeedMatches(expected, arrived, now), false);
     f.state.cargo.moveEndTime -= 10;
     assert.equal(merchantSpeedMatches(expected, f.state, now), false);
+  });
+  await test('最后一天已用 27 根后，默认日限 200 允许继续满冲刺并展示今日用量与库存', async () => {
+    const at = Date.UTC(2026, 10, 12, 11, 24) / 1000; // 北京时间 19:24，距 22:00 剩 156 分钟。
+    const f = fixture(at);
+    f.event.endTime = Date.UTC(2026, 10, 12, 16, 0) / 1000; // 次日 00:00 结束。
+    f.settings.merchant.speedUpMode = 'sprint';
+    f.settings.merchant.keepPointers = 0;
+    f.state.cargo.moveStartTime = at - 60;
+    f.state.cargo.moveEndTime = at + 7140;
+    f.state.player.profit = 20917622;
+    f.stock.set(pointer, 21);
+    const sprintPlan = f.plan({ dailyUsed: 27 });
+    assert.equal(sprintPlan.kind, 'speed');
+    assert.equal(sprintPlan.useNum, 4);
+    assert.equal(sprintPlan.accelerationReason, 'sprint');
+    assert.match(sprintPlan.label, /今日 31\/200 · 背包 17/);
+    // 若显式设低日限为 28，则仅剩 1 根额度，不能冲刺。
+    f.settings.merchant.dailyPointerLimit = 28;
+    const limited = f.plan({ dailyUsed: 27 });
+    assert.equal(limited.kind, 'speed');
+    assert.equal(limited.useNum, 1);
+    assert.equal(limited.accelerationReason, 'single');
   });
   console.log('海商王指针测试通过：' + passed + ' 项');
 } finally {

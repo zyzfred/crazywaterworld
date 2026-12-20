@@ -1,4 +1,4 @@
-import { finalTradeDay, merchantForecast, merchantTarget, scheduledSpeed, pointerCount } from './merchant-voyage.mjs';
+import { DEFAULT_DAILY_POINTER_LIMIT, finalTradeDay, merchantForecast, merchantTarget, scheduledSpeed, pointerCount } from './merchant-voyage.mjs';
 import { checkedAction, clock, dayOf, natural, positive, read, table, waiting, windowOpen } from './activity-actions.mjs';
 import {
   beginOrderMaterialSpend, cancelOrderMaterialSpend, confirmOrderMaterialOperation,
@@ -95,7 +95,7 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   if (deadline - time < actionSeconds) return wait('剩余时间不足以预留一轮 ' + actionSeconds + ' 秒成交，不使用指针');
   const perPointer = Number(param(config, '海商王加速时长')) * 60;
   if (!positive(perPointer) || !positive(fullVoyage)) return wait('指针时长或航程配置未确认');
-  const dailyLimit = settings.dailyPointerLimit ?? 28;
+  const dailyLimit = settings.dailyPointerLimit ?? DEFAULT_DAILY_POINTER_LIMIT;
   if (!natural(dailyLimit) || !natural(options.dailyUsed ?? 0)) return wait('每日指针用量未确认');
   const limit = Math.max(0, Math.min(dailyLimit - (options.dailyUsed ?? 0), Math.floor(fullVoyage / perPointer) - usedPointers, maxPerLeg - usedPointers,
     Math.ceil((cargo.moveEndTime - time) / perPointer)));
@@ -152,7 +152,9 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
   const have = stock instanceof Map ? stock.get(pointer) ?? 0 : null;
   if (!natural(have)) return wait('商会指针库存未同步');
   const available = Math.min(limit, Math.max(0, have - keep));
-  if (!available) return wait('留足保留量或本航程用量上限后的商会指针不足');
+  if (!available) return wait(dailyLimit - (options.dailyUsed ?? 0) <= 0
+    ? '今日商会指针已达每日上限（' + (options.dailyUsed ?? 0) + '/' + dailyLimit + '，背包剩 ' + have + ' 根）'
+    : '留足保留量或本航程用量上限后的商会指针不足');
   if (scheduledSpeed(mode)) {
     const forecast = merchantForecast(config, event, state, time, settings, have,
       { leg: usedPointers, today: options.dailyUsed ?? 0 }, { ...options.metrics, legProfit: estimatedProfit }, actionSeconds);
@@ -165,7 +167,8 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
       accelerationReason, saleCount, saleSeconds, estimatedProfit, have, deadline,
       evidenceExpiresAt: Math.min(cargo.moveEndTime - 1, deadline - saleSeconds - 1),
       label: '海商王 · ' + (accelerationReason === 'sprint' ? '最后一天冲刺' : '常规加速') + '，使用商会指针 ×' + useNum
-        + '（当前累计利润 ' + state.player.profit.toLocaleString('zh-CN') + ' / ' + merchantTarget(settings).toLocaleString('zh-CN') + '）',
+        + '（今日 ' + ((options.dailyUsed ?? 0) + useNum) + '/' + dailyLimit + ' · 背包 ' + Math.max(0, have - useNum)
+        + ' · 当前累计利润 ' + state.player.profit.toLocaleString('zh-CN') + ' / ' + merchantTarget(settings).toLocaleString('zh-CN') + '）',
       expected: { request: 'TradeSpeedRequest', period: event.period, city: cargo.cityId, destination: cargo.moveToCityId,
         moveStartTime: cargo.moveStartTime, beforeEndTime: cargo.moveEndTime, afterEndTime, useNum, accelerationReason } };
   }
@@ -332,7 +335,7 @@ export async function runMerchantSpeed(client, config, ctx, event, state) {
       scope: 'merchant:' + event.startTime + ':' + event.period,
       before: fingerprint(fresh), expected, label: verified.label,
       retainEvidence: true, attemptedAt: clock(client), onOutcome: ctx.onMerchantOutcome,
-      counters: { merchantPointers: verified.useNum }, limits: { merchantPointers: settings.dailyPointerLimit ?? 28 },
+      counters: { merchantPointers: verified.useNum }, limits: { merchantPointers: settings.dailyPointerLimit ?? DEFAULT_DAILY_POINTER_LIMIT },
       allowed: () => allowed() && clock(client) <= verified.deadline - verified.saleSeconds
         && evidenceValid(),
       matches: (e, value) => merchantSpeedMatches(e, value, clock(client)),

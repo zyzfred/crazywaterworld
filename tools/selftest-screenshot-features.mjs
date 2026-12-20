@@ -98,7 +98,8 @@ try {
     const f=fixture(),radar={radar:[{cityId:20,specGoodsId:1002}]},stock=new Map([['海商王加速',10]]);
     assert.equal(planMerchantSpeed(config,f.event,f.state,radar,stock,f.settings.merchant,at).useNum,4);
     assert.equal(planMerchantSpeed(config,f.event,f.state,radar,stock,f.settings.merchant,at+9*60).kind,'none');
-    assert.notEqual(planMerchantSpeed(config,f.event,f.state,radar,stock,f.settings.merchant,at,{dailyUsed:27}).kind,'speed');
+    assert.notEqual(planMerchantSpeed(config,f.event,f.state,radar,stock,f.settings.merchant,at,{dailyUsed:197}).kind,'speed');
+    f.settings.merchant.dailyPointerLimit=28;assert.notEqual(planMerchantSpeed(config,f.event,f.state,radar,stock,f.settings.merchant,at,{dailyUsed:27}).kind,'speed');
     f.settings.merchant.dailyPointerLimit=0;assert.notEqual(planMerchantSpeed(config,f.event,f.state,radar,stock,f.settings.merchant,at).kind,'speed');
   });
   await test('零库存没有物品条目时仍能按有效方案补购，后续使用计入持久日额',async()=>{

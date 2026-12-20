@@ -11,6 +11,7 @@ import { treasureRewardOptions } from './treasure-reward-filter.mjs';
 import { TREASURE_REFRESH_TIMES } from './treasure-refresh.mjs';
 import { CITY_WAR_MARCH_TARGETS, cityWarFleetPreference } from './city-war-policy.mjs';
 import { activityAutomationDefaults } from './activity-automation.mjs';
+import { DEFAULT_DAILY_POINTER_LIMIT } from './merchant-voyage.mjs';
 
 // 设置与登录凭据分开保存。导出只包含设置，不包含账号、凭据或用量账本。
 export const settingsFile = () => path.join(dataDirectory(), 'automation-settings.json');
@@ -40,7 +41,7 @@ export const DEFAULT_SETTINGS = {
   merchant: { enabled: true, autoShareIntel: true, quoteMaxAgeSeconds: 300, estimateDiscountPercent: 10, refreshWaitSeconds: 120, liquidationMinutes: 120,
     maxLossPercent: 0, minExpectedProfit: 1, autoSpeedUp: false, speedUpMinProfit: 1000, keepPointers: 0,
     speedUpMode: 'sprint', speedUpMaxPerLeg: 4, monitorSeconds: 60,
-    refreshWindowMinutes: 8, dailyPointerLimit: 28, autoBuyPointers: false, pointerDailyDiamondLimit: 0,
+    refreshWindowMinutes: 8, dailyPointerLimit: DEFAULT_DAILY_POINTER_LIMIT, autoBuyPointers: false, pointerDailyDiamondLimit: 0,
     profitLimit: 50000000, firstDepartureMode: 'smart', firstDepartureTime: '10:00', firstDepartureWaitMinutes: 29,
     autoUpgrade: true, upgradeCoinValuePerDiamond: 100, upgradeMinReturnPercent: 150, upgradeMaxLevel: 5, upgradeDailyDiamondLimit: 4100 },
   loop: { rounds: 0, everySeconds: 60, tasks: true, dailies: true, world: true, heroes: false },

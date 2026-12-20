@@ -289,10 +289,12 @@ export async function merchantActivity(client, config, ctx) {
     speedPlanned && info.cargo.moveEndTime <= clock(client)) ? await forecastFor(info) : null;
   if (!allowed()) return waiting(ctx, '读取库存时活动或开关发生变化');
   if (forecast?.warning && ctx.ledger) {
-    const key = 'merchant-shortfall:' + event.startTime + ':' + event.period;
+    const key = forecast.warningKind === 'daily-limit'
+      ? 'merchant-pointer-cap:' + event.startTime + ':' + event.period + ':' + dayOf(clock(client)) + ':' + forecast.dailyLimit
+      : 'merchant-shortfall:' + event.startTime + ':' + event.period;
     if (!ctx.ledger.hasKey(key)) {
       ctx.ledger.confirm(ctx.ledger.reserve({}, {}, {}, { uniqueKey: key, details: { time: clock(client), gap: forecast.gap } }));
-      ctx.report({ label: '海商王 · 达标提醒', skipped: true, reason: forecast.warning });
+      ctx.report({ label: forecast.warningKind === 'daily-limit' ? '海商王 · 指针日限提醒' : '海商王 · 达标提醒', skipped: true, reason: forecast.warning });
     }
   }
   if (info.cargo.moveEndTime > clock(client)) {
@@ -323,7 +325,12 @@ export async function merchantActivity(client, config, ctx) {
   if (profitReached) return waiting(ctx, '已达本期累计利润上限，本港共享已检查，领奖仍按独立开关执行');
   if (plan.kind !== 'sell' && await runMerchantUpgrade(client, config, ctx, event, info,
     { market: plan.marketSnapshot, radar: plan.radarSnapshot, markets: knownMarkets(ctx.ledger, event), actionSeconds: actionInterval })) return;
-  if (plan.kind === 'wait') return waiting(ctx, plan.reason);
+  if (plan.kind === 'wait') {
+    const limitNote = forecast?.cappedByDailyLimit && /剩余时间不足/.test(plan.reason)
+      ? '；今日指针已用 ' + forecast.usage.today + '/' + forecast.dailyLimit + ' 受每日上限限制（背包仍剩 ' + forecast.inventory + ' 根）'
+      : '';
+    return waiting(ctx, plan.reason + limitNote);
+  }
   const fresh = await getState();
   if (fresh.period !== event.period || !allowed()) return waiting(ctx, '期数或活动状态已变化');
   const verified = await snapshot(fresh, speedPlanned ? await forecastFor(fresh) : null);

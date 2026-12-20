@@ -1,5 +1,6 @@
 // All times are server seconds. A trip counts only if unloading fits before closing.
 export const MERCHANT_TARGET = 50_000_000;
+export const DEFAULT_DAILY_POINTER_LIMIT = 200;
 export const merchantTarget = policy => policy?.profitLimit > 0
   ? Math.min(policy.profitLimit, MERCHANT_TARGET) : MERCHANT_TARGET;
 const valid = n => Number.isSafeInteger(n) && n >= 0;
@@ -70,7 +71,10 @@ export function merchantForecast(config, event, state, time, policy, inventory, 
     underway ? (left && cap ? Math.ceil(left / unit) : 0) : cap);
   const allowed = policy.autoSpeedUp && scheduledSpeed(policy.speedUpMode) && !usage.pending;
   const stock = valid(inventory) ? Math.max(0, inventory - (policy.keepPointers ?? 0)) : 0;
-  const budget = allowed ? Math.min(stock, Math.max(0, (policy.dailyPointerLimit ?? 28) - usage.today)) : 0;
+  const dailyLimit = policy.dailyPointerLimit ?? DEFAULT_DAILY_POINTER_LIMIT;
+  const dailyRemaining = Math.max(0, dailyLimit - usage.today);
+  const cappedByDailyLimit = Boolean(allowed && stock > dailyRemaining);
+  const budget = allowed ? Math.min(stock, dailyRemaining) : 0;
   const sale = Math.max(1, goods.length) * seconds;
   const firstTravel = underway ? left : localSale ? 0 : travel;
   const firstWork = sale + (underway || localSale ? 0 : loaded ? seconds : 2 * seconds);
@@ -112,9 +116,16 @@ export function merchantForecast(config, event, state, time, policy, inventory, 
   const avg = metrics?.recentVoyageProfit || current || 0;
   const first = current || avg;
   const need = !gap ? 0 : first >= gap ? 1 : avg ? 1 + Math.ceil((gap - first) / avg) : null;
-  const sprint = last && policy.speedUpMode === 'sprint' && (need != null ? need > normal : !normal);
+  // 乐观估算采用基准价八折买入、一点二倍卖出的价差，且不低于已观测的最佳航次。
+  const bestDensity = Math.max(0, ...goodsTable.filter(g => g.capacity > 0).map(g => g.unitPrice / g.capacity));
+  const bestShip = config.tables?.TradeShipCfg?.data?.reduce((a,b) => a.capacity >= b.capacity ? a : b, { capacity: 0 });
+  const optimistic = Math.max(first, avg, metrics?.bestVoyageProfit ?? 0,
+    Math.ceil((bestShip?.capacity ?? 0) * bestDensity * .4 * (1 + (bestShip?.profitMargin ?? 0) / 10000)));
+  // 空船且尚无本级历史成交时，仍可用乐观单趟上限推导至少需要的航次下界，避免最后一天停港误按单趟低估省时。
+  const minNeed = need ?? (gap && optimistic > 0 ? Math.ceil(gap / optimistic) : 1);
+  const sprint = last && policy.speedUpMode === 'sprint' && (need != null ? need > normal : minNeed > normal || !normal);
   const maxTrips = sprint ? trips(budget, cap) : normal;
-  const wanted = Math.min(need ?? 1, maxTrips);
+  const wanted = Math.min(minNeed, maxTrips);
   function minimum(n, perLeg) {
     if (!n) return 0;
     const duration = firstTravel + firstWork + (n - 1) * cycle;
@@ -133,7 +144,7 @@ export function merchantForecast(config, event, state, time, policy, inventory, 
     if (need == null || finalDay - day(time) > 31) return null;
     if (need <= naturalTrips + future) return 0;
     if (!cap) return null;
-    const perDay = policy.dailyPointerLimit ?? 28;
+    const perDay = dailyLimit;
     const todayLimit = Math.max(0, perDay - usage.today);
     const todayCap = last && policy.speedUpMode === 'sprint' ? cap : 1;
     const costs = new Map();
@@ -162,23 +173,23 @@ export function merchantForecast(config, event, state, time, policy, inventory, 
   const use = gap && !localSale && maxTrips && (!underway || left > 0)
     ? Math.min(firstCap, budget, Math.max(regular, extra)) : 0;
   const projected = !maxTrips && !future ? profit : avg ? profit + first + (maxTrips + future - 1) * avg : null;
-  // 乐观估算采用基准价八折买入、一点二倍卖出的价差，且不低于已观测的最佳航次。
-  const bestDensity = Math.max(0, ...goodsTable.filter(g => g.capacity > 0).map(g => g.unitPrice / g.capacity));
-  const bestShip = config.tables?.TradeShipCfg?.data?.reduce((a,b) => a.capacity >= b.capacity ? a : b, { capacity: 0 });
-  const optimistic = Math.max(first, avg, metrics?.bestVoyageProfit ?? 0,
-    Math.ceil((bestShip?.capacity ?? 0) * bestDensity * .4 * (1 + (bestShip?.profitMargin ?? 0) / 10000)));
   // 下一交易日的免费指针和供需尚不可知，避免过早提示。
   const short = naturalTrips === 0 || (bestDensity > 0 && bestShip?.capacity > 0 && optimistic * naturalTrips < gap);
+  const stockTrips = cappedByDailyLimit ? trips(stock, sprint ? cap : 1) : maxTrips;
+  const dailyLimitWarning = cappedByDailyLimit && !usage.pending && last && gap > 0 && !localSale && !(pendingArrival && !left) && stockTrips > maxTrips
+    ? '今日指针用量已达上限（' + usage.today + '/' + dailyLimit + '），背包仍有 ' + inventory + ' 根指针未用，按剩余额度预计少跑 ' + (stockTrips - maxTrips) + ' 趟。' : null;
   const warning = inventory === 0 && !usage.pending && last && gap > 0 && short && !localSale && !(pendingArrival && !left)
-    ? '商会指针已用完，距目标还差 ' + gap.toLocaleString('zh-CN') + '，按剩余时间预计无法达标。' : null;
+    ? '商会指针已用完，距目标还差 ' + gap.toLocaleString('zh-CN') + '，按剩余时间预计无法达标。' : dailyLimitWarning;
   return { ...base, last, todayTrips: Math.min(need ?? maxTrips, maxTrips), naturalTrips, required, estimatedProfit: projected,
-    use, warning, sprint, available: budget, unit: cap ? unit : null, first, normal };
+    use, warning, warningKind: warning ? (dailyLimitWarning && warning === dailyLimitWarning ? 'daily-limit' : 'shortfall') : null,
+    sprint, available: budget, dailyLimit, dailyRemaining, cappedByDailyLimit, unit: cap ? unit : null, first, normal };
 }
 
 export function forecastLines(status) {
-  const { inventory, usage, gap, todayTrips, required, left, warning } = status;
+  const { inventory, usage, gap, todayTrips, required, left, warning, dailyLimit, cappedByDailyLimit } = status;
   const lines = ['商会指针 ' + (inventory == null ? '库存未知' : inventory + ' 根') +
-    ' · 今日已用 ' + usage.today + ' · 本期已用 ' + usage.period,
+    ' · 今日已用 ' + usage.today + (valid(dailyLimit) ? '/' + dailyLimit : '') +
+    ' · 本期已用 ' + usage.period + (cappedByDailyLimit ? '（已受日限约束）' : ''),
     '距目标还差 ' + gap.toLocaleString('zh-CN') + ' · ' + (left ? '预计 ' + Math.ceil(left / 60) + ' 分钟到港' : '已停靠')];
   if (todayTrips !== null) lines.push('今日预计还能完成 ' + todayTrips + ' 趟（含在途）' +
     (!gap ? ' · 已达标' : required !== null ? ' · 达标预计还需 ' + required + ' 根指针' :

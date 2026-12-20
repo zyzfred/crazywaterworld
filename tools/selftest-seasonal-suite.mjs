@@ -910,4 +910,31 @@ await test('正常挂机循环从保存的开关执行投票与奖励，未启�
     ['BeautyVoteRequest', 'GotBeautyVoteRequest']
   );
 });
+await test('最后一天 20:55 空船停港且背包仍有指针时，默认日限 200 照常买入起航，显式日限阻塞时明确提示原因', async () => {
+  const makeCase = (dailyPointerLimit) => {
+    const f = setup();
+    const at = Date.UTC(2026, 10, 14, 12, 55) / 1000; // 北京时间 20:55，距 22:00 剩 65 分钟。
+    f.now = at;
+    f.client.serverClockOffsetMs = at * 1000 - Date.now();
+    f.client.tradeWindow = { period: 1001, startTime: Date.UTC(2026, 10, 10, 16) / 1000, endTime: Date.UTC(2026, 10, 14, 16) / 1000 };
+    fullShip(f, 81000);
+    f.state.trade.player = { coins: 21586572, profit: 21576572, goods: [] };
+    f.state.stock['海商王加速'] = 20;
+    Object.assign(f.settings.merchant, { autoSpeedUp: true, speedUpMode: 'sprint', dailyPointerLimit, keepPointers: 0, autoUpgrade: false });
+    const scope = 'merchant:' + f.client.tradeWindow.startTime + ':' + f.client.tradeWindow.period;
+    f.ledger.confirm(f.ledger.reserve({ merchantPointers: 27 }, {}, {}, {
+      uniqueKey: 'prior-27',
+      details: { scope, attemptedAt: at - 3600, expected: { request: 'TradeSpeedRequest', period: 1001, city: 10, destination: 20, moveStartTime: at - 7200, useNum: 27 } }
+    }));
+    return f;
+  };
+  const open = makeCase(200);
+  await open.run(merchantActivity, 'merchantTrade');
+  assert.equal(open.sent('TradeBuyRequest').length, 1, '默认日限 200 时 20:55 应按 4 根指针冲刺直接采购');
+  const capped = makeCase(28);
+  await capped.run(merchantActivity, 'merchantTrade');
+  assert.equal(capped.sent('TradeBuyRequest').length, 0, '显式日限 28 仅剩 1 根额度时不得盲目买入');
+  assert(capped.reports.some(r => /今日指针已用 27\/28 受每日上限限制（背包仍剩 20 根）/.test(r.reason ?? '')), '跳过日志必须明确点出受每日指针上限阻塞');
+  assert(capped.reports.some(r => r.label === '海商王 · 指针日限提醒'), '最后一天被日限挡住且背包仍有指针时应输出日限提醒');
+});
 console.log('活动专项 ' + passed + '/' + passed + ' 通过');
