@@ -294,8 +294,27 @@ export function planWorkshop(snapshot, recipes, { stamina, now, doOrders = true,
     // 棋盘占满且暂无可合成非生产器棋子时，再暂存一枚非订单、非生产器棋子到仓库腾位。
     const storable = cells.filter(cell => cell.state === OPEN && occupied(cell) && !needed.has(pieceId(cell))
       && recipes.pieces.get(pieceId(cell))?.type !== '生产器');
-    const candidate = storable.find(cell => !rewardGroups.has(recipes.pieces.get(pieceId(cell))?.pieceGroup))
+    let candidate = storable.find(cell => !rewardGroups.has(recipes.pieces.get(pieceId(cell))?.pieceGroup))
       ?? (rewardNeedsSpace && storable.find(cell => !bag.some(piece => piece.pieceCfgId === pieceId(cell))));
+    if (!candidate && !empty) {
+      // 所有非生产器棋子都落在某条订单链上时，优先暂存非首单所需（且不在精确库存中）的棋子，
+      // 仅在腾位后确实能立刻开箱/领奖或推进首单生产时执行，避免存后立即取回震荡。
+      const primary = orders.find(entry => Number.isFinite(entry.maxLevel) && [...entry.needs.keys()].some(id =>
+        (boardCounts.get(id) ?? 0) < entry.needs.get(id) && reachableProducers(id, recipes).some(supplier =>
+          supplier.cost <= stamina && cells.some(cell => cell.state === OPEN && pieceId(cell) === supplier.produceid
+            && (supplier.count === 0 || cell.piece.produceLeft > 0) && (cell.piece.produceCdTs ?? 0) <= now))));
+      const primaryNeeded = primary
+        ? new Set([...primary.needs.keys()].flatMap(id => [...ancestorAmounts(id, recipes).keys()]))
+        : new Set();
+      if (rewardNeedsSpace || primary) {
+        candidate = cells.filter(cell => cell.state === OPEN && occupied(cell)
+          && !exactReserved.has(cell.piece.uid) && !primaryNeeded.has(pieceId(cell))
+          && recipes.pieces.get(pieceId(cell))?.type !== '生产器'
+          && !rewardGroups.has(recipes.pieces.get(pieceId(cell))?.pieceGroup))
+          .sort((a, b) => (recipes.pieces.get(pieceId(b))?.level ?? 0) - (recipes.pieces.get(pieceId(a))?.level ?? 0)
+            || a.cellId - b.cellId)[0];
+      }
+    }
     if (candidate) return { kind: 'store', cell: candidate, reward: rewardNeedsSpace };
   }
 

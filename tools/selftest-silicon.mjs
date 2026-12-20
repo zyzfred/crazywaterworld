@@ -447,5 +447,47 @@ try {
     await run(f, s, ledger); await run(f, s, ledger); assert.deepEqual(f.client.writes.map(row => row.body.fleetId), ['1远征船']);
     assert.equal(ledger.keyRecords()['silicon-retreat:3001001:1'].details.huntTarget.index, 2); assert.equal((await plan(f, s, ledger)).actions.length, 0);
   });
+  await test('共享抢占保留次数、普通抢占冷却与空位撞车退避按策略生效且不影响合法空位和追杀', async () => {
+    const { f, s, ledger, add } = firstTeam();
+    add(0, 800); add(1, 900); add(2, 1000);
+    s.silicon.reserveFights = 5;
+    s.silicon.attackCooldownMinutes = 20;
+    s.silicon.vacantCollisionCooldownMinutes = 15;
+    f.state.fightTimes = 25;
+    const reservedPlan = await plan(f, s, ledger);
+    assert.equal(reservedPlan.actions.length, 0);
+    assert.match(reservedPlan.rows[0].reason, /保留阈值/);
+
+    // 追杀可使用保留额度；普通抢占在额度充足时出发并进入冷却。
+    f.state.fightTimes = 10;
+    await run(f, s, ledger);
+    assert.equal(f.client.writes.length, 1);
+    f.returnFleet('1远征船');
+    await run(f, s, ledger);
+    assert.equal(f.client.writes.length, 1, '冷却期内不再连续普通抢占');
+    const coolingPlan = await plan(f, s, ledger);
+    assert.match(coolingPlan.rows[0].reason, /冷却中/);
+    f.client.serverClockOffsetMs += 20 * 60 * 1000;
+    const afterCooldown = await plan(f, s, ledger);
+    assert.equal(afterCooldown.actions.length, 1);
+
+    // 二队空位撞车（返港未占位）后进入退避期，退避期内不再撞空位，期满后恢复。
+    const f2 = siliconFixture(), s2 = siliconSettings(), ledger2 = usage(f2);
+    s2.silicon.vacantCollisionCooldownMinutes = 15;
+    s2.silicon.fleets[0].enabled = false;
+    s2.silicon.fleets[1].enabled = true;
+    s2.silicon.fleets[1].tier = 'PURPLE';
+    s2.silicon.fleets[1].emptyOnly = true;
+    await run(f2, s2, ledger2);
+    assert.equal(f2.client.writes.length, 1);
+    f2.returnFleet('2远征船'); // 未占位即返港，视为行军期间空位被抢占撞车。
+    await run(f2, s2, ledger2);
+    assert.equal(f2.client.writes.length, 1);
+    const backoffPlan = await plan(f2, s2, ledger2);
+    assert.match(backoffPlan.rows[1].reason, /空位撞车退避中/);
+    f2.client.serverClockOffsetMs += 15 * 60 * 1000;
+    await run(f2, s2, ledger2);
+    assert.equal(f2.client.writes.length, 2);
+  });
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 console.log(`硅矿离线检查：${results.filter(Boolean).length}/${results.length}`); if (results.some(passed => !passed)) process.exitCode = 1;

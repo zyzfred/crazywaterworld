@@ -78,7 +78,10 @@ function rewardDay(snapshot, ledger) {
   const delta = sameCycle && integer(prior.rewardCount) && count >= prior.rewardCount ? count - prior.rewardCount : count;
   return { ...prior, day: today, dailyRewards: (prior.day === today ? prior.dailyRewards ?? 0 : 0) + delta,
     rewardCount: count, rewardResetTime: snapshot.reward.rewardResetTime, observedAt: snapshot.checkedAt,
-    failures: prior.day === today ? prior.failures ?? {} : {}, defeated: prior.defeated ?? {}, reports: prior.reports ?? [] };
+    failures: prior.day === today ? prior.failures ?? {} : {},
+    vacantCollisions: prior.day === today ? prior.vacantCollisions ?? {} : {},
+    lastContestAt: prior.day === today ? prior.lastContestAt ?? 0 : 0,
+    defeated: prior.defeated ?? {}, reports: prior.reports ?? [] };
 }
 function persistState(ledger, world, state) {
   const key = stateKey(world);
@@ -189,19 +192,33 @@ function huntReservationReason(snapshot, policy, own, settings, keys, client) {
     || dispatchReservationReason(client, settings, 'silicon', policy.id, { ignoreLegacy: true })
     || (isFleetReserved(client, policy.id, ['silicon', 'dispatch-ledger']) ? '舰队有原自动任务尚未确认结束' : '');
 }
-function miningCandidates(snapshot, policy, settings, state, fleet, used, plannedAttacks, targetHeld, attacksOnly = false) {
+function siliconAvoidance(snapshot, policy, settings, state, pursuit, plannedNormalContests = 0) {
+  const special = policy.huntEnabled || pursuit;
+  const reserve = special ? 0 : Math.max(0, settings.silicon.reserveFights ?? 0);
+  const maxFights = Math.max(0, snapshot.maxFightTimes - reserve);
+  const contestCooldown = !special && (settings.silicon.attackCooldownMinutes ?? 0) > 0
+    ? (plannedNormalContests > 0 ? settings.silicon.attackCooldownMinutes * 60
+      : Math.max(0, (state.lastContestAt ?? 0) + settings.silicon.attackCooldownMinutes * 60 - snapshot.checkedAt))
+    : 0;
+  const vacantCooldown = !special && (settings.silicon.vacantCollisionCooldownMinutes ?? 0) > 0
+    ? Math.max(0, (state.vacantCollisions?.[policy.id] ?? 0) + settings.silicon.vacantCollisionCooldownMinutes * 60 - snapshot.checkedAt)
+    : 0;
+  return { maxFights, reserve, contestCooldown, vacantCooldown };
+}
+function miningCandidates(snapshot, policy, settings, state, fleet, used, plannedAttacks, targetHeld, attacksOnly = false, plannedNormalContests = 0) {
   const pursuit = siliconPursuitActive(snapshot, policy, settings), candidates = [];
   const mines = snapshot.mines.filter(mine => mine.tier === policy.tier);
+  const { maxFights, contestCooldown, vacantCooldown } = siliconAvoidance(snapshot, policy, settings, state, pursuit, plannedNormalContests);
   // 本地预留、其他队伍在途或矿区读取失败，不等同于服务端已满位。
   const full = mines.length > 0 && mines.every(mine => !mine.reason && mine.positionNum > 0 && mine.occupiedNum === mine.positionNum);
   for (const mine of mines) {
     if (mine.reason) continue;
-    if (!pursuit && !attacksOnly) {
+    if (!pursuit && !attacksOnly && !vacantCooldown) {
       const count = mine.tier === 'BLUE' ? 3 : mine.positionNum;
       for (let index = 0; index < count; index++) if (!mine.positions.some(position => position.index === index && position.player) && !targetHeld(mine.gridId, index)) candidates.push({ mine, index, opponent: null });
     }
     if (!full && !policy.huntEnabled && !pursuit) continue;
-    if (policy.emptyOnly || policy.tier === 'BLUE' || (policy.dailyAttackLimit > 0 && (used['siliconAttacks' + fleetNumber(policy.id)] ?? 0) >= policy.dailyAttackLimit) || snapshot.fightTimes + plannedAttacks >= snapshot.maxFightTimes) continue;
+    if (policy.emptyOnly || policy.tier === 'BLUE' || contestCooldown > 0 || (policy.dailyAttackLimit > 0 && (used['siliconAttacks' + fleetNumber(policy.id)] ?? 0) >= policy.dailyAttackLimit) || snapshot.fightTimes + plannedAttacks >= maxFights) continue;
     for (const position of mine.positions) {
       const target = position.player;
       if (!target || target.fleetId || target.guildIdx === snapshot.guildIdx || !nameKey(target.nickname)
@@ -228,7 +245,7 @@ export function planSiliconMining(snapshot, settings, ledger, client, { retreatO
   const returningHunts = Object.values(keys).filter(record => record.details?.kind === 'siliconRetreat' && record.details.worldId === snapshot.worldId && record.details.huntTarget);
   const intendedFuel = returningHunts.length * snapshot.petrolCost;
   // 撤回不消耗派遣费；仅在计划内为返航追杀保留意向，不能登记成实际消费。
-  let availableFuel = snapshot.fuel - snapshot.pendingFuel - intendedFuel, plannedAttacks = returningHunts.length + [1, 2, 3].reduce((count, n) => count + (ledger.pendingCounters()['siliconAttacks' + n] ?? 0), 0);
+  let availableFuel = snapshot.fuel - snapshot.pendingFuel - intendedFuel, plannedAttacks = returningHunts.length + [1, 2, 3].reduce((count, n) => count + (ledger.pendingCounters()['siliconAttacks' + n] ?? 0), 0), plannedNormalContests = 0;
   used.siliconPetrol = (used.siliconPetrol ?? 0) + intendedFuel;
   const targetHeld = (gridId, index) => result.actions.some(action => action.gridId === gridId && action.index === index || action.huntTarget?.gridId === gridId && action.huntTarget?.index === index)
     || Object.values(keys).some(record => record.details?.worldId === snapshot.worldId && record.details.active !== false &&
@@ -283,28 +300,34 @@ export function planSiliconMining(snapshot, settings, ledger, client, { retreatO
     if (row.reason) continue;
     if (availableFuel - snapshot.petrolCost < p.petrolReserve) { row.reason = '汽油不足或将低于保留量'; continue; }
     if (p.dailyPetrolLimit > 0 && (used.siliconPetrol ?? 0) + snapshot.petrolCost > p.dailyPetrolLimit) { row.reason = '今日硅矿汽油预算不足'; continue; }
-    const pursuit = siliconPursuitActive(snapshot, policy, settings), candidates = miningCandidates(snapshot, policy, settings, state, fleet, used, plannedAttacks, targetHeld);
+    const pursuit = siliconPursuitActive(snapshot, policy, settings), candidates = miningCandidates(snapshot, policy, settings, state, fleet, used, plannedAttacks, targetHeld, false, plannedNormalContests);
     const target = candidates[0];
     if (!target) {
       const mines = snapshot.mines.filter(m => m.tier === policy.tier);
+      const { maxFights, reserve, contestCooldown, vacantCooldown } = siliconAvoidance(snapshot, policy, settings, state, pursuit, plannedNormalContests);
+      const fightSummary = snapshot.fightTimes + '/' + snapshot.maxFightTimes;
       row.reason = pursuit ? '追击时段：没有已击败且在游戏黑名单中的合规目标，保持待命'
         : policy.huntEnabled ? '没有符合限制的追杀名单目标或空位，保持待命'
         : !mines.length || mines.some(m => m.reason) ? '矿区明细未完整确认，不抢占'
-        : policy.emptyOnly || policy.tier === 'BLUE' ? '只占空位，当前没有可用空位'
+        : vacantCooldown > 0 && (policy.emptyOnly || policy.tier === 'BLUE' || mines.some(m => m.occupiedNum < m.positionNum))
+          ? '空位撞车退避中，约 ' + Math.ceil(vacantCooldown / 60) + ' 分钟后再试（今日抢占 ' + fightSummary + '）'
+        : policy.emptyOnly || policy.tier === 'BLUE' ? '只占空位，当前没有可用空位（今日抢占 ' + fightSummary + '）'
         : mines.some(m => m.occupiedNum < m.positionNum) ? '空位已被预留，未确认满矿，不抢占'
-        : snapshot.fightTimes + plannedAttacks >= snapshot.maxFightTimes ? '已达服务器共享抢占次数上限或额度已预留'
+        : snapshot.fightTimes + plannedAttacks >= snapshot.maxFightTimes ? '已达服务器共享抢占次数上限（' + fightSummary + '）或额度已预留'
+        : snapshot.fightTimes + plannedAttacks >= maxFights ? '已达共享抢占保留阈值（已用 ' + fightSummary + '，保留 ' + reserve + ' 次）'
+        : contestCooldown > 0 ? '普通抢占冷却中，约 ' + Math.ceil(contestCooldown / 60) + ' 分钟后再试（已用 ' + fightSummary + '）'
         : policy.dailyAttackLimit > 0 && (used['siliconAttacks' + fleetNumber(policy.id)] ?? 0) >= policy.dailyAttackLimit ? '已达本队每日进攻上限'
-        : '满矿，未找到符合战力、名单及失败限制的对手';
+        : '满矿，未找到符合战力、名单及失败限制的对手（今日抢占 ' + fightSummary + '）';
       continue;
     }
     const action = { kind: 'siliconDispatch', request: 'ChipMineSendFleetRequest', body: { gridId: target.mine.gridId, index: target.index, fleetId: policy.id },
-      buildingId: policy.id, gridId: target.mine.gridId, index: target.index, color: target.mine.color, opponent: target.opponent, pursuit,
+      buildingId: policy.id, gridId: target.mine.gridId, index: target.index, color: target.mine.color, opponent: target.opponent, pursuit, hunt: !!policy.huntEnabled,
       cost: snapshot.petrolCost, costs: [{ id: '汽油', num: snapshot.petrolCost }], label: policy.id + (target.opponent ? policy.huntEnabled ? '追杀' + target.opponent.nickname + '，抢占' : '抢占' : '采集') + target.mine.name };
     if (!policy.huntEnabled && !pursuit) {
-      action.label += target.opponent ? '（满矿，敌方 ' + target.opponent.power + ' ≤ 本队 ' + fleet.power + ' × ' + policy.maxPowerRatio + '%）' : '（空位）';
+      action.label += target.opponent ? '（满矿，敌方 ' + target.opponent.power + ' ≤ 本队 ' + fleet.power + ' × ' + policy.maxPowerRatio + '%，抢占 ' + snapshot.fightTimes + '/' + snapshot.maxFightTimes + '）' : '（空位）';
     }
     result.actions.push(action); row.target = { gridId: action.gridId, index: action.index, nickname: action.opponent?.nickname ?? null }; row.reason = action.label;
-    availableFuel -= action.cost; used.siliconPetrol = (used.siliconPetrol ?? 0) + action.cost; if (target.opponent) plannedAttacks++;
+    availableFuel -= action.cost; used.siliconPetrol = (used.siliconPetrol ?? 0) + action.cost; if (target.opponent) { plannedAttacks++; if (!policy.huntEnabled && !pursuit) plannedNormalContests++; }
   }
   return result;
 }
@@ -325,11 +348,18 @@ async function reconcile(client, protocol, snapshot, ledger) {
       const traveling = fleet?.state === 2 && fleet.targetGridIdx === details.gridId;
       if (!record.confirmed && (occupied || traveling)) ledger.resolveKey(key, true, { ...details, occupied: occupied || details.occupied, active: true });
       else if (occupied && !details.occupied) ledger.updateKeyDetails(key, { ...details, occupied: true, active: true });
-      if (occupied && !details.occupied) emitDiagnostic(client, 'siliconOccupied', {
-        fleet: fleetNumber(details.buildingId), contested: !!details.opponent, sentAt: details.sentAt,
-      });
+      if (occupied && !details.occupied) {
+        if (!details.opponent) delete state.vacantCollisions[details.buildingId];
+        emitDiagnostic(client, 'siliconOccupied', {
+          fleet: fleetNumber(details.buildingId), contested: !!details.opponent, sentAt: details.sentAt,
+        });
+      }
+      if ((record.confirmed || occupied || traveling) && details.opponent && !details.hunt && !details.pursuit && integer(details.sentAt, 1)) {
+        state.lastContestAt = Math.max(state.lastContestAt ?? 0, details.sentAt);
+      }
       if (record.confirmed && idle(fleet)) {
         if (details.opponent && !details.occupied) state.failures[details.buildingId + ':' + opponentKey(details.opponent)] = (state.failures[details.buildingId + ':' + opponentKey(details.opponent)] ?? 0) + 1;
+        else if (!details.opponent && !details.occupied) state.vacantCollisions[details.buildingId] = snapshot.checkedAt;
         ledger.releaseCompletedKey(key);
       }
     } else if (details.kind === 'siliconRetreat' && !position && fleet && (idle(fleet) || fleet.state === 2 && fleet.targetGridIdx !== details.gridId)) {
@@ -372,7 +402,7 @@ async function sendAndCheck(client, protocol, player, options, snapshot, step, c
     if (!fleet || (step.kind === 'siliconRepair' ? !idle(fleet) || fleet.durability !== step.beforeDurability : step.repair ? fleet.state !== 4 || fleet.repairing?.endTs !== step.beforeEnd : fleet.state !== 2 || fleet.moveStartTs !== step.moveStartTs || fleet.moveEndTs !== step.beforeEnd)) return false;
   }
   const details = { kind: step.kind, worldId: snapshot.worldId, buildingId: step.buildingId, gridId: step.gridId ?? 0, index: step.index ?? 0,
-    color: step.color ?? 0, opponent: step.opponent ?? null, huntTarget: step.huntTarget ?? null, sentAt: snapshot.checkedAt, active: true, occupied: false,
+    color: step.color ?? 0, opponent: step.opponent ?? null, huntTarget: step.huntTarget ?? null, hunt: !!step.hunt, pursuit: !!step.pursuit, sentAt: snapshot.checkedAt, active: true, occupied: false,
     beforeDurability: step.beforeDurability ?? 0, beforeEnd: step.beforeEnd ?? 0, moveStartTs: step.moveStartTs ?? 0, repair: !!step.repair, targetDurability: step.targetDurability ?? 0 };
   let ticket;
   try { ticket = ledger.reserve(counters, limits, {}, { uniqueKey: key, details }); }

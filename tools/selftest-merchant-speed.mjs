@@ -506,6 +506,8 @@ try {
     const arrived = { cargo: { ...f.state.cargo, cityId: 20, moveToCityId: 0, moveEndTime: 0 } };
     assert.equal(merchantSpeedMatches(expected, arrived, expected.beforeEndTime + 1), false);
     assert.equal(merchantSpeedMatches(expected, arrived, expected.beforeEndTime - 1), true);
+    assert.equal(merchantSpeedMatches(expected, { cargo: { ...arrived.cargo, moveStartTime: 0 } }, expected.beforeEndTime - 1), true);
+    assert.equal(merchantSpeedMatches(expected, { cargo: { ...arrived.cargo, moveStartTime: 0 } }, expected.beforeEndTime + 1), false);
     arrived.cargo.moveStartTime += 1;
     assert.equal(merchantSpeedMatches(expected, arrived, now), false);
     f.state.cargo.moveEndTime -= 10;

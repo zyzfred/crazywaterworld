@@ -247,6 +247,23 @@ const board = (cells, orders = []) => ({ cells, orders, chestCount: 0, warehouse
   const genMerge = planWorkshop(genDeadlock, recipes, { stamina: 0, now });
   assert.equal(genMerge?.kind, 'merge');
   assert.equal(genMerge.resultId, '针5');
+
+  // 棋盘全满且所有非生产器棋子都属于某个订单链（无同级可合），仓库有空位时暂存次要订单链棋子以解锁首单生产。
+  const multiChainFull = {
+    cells: [cell(1, '玻璃5'), cell(2, '水1'), cell(3, '纸2')],
+    orders: [order('水2'), { ...order('纸4'), slot: 1 }],
+    chestCount: 0,
+    warehouse: { pieces: [], warehouseCap: 2 },
+  };
+  multiChainFull.cells[0].piece.produceLeft = 5;
+  const storeSecondary = planWorkshop(multiChainFull, recipes, { stamina: 10, now });
+  assert.equal(storeSecondary?.kind, 'store');
+  assert.equal(storeSecondary.cell.piece.pieceCfgId, '纸2');
+  multiChainFull.warehouse.pieces.push(storeSecondary.cell.piece);
+  delete multiChainFull.cells[2].piece;
+  const producePrimary = planWorkshop(multiChainFull, recipes, { stamina: 10, now });
+  assert.equal(producePrimary?.kind, 'produce');
+  assert.equal(producePrimary.cell.piece.pieceCfgId, '玻璃5');
   console.log('通过：棋盘占满时无论有无需求均优先合成副产物腾出空间，避免仓库占满或停机死锁');
 }
 
@@ -333,7 +350,27 @@ try {
     await run();
     assert.equal(ledger.snapshot().uncertain, 0);
     assert(events.some(row => row.ok && /回读确认/.test(row.label)));
-    console.log('通过：未决合成隔离原棋子与同类交单，其他合成可继续，原格变化不盲目恢复');
+
+    // 两枚原件均已离场（例如人工合成并消耗了目标产物），无成本合成不再永久锁死工坊。
+    const staleView = board([cell(204, '纸1'), cell(206, '纸1'), cell(207)], [order('纸2')]);
+    const staleProof = { kind: 'merge', from: 204, to: 206, fromUid: 99001, toUid: 99002, resultId: '水2' };
+    ledger.reserve({}, {}, {}, { uniqueKey: 'stale-merge', details: { kind: 'homelandAction', identity: '2:35', label: '旧长绳合成', proof: staleProof } });
+    const staleEvents = [], staleWrites = [];
+    const staleClient = { connected: true, async request(name, body) {
+      if (name === 'DualCombineInfoRequest') return structuredClone(staleView);
+      if (name === 'AllResourceRequest') return { list: [] };
+      staleWrites.push(body);
+      delete staleView.cells[0].piece;
+      staleView.cells[1].piece = piece('纸2');
+      return {};
+    } };
+    await runHomelandAutomation(staleClient, protocol, updated, player, {
+      ledger, maxSteps: 1, report: e => staleEvents.push(e), getSettings: () => ({ homeland: { enabled: true, orders: true } }),
+    });
+    assert.equal(ledger.snapshot().uncertain, 0);
+    assert(staleEvents.some(row => row.ok && /两枚原件均已离场/.test(row.label)));
+    assert.equal(staleWrites.length, 1);
+    console.log('通过：未决合成隔离原棋子与同类交单，其他合成可继续，原格变化不盲目恢复；两枚原件均离场时自动解除阻塞');
   }
   const ledger = createUsageLedger('offline-home', { file: path.join(temporary, 'ledger.json') });
   const snapshot = board([cell(1)]);

@@ -551,4 +551,16 @@ test('满级但资金不足仍选特产，有余钱且满仓后允许黄色高�
   assert.equal(plan.count, 2);
 });
 
+test('利润加成采用精确整数向上取整，不因浮点误差多算 1 商会币', () => {
+  const f = fixture();
+  f.config.tables.TradeShipCfg.data.push({ lv: 3, capacity: 9000, profitMargin: 900 });
+  f.config.tables.TradeGoodsCfg.data.push({ goodsId: 3004, itemName: '特产3004', unitPrice: 260, qualityIndex: 3, capacity: 1, maxCount: 500 });
+  f.state.cargo = { cityId: 1, cargoLv: 3, moveStartTime: 0, moveEndTime: 0, moveToCityId: 0 };
+  f.state.player.goods = [{ pid: 1, goodsId: 3004, cityId: 7, buyPrice: 240, num: 500 }];
+  f.market.goods.push({ goodsId: 3004, price: 253, stock: 0 });
+  const plan = f.plan();
+  assert.equal(plan.kind, 'sell');
+  assert.equal(plan.gain, 7085); // 500 * 13 * 10900 / 10000 = 7085，而非浮点 ceil 后的 7086。
+});
+
 console.log('海商王纯策略验证完成：' + tests + ' 项');

@@ -771,6 +771,31 @@ await test('售出回包丢失后跨账本实例先确认消失批次，不重�
   await f.run(merchantActivity, 'merchantTrade');
   assert.equal(f.state.writes.length, 1);
 });
+await test('旧浮点多估 1 币且人工复用 pid 重购新货后，待确认售出仍可回读解除阻塞并显示累计利润', async () => {
+  const f = setup();
+  const scope = 'merchant:' + f.client.tradeWindow.startTime + ':' + f.client.tradeWindow.period;
+  const legacyBefore = {
+    coins: 78, profit: 110078,
+    goods: [{ pid: 1, goodsId: 3004, num: 500, buyPrice: 240, cityId: 7 }],
+    cargo: { cargoLv: 3, cityId: 1, moveStartTime: 0, moveEndTime: 0, moveToCityId: 0 },
+  };
+  f.ledger.reserve({}, {}, {}, {
+    uniqueKey: 'event-action:legacy-float-sell',
+    details: {
+      scope, attemptedAt: f.now - 3600, before: legacyBefore,
+      expected: { request: 'TradeSellRequest', pid: 1, coins: 78, profit: 110078, gain: 7086, proceeds: 127086 },
+    },
+  });
+  f.state.trade.cargo = { cargoLv: 3, cityId: 20, moveStartTime: 0, moveEndTime: 0, moveToCityId: 0 };
+  f.state.trade.player = {
+    coins: 12, profit: 117163,
+    goods: [{ pid: 1, goodsId: 1001, num: 2957, buyPrice: 43, cityId: 1 }],
+  };
+  await f.run(merchantActivity, 'merchantTrade');
+  assert.equal(f.reports.at(-1).status, 'confirmed');
+  assert.match(f.reports.at(-1).reason, /累计利润 117,163/);
+  assert(!Object.values(f.ledger.keyRecords()).some(row => row.details?.scope === scope && !row.confirmed));
+});
 await test('航行回包丢失后在途中回读确认，不重发出航或被航行等待吞掉', async () => {
   const f = setup();
   await f.run(merchantActivity, 'merchantTrade');

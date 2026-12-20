@@ -83,7 +83,9 @@ export async function merchantPanel(client, config, player, ledger, settings) {
   if (client.tradeWindow?.period !== event.period || client.tradeWindow?.startTime !== event.startTime) return null;
   return { ready: false, forecast, lines: [
     '商船 ' + state.cargo.cargoLv + ' 级 · 累计利润 ' + state.player.profit.toLocaleString('zh-CN') +
-    ' / ' + forecast.goal.toLocaleString('zh-CN'), ...forecastLines(forecast)] };
+    ' / ' + forecast.goal.toLocaleString('zh-CN') +
+    (natural(state.player.coins) ? ' · 商会币 ' + state.player.coins.toLocaleString('zh-CN') : ''),
+    ...forecastLines(forecast)] };
 }
 
 // 复用当前连接的只读诊断；航行中不探测异地报价。
@@ -162,16 +164,29 @@ function validFingerprint(s) {
     s.goods.every(g => g && natural(g.pid) && positive(g.goodsId) && positive(g.cityId) && positive(g.buyPrice) && positive(g.num)) &&
     new Set(s.goods.map(g => g.pid)).size === s.goods.length;
 }
-function actionMatched(e, s, time) {
+const cargoCost = goods => (goods ?? []).reduce((sum, g) => sum + g.buyPrice * g.num, 0);
+function soldBatchStillPresent(goods, e, before) {
+  const original = e.goodsId != null ? e : before?.goods?.find(g => g.pid === e.pid);
+  if (!original) return goods.some(g => g.pid === e.pid);
+  return goods.some(g => g.pid === e.pid && g.goodsId === original.goodsId
+    && g.cityId === original.cityId && g.buyPrice === original.buyPrice);
+}
+function actionMatched(e, s, time, before) {
   if (!validFingerprint(s)) return false;
   if (e.request === 'TradeSpeedRequest') return merchantSpeedMatches(e, s, time);
   if (e.request === 'TradeBuyRequest')
     return s.coins === e.coins && quantity(s, e.goodsId, e.city, e.price) >= e.owned;
   if (e.request === 'TradeSellRequest') {
-    if (s.goods.some(g => g.pid === e.pid)) return false;
+    if (soldBatchStillPresent(s.goods, e, before)) return false;
     // 兼容历史账本；新记录还核对整批回款，亏损卖出不增加累计利润。
     if (e.gain == null) return s.coins > e.coins && s.profit > e.profit;
-    return s.coins >= e.coins + e.proceeds && s.profit >= e.profit + Math.max(0, e.gain);
+    // 兼容旧浮点 Math.ceil 误差（整除时最多高估 1 币）及人工再采购后的持仓总值核对。
+    const legacyRounding = !e.exactProfit && e.gain > 0 ? 1 : 0;
+    const minGain = Math.max(0, e.gain - legacyRounding);
+    const minProceeds = e.proceeds - legacyRounding;
+    if (s.coins >= e.coins + minProceeds && s.profit >= e.profit + minGain) return true;
+    if (!Array.isArray(before?.goods) || s.profit < e.profit + minGain) return false;
+    return s.coins + cargoCost(s.goods) >= e.coins + cargoCost(before.goods) + (e.gain > 0 ? minGain : e.gain);
   }
   if (e.request !== 'TradeMoveRequest') return false;
   return s.cargo.cityId === e.destination ||
@@ -212,12 +227,25 @@ export async function merchantActivity(client, config, ctx) {
     }
     return;
   }
+  let latestState = info;
+  const withProfit = entry => {
+    if (!entry || !natural(latestState?.player?.profit)) return entry;
+    const target = merchantTarget(merchantSettings(ctx.settings?.()?.merchant));
+    const summary = '船' + latestState.cargo.cargoLv + '级 · 累计利润 ' + latestState.player.profit.toLocaleString('zh-CN')
+      + ' / ' + target.toLocaleString('zh-CN') + ' · 商会币 ' + latestState.player.coins.toLocaleString('zh-CN');
+    if (entry.reason && !entry.reason.includes('累计利润')) return { ...entry, reason: entry.reason + '（' + summary + '）' };
+    if (!entry.reason && entry.label && !entry.label.includes('累计利润')) return { ...entry, label: entry.label + '（' + summary + '）' };
+    return entry;
+  };
   const onOutcome = data => {
+    if (data?.after?.cargo && natural(data?.after?.profit)) latestState = { player: data.after, cargo: data.after.cargo };
     if (data.status === 'confirmed' && data.expected?.request === 'TradeSellRequest')
       ctx.scheduler?.clearTask?.('merchantRewards');
     return recordMerchantTrade(ctx.ledger, { event, ...data, time: data.time ?? clock(client) });
   };
+  const baseReport = ctx.report;
   ctx = Object.assign(Object.create(ctx), { onMerchantOutcome: onOutcome,
+    report: entry => baseReport(withProfit(entry)),
     merchantMetrics: () => merchantJournalSummary(ctx.ledger, event, { time: clock(client) }) });
   watchMerchant(client).observe({ event, state: info, time: clock(client), config, settings: ctx.settings?.() });
   // 已确认业务证据先持久化；统计写入失败或崩溃后仅补录，不重发游戏请求。
@@ -234,7 +262,7 @@ export async function merchantActivity(client, config, ctx) {
   const pending = Object.entries(ctx.ledger?.keyRecords() ?? {}).find(([, r]) => !r.confirmed && r.details?.scope === scope);
   if (pending) {
     const [key, record] = pending;
-    if (!actionMatched(record.details.expected, fingerprint(info), clock(client)))
+    if (!actionMatched(record.details.expected, fingerprint(info), clock(client), record.details.before))
       return waiting(ctx, '前次操作结果待确认，等待游戏状态更新');
     if (record.details.expected.request === 'TradeSpeedRequest') await refreshOrderMaterialSpends(client, ctx.player);
     const details = { ...record.details, after: fingerprint(info), confirmedAt: clock(client) };
@@ -319,8 +347,8 @@ export async function merchantActivity(client, config, ctx) {
       (plan.kind === 'sell' || (positive(verified.latestActionAt) && clock(client) < verified.latestActionAt)) &&
       (plan.kind === 'sell' || clock(client) + merchantTiming(config, event, clock(client)).travelSeconds - (verified.saving || 0) + actionInterval <
         Math.min(event.endTime, merchantTiming(config, event, clock(client)).tradeEndTime)),
-    inspect: async () => { const r = await getState(); return r.period === event.period ? fingerprint(r) : null; },
-    matches: (e, s) => actionMatched(e, s, clock(client))
+    inspect: async () => { const r = await getState(); if (r.period === event.period && r.player && r.cargo) latestState = r; return r.period === event.period ? fingerprint(r) : null; },
+    matches: (e, s, prior) => actionMatched(e, s, clock(client), prior ?? state)
   };
   if (plan.kind === 'buy') {
     const expected = {
@@ -335,11 +363,13 @@ export async function merchantActivity(client, config, ctx) {
   }
   if (plan.kind === 'sell') {
     const batch = state.goods.find(g => g.pid === plan.pid);
-    const expected = { request: 'TradeSellRequest', pid: plan.pid, coins: state.coins, profit: state.profit,
+    const expected = { request: 'TradeSellRequest', pid: plan.pid, goodsId: batch.goodsId, cityId: batch.cityId,
+      buyPrice: batch.buyPrice, count: plan.count, exactProfit: true,
+      coins: state.coins, profit: state.profit,
       gain: plan.gain, proceeds: batch.buyPrice * plan.count + plan.gain };
     return checkedAction(ctx, { ...common, expected,
       send: () => send(expected.request, { cityId: plan.city, pid: plan.pid, sellNum: plan.count }, 'TradeSellResponse'),
-      accept: r => r.player && actionMatched(expected, fingerprint({ player: r.player, cargo: state.cargo }))
+      accept: r => r.player && actionMatched(expected, fingerprint({ player: r.player, cargo: state.cargo }), clock(client), state)
     });
   }
   const expected = { request: 'TradeMoveRequest', city: plan.city, destination: plan.destination, goodsId: plan.goodsId,

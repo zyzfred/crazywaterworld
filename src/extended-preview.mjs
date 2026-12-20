@@ -27,6 +27,7 @@ export async function previewExtended(category, client, protocol, config, player
     result.scopeLabel = '硅矿'; result.counts = { mines: state.mines.length, fleets: state.fleets.length };
     result.notes.push(state.reason || plan.reason || '已读取矿区与舰队状态', ...plan.notes, ...plan.rows.map(row => row.id + '：' + (row.reason || '符合派遣条件')));
     if (state.dailyRewards !== null) result.notes.push('今日保守计入奖励结算：' + state.dailyRewards + ' 次');
+    if (Number.isSafeInteger(state.maxFightTimes)) result.notes.push('今日服务器共享抢占次数：' + state.fightTimes + '/' + state.maxFightTimes);
     result.actions = plan.actions.map(step => ({ kind: step.kind, label: step.label, costs: (step.costs ?? []).map(item => ({ name: config.materialName(item.id), num: item.num })) }));
     result.viewOnly = false;
   } else if (category === 'heroRaid') {

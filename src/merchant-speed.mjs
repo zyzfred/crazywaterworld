@@ -128,11 +128,13 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
     const price = scheduledSpeed(mode) && ports[0].rareGoodsId === good.goodsId
       ? Math.min(knownQuotes.get(good.goodsId) ?? Infinity, Math.floor(cfg.unitPrice * 110 / 100))
       : Math.floor(basis * (100 - discount) / 100);
-    const gain = Math.floor(Math.max(0, price - good.buyPrice) * good.num * (1 + ship.profitMargin / 10000));
+    const scaleFloor = (value, margin) => value > 0
+      ? Number((BigInt(value) * BigInt(10000 + margin)) / 10000n) : 0;
+    const gain = scaleFloor(Math.max(0, price - good.buyPrice) * good.num, ship.profitMargin);
     estimatedProfit += gain;
     if (gain > 0) saleCount++;
     const quotedGain = positive(knownPrice)
-      ? Math.floor(Math.max(0, Math.floor(knownPrice * (100 - discount) / 100) - good.buyPrice) * good.num * (1 + ship.profitMargin / 10000))
+      ? scaleFloor(Math.max(0, Math.floor(knownPrice * (100 - discount) / 100) - good.buyPrice) * good.num, ship.profitMargin)
       : gain;
     quotedProfit += quotedGain;
     if (quotedGain > 0) quotedSaleCount++;
@@ -162,7 +164,8 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
     return { kind: 'speed', useNum, afterEndTime, savedSeconds: cargo.moveEndTime - afterEndTime,
       accelerationReason, saleCount, saleSeconds, estimatedProfit, have, deadline,
       evidenceExpiresAt: Math.min(cargo.moveEndTime - 1, deadline - saleSeconds - 1),
-      label: '海商王 · ' + (accelerationReason === 'sprint' ? '最后一天冲刺' : '常规加速') + '，使用商会指针 ×' + useNum,
+      label: '海商王 · ' + (accelerationReason === 'sprint' ? '最后一天冲刺' : '常规加速') + '，使用商会指针 ×' + useNum
+        + '（当前累计利润 ' + state.player.profit.toLocaleString('zh-CN') + ' / ' + merchantTarget(settings).toLocaleString('zh-CN') + '）',
       expected: { request: 'TradeSpeedRequest', period: event.period, city: cargo.cityId, destination: cargo.moveToCityId,
         moveStartTime: cargo.moveStartTime, beforeEndTime: cargo.moveEndTime, afterEndTime, useNum, accelerationReason } };
   }
@@ -225,14 +228,17 @@ export function planMerchantSpeed(config, event, state, radar, stock, settings, 
 }
 
 // 自然到港不能作为未知加速请求的成功证据，必须确认同一航程被提前。
+// 指针加速直接到港时，服务端会将 moveStartTime 归零；仅在原定到港前确认到达目的港。
 export function merchantSpeedMatches(expected, snapshot, time) {
   const cargo = snapshot?.cargo;
   if (expected?.request !== 'TradeSpeedRequest' || !cargo || !positive(expected.beforeEndTime)
     || !natural(expected.afterEndTime) || expected.afterEndTime >= expected.beforeEndTime
-    || !positive(expected.moveStartTime) || cargo.moveStartTime !== expected.moveStartTime) return false;
+    || !positive(expected.moveStartTime)) return false;
   if (cargo.cityId === expected.destination && time < expected.beforeEndTime
-    && (!cargo.moveToCityId || cargo.moveToCityId === expected.destination)) return true;
-  return cargo.cityId === expected.city && cargo.moveToCityId === expected.destination
+    && (!cargo.moveToCityId || cargo.moveToCityId === expected.destination)
+    && (!cargo.moveStartTime || cargo.moveStartTime === expected.moveStartTime)) return true;
+  return cargo.moveStartTime === expected.moveStartTime
+    && cargo.cityId === expected.city && cargo.moveToCityId === expected.destination
     && positive(cargo.moveEndTime) && cargo.moveEndTime < expected.beforeEndTime
     && cargo.moveEndTime <= expected.afterEndTime;
 }

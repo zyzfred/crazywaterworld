@@ -12,6 +12,9 @@ const rows = (config, name) => config?.tables?.[name]?.data ?? [];
 const validCount = n => Number.isSafeInteger(n) && n >= 0;
 const day = seconds => Math.floor((seconds + 8 * 3600) / 86400);
 const boardPiece = (workshop, id) => workshop.cells.find(cell => cell.cellId === id)?.piece;
+const workshopHasUid = (workshop, uid) => validCount(uid)
+  && (workshop.cells.some(cell => cell.piece?.uid === uid)
+    || (workshop.warehouse?.pieces ?? []).some(piece => piece.uid === uid));
 const isSameOrder = (a, b) => a.slot === b.slot && a.orderId === b.orderId && (a.expireTs ?? 0) === (b.expireTs ?? 0);
 const ornaKey = orna => orna.floor + ':' + orna.index;
 function identity(player) {
@@ -397,6 +400,14 @@ export async function runHomelandAutomation(client, protocol, config, player, {
       report({ label: label + ' · 上次操作已由状态回读确认', ok: true });
     } else if (available) {
       if (proof.kind === 'merge') {
+        if (validCount(proof.fromUid) && validCount(proof.toUid)
+          && !workshopHasUid(state.workshop, proof.fromUid)
+          && !workshopHasUid(state.workshop, proof.toUid)) {
+          ledger.resolveKey(key, true);
+          ledger.releaseCompletedKey(key);
+          report({ label: label + ' · 两枚原件均已离场，解除工坊阻塞', ok: true });
+          continue;
+        }
         isolated.push(proof);
         const safe = isolateMerges(state.workshop, isolated, recipes);
         if (!safe) workshopAvailable = false;

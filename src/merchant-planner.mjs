@@ -185,7 +185,9 @@ function expectedPrice(config, event, definition, port, history, time, arrival, 
 
 const profit = (price, batch, ship) => {
   const difference = (price - batch.buyPrice) * batch.num;
-  return difference > 0 ? Math.ceil(difference * (1 + ship.profitMargin / 10000)) : difference;
+  if (difference <= 0) return difference;
+  const scaled = BigInt(difference) * BigInt(10000 + ship.profitMargin);
+  return Number((scaled + 9999n) / 10000n);
 };
 
 export function planMerchant(config, event, state, market, radar, time, visited = [], options = {}) {

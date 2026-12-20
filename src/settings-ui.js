@@ -130,6 +130,9 @@ const configGroups = [
     configField('silicon.petrolReserve','汽油保留量','number'),configField('silicon.dailyPetrolLimit','每日汽油预算','number',{help:'0 不额外限制；仍服从汽油保留量、共享占用和舰队开关。'}),
     configField('silicon.dailyDiamondLimit','每日加速钻石预算','number',{help:'0 禁止加速花钻。还需开启全局钻石消费并满足全局日预算。'}),
     configField('silicon.pursuitMinutes','三日奖励周期重置后追击窗口','number',{unit:'分钟',help:'按服务器三日奖励周期起点计算。只追击黑名单中已在本账号确认击败的对手，不换空矿或新对手；低等矿与只占空位时不追击。'}),
+    configField('silicon.reserveFights','保留共享抢占次数','number',{unit:'次',help:'默认 0。服务器每天全账号共享 30 次抢占；保留此数量给手动抢占或追杀，普通满矿抢占达阈值后停止（空位采集不受影响）。'}),
+    configField('silicon.attackCooldownMinutes','普通抢占冷却间隔','number',{unit:'分钟',help:'默认 0。普通满矿抢占出发后冷却此分钟数再发起下一次抢占，避免凌晨短时间连败打光全天 30 次共享额度（空位采集不受影响）。'}),
+    configField('silicon.vacantCollisionCooldownMinutes','空位撞车退避时间','number',{unit:'分钟',help:'默认 0。空位采集行军期间被他人抢占（返港未占位，会白耗 1 次共享抢占次数）后，该舰队暂停空位派遣此分钟数，避免弱队反复撞车耗尽额度。'}),
     ...[0,1,2].flatMap(i=>{
       const key='silicon.fleets.'+i+'.',label='舰队'+(i+1)+' · ',when=d=>d.silicon.fleets[i].enabled;
       return [configField(key+'enabled',label+'启用'),configField(key+'id',label+'远征舰队','choice',{options:[['1远征船','远征舰队1'],['2远征船','远征舰队2'],['3远征船','远征舰队3']],parent:key+'enabled',when}),

@@ -101,13 +101,14 @@ export function merchantForecast(config, event, state, time, policy, inventory, 
   }
   const ship = config.tables?.TradeShipCfg?.data?.find(row => row.lv === cargo.cargoLv);
   const goodsTable = config.tables?.TradeGoodsCfg?.data ?? [];
-  const margin = 1 + (ship?.profitMargin ?? 0) / 10000;
+  const scaleCeil = (value, profitMargin) => value > 0
+    ? Number((BigInt(value) * BigInt(10000 + (profitMargin ?? 0)) + 9999n) / 10000n) : value;
   // 没有出航记录时，按需求港估价推演在途收益，不能当成已成交利润。
   const estimate = goods.reduce((sum,g) => {
     const def = goodsTable.find(x => x.goodsId === g.goodsId);
     return sum + Math.max(0, Math.floor((def?.unitPrice ?? 0) * 1.1) - g.buyPrice) * g.num;
   }, 0);
-  const current = metrics?.legProfit ?? usage.legProfit ?? Math.ceil(estimate * margin);
+  const current = metrics?.legProfit ?? usage.legProfit ?? scaleCeil(estimate, ship?.profitMargin);
   const avg = metrics?.recentVoyageProfit || current || 0;
   const first = current || avg;
   const need = !gap ? 0 : first >= gap ? 1 : avg ? 1 + Math.ceil((gap - first) / avg) : null;
